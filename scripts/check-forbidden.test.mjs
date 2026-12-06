@@ -58,9 +58,31 @@ describe('check-forbidden', () => {
     expect(scan(tree({ 'src/a.ts': body }))).toEqual([]);
   });
 
-  it('skips whole-line comments and test files', () => {
-    const body = '// never use sessionStorage here\n/* innerHTML */\n * console.log is banned\n';
+  it('skips comments and test files', () => {
+    const body = [
+      '// never use sessionStorage here',
+      '/* innerHTML */',
+      '/**',
+      ' * console.log is banned',
+      ' */',
+      'const a = 1; // eval( in a trailing comment',
+      "const u = 'http://h:1/x'; // a URL is a string, not a comment",
+    ].join('\n');
     expect(scan(tree({ 'src/a.ts': body, 'src/a.test.ts': 'sessionStorage.clear();\n' }))).toEqual([]);
+  });
+
+  it.each([
+    ['code after a block comment', '/* ok */ el.innerHTML = s;'],
+    ['code after a block comment that spans lines', '/* one\n two */ el.innerHTML = s;'],
+    ['a line that starts with *', 'const n = 2\n  * el.innerHTML.length;'],
+    ["'/*' inside a string", "const g = 'src/*'; el.innerHTML = s;"],
+    ["'//' inside a string", "const u = 'http://h'; el.innerHTML = s;"],
+    ['a template literal', 'const t = `/* a */`; el.innerHTML = s;'],
+    ['an escaped slash in a regular expression', 'const r = /\\//; el.innerHTML = s;'],
+  ])('still fails on %s', (_name, body) => {
+    const found = scan(tree({ 'src/a.ts': `${body}\n` }));
+    expect(found).toHaveLength(1);
+    expect(found[0].line).toBe(body.split('\n').length);
   });
 
   it('checks only e2e specs for the e2e rules', () => {

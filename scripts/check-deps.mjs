@@ -5,7 +5,16 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const SECTIONS = ['dependencies', 'devDependencies'];
-const BANNED = ['peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies'];
+// overrides and resolutions could swap any transitive package, even for an
+// npm: alias, outside deps.allow.
+const BANNED = [
+  'peerDependencies',
+  'optionalDependencies',
+  'bundleDependencies',
+  'bundledDependencies',
+  'overrides',
+  'resolutions',
+];
 const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 /** Parses deps.allow: `[section]` headers, one name per line, `#` comments. */

@@ -1,6 +1,7 @@
 // check-forbidden: greps src/ and e2e/ for what the console must never do
-// (R-CN7, R-CN9, R-CN14, R5-1, P-6). Whole-line comments and *.test.* files
-// are skipped: the rules guard the code that ships. Prints path:line: rule.
+// (R-CN7, R-CN9, R-CN14, R5-1, P-6). Comments are blanked before matching,
+// and *.test.* files are skipped: the rules guard the code that ships.
+// Prints path:line: rule.
 // Usage: node scripts/check-forbidden.mjs (from the repo root).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -43,17 +44,63 @@ function walk(dir, out) {
   return out;
 }
 
-function isComment(line) {
-  const t = line.trimStart();
-  return t.startsWith('//') || t.startsWith('/*') || t.startsWith('*');
+/**
+ * Blanks every comment, keeping newlines so line numbers hold. Strings and
+ * template literals are kept as written: a '/*' or '//' inside one opens
+ * no comment. A backslash outside a string skips the next character, so a
+ * regular expression such as /\// opens no comment either.
+ */
+export function stripComments(text) {
+  let out = '';
+  let state = 'code';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const n = text[i + 1];
+    if (state === 'line') {
+      if (c === '\n') {
+        state = 'code';
+        out += c;
+      } else out += ' ';
+    } else if (state === 'block') {
+      if (c === '*' && n === '/') {
+        state = 'code';
+        out += '  ';
+        i++;
+      } else out += c === '\n' ? c : ' ';
+    } else if (state === 'code') {
+      if (c === '/' && n === '/') {
+        state = 'line';
+        out += '  ';
+        i++;
+      } else if (c === '/' && n === '*') {
+        state = 'block';
+        out += '  ';
+        i++;
+      } else {
+        if (c === "'" || c === '"' || c === '`') state = c;
+        out += c;
+        if (c === '\\' && n !== undefined) {
+          out += n;
+          i++;
+        }
+      }
+    } else {
+      // Inside a string: state is its quote.
+      out += c;
+      if (c === '\\' && n !== undefined) {
+        out += n;
+        i++;
+      } else if (c === state || (c === '\n' && state !== '`')) state = 'code';
+    }
+  }
+  return out;
 }
 
 function check(root, files, rules, found) {
   for (const file of files) {
     const path = relative(root, file).split(sep).join('/');
-    const lines = readFileSync(file, 'utf8').split('\n');
+    const lines = stripComments(readFileSync(file, 'utf8')).split('\n');
     lines.forEach((line, i) => {
-      if (isComment(line)) return;
       for (const r of rules) {
         if (r.skip?.(path) || !r.re.test(line)) continue;
         found.push({ path, line: i + 1, text: `${path}:${i + 1}: ${r.msg}` });

@@ -65,6 +65,12 @@ describe('check-deps', () => {
     expect(errs.join('\n')).toContain('optionalDependencies');
   });
 
+  it.each(['overrides', 'resolutions'])('fails %s', (field) => {
+    const errs = checkDeps({ pkg: pkg({ [field]: { 'left-pad': 'npm:evil@1.0.0' } }), allow, nvmrc: '24.22.3' });
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toContain(field);
+  });
+
   it("fails an @types/node major other than .nvmrc's", () => {
     const errs = checkDeps({
       pkg: pkg({ devDependencies: { vite: '8.3.8', '@types/node': '26.6.11' } }),
