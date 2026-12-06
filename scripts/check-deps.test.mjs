@@ -1,0 +1,92 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { checkDeps, parseAllow } from './check-deps.mjs';
+
+const root = new URL('../', import.meta.url);
+const read = (name) => readFileSync(new URL(name, root), 'utf8');
+
+const allow = parseAllow(`
+# comment
+[dependencies]
+react
+
+[devDependencies]
+vite
+@types/node
+`);
+
+function pkg(over = {}) {
+  return {
+    dependencies: { react: '19.3.1' },
+    devDependencies: { vite: '8.3.8', '@types/node': '24.19.2' },
+    ...over,
+  };
+}
+
+describe('check-deps', () => {
+  it('passes a package that keeps to deps.allow', () => {
+    expect(checkDeps({ pkg: pkg(), allow, nvmrc: '24.22.3\n' })).toEqual([]);
+  });
+
+  it('fails a name outside deps.allow, naming it', () => {
+    const errs = checkDeps({
+      pkg: pkg({ dependencies: { react: '19.3.1', 'left-pad': '1.3.0' } }),
+      allow,
+      nvmrc: '24.22.3',
+    });
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toContain('left-pad');
+    expect(errs[0]).toContain('deps.allow');
+  });
+
+  it('fails a name in the wrong section', () => {
+    const errs = checkDeps({
+      pkg: pkg({ dependencies: { react: '19.3.1', vite: '8.3.8' } }),
+      allow,
+      nvmrc: '24.22.3',
+    });
+    expect(errs.join('\n')).toContain('vite');
+    expect(errs.join('\n')).toContain('devDependencies');
+  });
+
+  it.each(['^19.3.1', '~19.3.1', '19.x', '*', 'latest', '>=19', '19.3', 'github:facebook/react'])(
+    'fails the range %s',
+    (range) => {
+      const errs = checkDeps({ pkg: pkg({ dependencies: { react: range } }), allow, nvmrc: '24.22.3' });
+      expect(errs).toHaveLength(1);
+      expect(errs[0]).toContain('react');
+      expect(errs[0]).toContain('exact');
+    },
+  );
+
+  it('fails other dependency fields', () => {
+    const errs = checkDeps({ pkg: pkg({ optionalDependencies: { react: '19.3.1' } }), allow, nvmrc: '24.22.3' });
+    expect(errs.join('\n')).toContain('optionalDependencies');
+  });
+
+  it("fails an @types/node major other than .nvmrc's", () => {
+    const errs = checkDeps({
+      pkg: pkg({ devDependencies: { vite: '8.3.8', '@types/node': '26.6.11' } }),
+      allow,
+      nvmrc: '24.22.3',
+    });
+    expect(errs.join('\n')).toContain('@types/node');
+    expect(errs.join('\n')).toContain('.nvmrc');
+  });
+
+  it('passes the real package.json', () => {
+    const errs = checkDeps({
+      pkg: JSON.parse(read('package.json')),
+      allow: parseAllow(read('deps.allow')),
+      nvmrc: read('.nvmrc'),
+    });
+    expect(errs).toEqual([]);
+  });
+
+  it('allows exactly the 29 names of R-CN14', () => {
+    const a = parseAllow(read('deps.allow'));
+    expect(a.dependencies.size).toBe(13);
+    expect(a.devDependencies.size).toBe(16);
+  });
+});

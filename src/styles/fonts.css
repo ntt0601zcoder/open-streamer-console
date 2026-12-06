@@ -1,0 +1,21 @@
+/* Self-hosted fonts (R-CN15), each beside its OFL.txt. font-src is 'self'
+   (R-CN19), and vite.config.ts never inlines assets. */
+
+/* Atkinson Hyperlegible Next, variable 200 to 800: the UI. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../assets/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-wght.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* JetBrains Mono Regular: machine literals only (URLs, YAML, JSON, ETags,
+   stream names in code). */
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}

@@ -1,0 +1,353 @@
+{
+  "_comment": [
+    "The one source of cases for osconsole's ParseServers and ParseAddress (Go) and the console's parseAddress (Vitest): R-CN6.",
+    "servers: env is OPENSTREAMER_CONSOLE_SERVERS; a case has either servers (the parsed list, in order) or error (the exact message, which never holds the value).",
+    "addresses: input is a typed address; a case has either url or error (the rule broken)."
+  ],
+  "servers": [
+    {
+      "note": "none",
+      "env": "",
+      "servers": []
+    },
+    {
+      "env": "a=10.0.0.5:8081",
+      "servers": [
+        {
+          "name": "a",
+          "url": "http://10.0.0.5:8081"
+        }
+      ]
+    },
+    {
+      "note": "trimmed, host lower-cased",
+      "env": " A b = https://H.example:8443 , c=[::1]:1",
+      "servers": [
+        {
+          "name": "A b",
+          "url": "https://h.example:8443"
+        },
+        {
+          "name": "c",
+          "url": "http://[::1]:1"
+        }
+      ]
+    },
+    {
+      "note": "a single-label host, the top port",
+      "env": "a=h:65535,b=http://[::1]:65535",
+      "servers": [
+        {
+          "name": "a",
+          "url": "http://h:65535"
+        },
+        {
+          "name": "b",
+          "url": "http://[::1]:65535"
+        }
+      ]
+    },
+    {
+      "note": "a 40-character name",
+      "env": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn=h:1",
+      "servers": [
+        {
+          "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "url": "http://h:1"
+        }
+      ]
+    },
+    {
+      "note": "32 entries",
+      "env": "s1=10.0.0.1:80,s2=10.0.0.2:80,s3=10.0.0.3:80,s4=10.0.0.4:80,s5=10.0.0.5:80,s6=10.0.0.6:80,s7=10.0.0.7:80,s8=10.0.0.8:80,s9=10.0.0.9:80,s10=10.0.0.10:80,s11=10.0.0.11:80,s12=10.0.0.12:80,s13=10.0.0.13:80,s14=10.0.0.14:80,s15=10.0.0.15:80,s16=10.0.0.16:80,s17=10.0.0.17:80,s18=10.0.0.18:80,s19=10.0.0.19:80,s20=10.0.0.20:80,s21=10.0.0.21:80,s22=10.0.0.22:80,s23=10.0.0.23:80,s24=10.0.0.24:80,s25=10.0.0.25:80,s26=10.0.0.26:80,s27=10.0.0.27:80,s28=10.0.0.28:80,s29=10.0.0.29:80,s30=10.0.0.30:80,s31=10.0.0.31:80,s32=10.0.0.32:80",
+      "servers": [
+        {
+          "name": "s1",
+          "url": "http://10.0.0.1:80"
+        },
+        {
+          "name": "s2",
+          "url": "http://10.0.0.2:80"
+        },
+        {
+          "name": "s3",
+          "url": "http://10.0.0.3:80"
+        },
+        {
+          "name": "s4",
+          "url": "http://10.0.0.4:80"
+        },
+        {
+          "name": "s5",
+          "url": "http://10.0.0.5:80"
+        },
+        {
+          "name": "s6",
+          "url": "http://10.0.0.6:80"
+        },
+        {
+          "name": "s7",
+          "url": "http://10.0.0.7:80"
+        },
+        {
+          "name": "s8",
+          "url": "http://10.0.0.8:80"
+        },
+        {
+          "name": "s9",
+          "url": "http://10.0.0.9:80"
+        },
+        {
+          "name": "s10",
+          "url": "http://10.0.0.10:80"
+        },
+        {
+          "name": "s11",
+          "url": "http://10.0.0.11:80"
+        },
+        {
+          "name": "s12",
+          "url": "http://10.0.0.12:80"
+        },
+        {
+          "name": "s13",
+          "url": "http://10.0.0.13:80"
+        },
+        {
+          "name": "s14",
+          "url": "http://10.0.0.14:80"
+        },
+        {
+          "name": "s15",
+          "url": "http://10.0.0.15:80"
+        },
+        {
+          "name": "s16",
+          "url": "http://10.0.0.16:80"
+        },
+        {
+          "name": "s17",
+          "url": "http://10.0.0.17:80"
+        },
+        {
+          "name": "s18",
+          "url": "http://10.0.0.18:80"
+        },
+        {
+          "name": "s19",
+          "url": "http://10.0.0.19:80"
+        },
+        {
+          "name": "s20",
+          "url": "http://10.0.0.20:80"
+        },
+        {
+          "name": "s21",
+          "url": "http://10.0.0.21:80"
+        },
+        {
+          "name": "s22",
+          "url": "http://10.0.0.22:80"
+        },
+        {
+          "name": "s23",
+          "url": "http://10.0.0.23:80"
+        },
+        {
+          "name": "s24",
+          "url": "http://10.0.0.24:80"
+        },
+        {
+          "name": "s25",
+          "url": "http://10.0.0.25:80"
+        },
+        {
+          "name": "s26",
+          "url": "http://10.0.0.26:80"
+        },
+        {
+          "name": "s27",
+          "url": "http://10.0.0.27:80"
+        },
+        {
+          "name": "s28",
+          "url": "http://10.0.0.28:80"
+        },
+        {
+          "name": "s29",
+          "url": "http://10.0.0.29:80"
+        },
+        {
+          "name": "s30",
+          "url": "http://10.0.0.30:80"
+        },
+        {
+          "name": "s31",
+          "url": "http://10.0.0.31:80"
+        },
+        {
+          "name": "s32",
+          "url": "http://10.0.0.32:80"
+        }
+      ]
+    },
+    {
+      "note": "entry 1 has no name",
+      "env": "=1.2.3.4:1",
+      "error": "console: servers: entry 1: a name is required (name=address)"
+    },
+    {
+      "note": "entry 2 has no '='",
+      "env": "a=h:1,10.0.0.5:8081",
+      "error": "console: servers: entry 2: a name is required (name=address)"
+    },
+    {
+      "note": "no port",
+      "env": "a=h",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 0",
+      "env": "a=h:0",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 65536",
+      "env": "a=h:65536",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a path",
+      "env": "a=http://h:1/x",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a trailing slash",
+      "env": "a=h:1/",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a query",
+      "env": "a=h:1?x=1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "userinfo",
+      "env": "a=u@h:1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "another scheme",
+      "env": "a=ftp://h:1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "IPv6 without brackets",
+      "env": "a=::1:80",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "'_' in a host",
+      "env": "a=h_x:1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "entry 2 repeated, ignoring case",
+      "env": "a=h:1,A=h:2",
+      "error": "console: servers: entry 2: the name is repeated"
+    },
+    {
+      "note": "a 41-character name",
+      "env": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn=h:1",
+      "error": "console: servers: entry 1: the name is 1 to 40 letters, digits, spaces, '.', '_' or '-'"
+    },
+    {
+      "note": "'/' in a name",
+      "env": "a/b=h:1",
+      "error": "console: servers: entry 1: the name is 1 to 40 letters, digits, spaces, '.', '_' or '-'"
+    },
+    {
+      "note": "33 entries",
+      "env": "s1=10.0.0.1:80,s2=10.0.0.2:80,s3=10.0.0.3:80,s4=10.0.0.4:80,s5=10.0.0.5:80,s6=10.0.0.6:80,s7=10.0.0.7:80,s8=10.0.0.8:80,s9=10.0.0.9:80,s10=10.0.0.10:80,s11=10.0.0.11:80,s12=10.0.0.12:80,s13=10.0.0.13:80,s14=10.0.0.14:80,s15=10.0.0.15:80,s16=10.0.0.16:80,s17=10.0.0.17:80,s18=10.0.0.18:80,s19=10.0.0.19:80,s20=10.0.0.20:80,s21=10.0.0.21:80,s22=10.0.0.22:80,s23=10.0.0.23:80,s24=10.0.0.24:80,s25=10.0.0.25:80,s26=10.0.0.26:80,s27=10.0.0.27:80,s28=10.0.0.28:80,s29=10.0.0.29:80,s30=10.0.0.30:80,s31=10.0.0.31:80,s32=10.0.0.32:80,s33=10.0.0.33:80",
+      "error": "console: servers: more than 32 entries"
+    }
+  ],
+  "addresses": [
+    {
+      "input": "10.0.0.5:8081",
+      "url": "http://10.0.0.5:8081"
+    },
+    {
+      "note": "trimmed, host lower-cased",
+      "input": " https://H.example:8443 ",
+      "url": "https://h.example:8443"
+    },
+    {
+      "input": "[::1]:1",
+      "url": "http://[::1]:1"
+    },
+    {
+      "input": "http://h:65535",
+      "url": "http://h:65535"
+    },
+    {
+      "input": "https://[::1]:65535",
+      "url": "https://[::1]:65535"
+    },
+    {
+      "note": "empty",
+      "input": "",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "no port",
+      "input": "h",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 0",
+      "input": "h:0",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 65536",
+      "input": "h:65536",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a path",
+      "input": "http://h:1/x",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a trailing slash",
+      "input": "h:1/",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a query",
+      "input": "h:1?x=1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "userinfo",
+      "input": "u@h:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "another scheme",
+      "input": "ftp://h:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "IPv6 without brackets",
+      "input": "::1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "'_' in a host",
+      "input": "h_x:1",
+      "error": "the address is not [http:// or https://]host:port"
+    }
+  ]
+}

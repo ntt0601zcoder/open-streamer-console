@@ -1,0 +1,59 @@
+{
+  "name": "open-streamer-console",
+  "version": "2.0.0-dev",
+  "private": true,
+  "description": "The web console for the Open Streamer v2 media server.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/node-role.mjs build && tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome ci .",
+    "fmt": "biome format --write .",
+    "test": "vitest run --coverage",
+    "check-deps": "node scripts/check-deps.mjs",
+    "check-forbidden": "node scripts/check-forbidden.mjs",
+    "budget": "node scripts/budget.mjs",
+    "api:types": "node scripts/api-types.mjs",
+    "api:check": "node scripts/api-types.mjs && git diff --exit-code -- src/api/schema.ts",
+    "e2e": "playwright test",
+    "ci": "npm ci --ignore-scripts && npm run check-deps && npm run check-forbidden && npm run lint && npm run typecheck && npm run api:check && npm test && npm run build && git diff --exit-code -- site/.gitkeep && npm run budget && npm audit --omit=dev --audit-level=high"
+  },
+  "dependencies": {
+    "@codemirror/lang-json": "6.0.2",
+    "@codemirror/lang-yaml": "6.1.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/merge": "6.12.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
+    "@tanstack/react-query": "5.108.2",
+    "codemirror": "6.0.2",
+    "dashjs": "5.3.0",
+    "hls.js": "1.7.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "wouter": "3.13.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@biomejs/biome": "2.6.8",
+    "@playwright/test": "1.65.1",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.13",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "@vitest/coverage-v8": "5.1.1",
+    "jsdom": "31.0.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

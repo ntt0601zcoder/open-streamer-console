@@ -1,0 +1,37 @@
+# The only direct npm dependencies this repo may have (R-CN14).
+# scripts/check-deps.mjs fails on any other name, on a name in the wrong
+# section, and on any version that is not exact. A new name needs the
+# user's OK through the controller.
+
+[dependencies]
+react
+react-dom
+@tanstack/react-query
+wouter
+hls.js
+dashjs
+codemirror
+@codemirror/state
+@codemirror/view
+@codemirror/language
+@codemirror/lang-yaml
+@codemirror/lang-json
+@codemirror/merge
+
+[devDependencies]
+vite
+@vitejs/plugin-react
+typescript
+@types/react
+@types/react-dom
+@types/node
+vitest
+@vitest/coverage-v8
+jsdom
+@testing-library/react
+@testing-library/user-event
+@testing-library/jest-dom
+@biomejs/biome
+openapi-typescript
+@playwright/test
+@axe-core/playwright

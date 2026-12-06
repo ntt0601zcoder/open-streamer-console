@@ -1,0 +1,59 @@
+name: CI
+
+# R-CN17. verify builds the site once, with the Node in .nvmrc; later jobs
+# (go, e2e) download it and never rebuild it. Its steps are the `ci` npm
+# script's, in the same order. Task 15 appends the pack-twice step.
+
+on:
+  pull_request:
+    branches: [v2]
+  push:
+    branches: [v2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: npm ci
+        run: npm ci --ignore-scripts
+      - name: check-deps
+        run: npm run check-deps
+      - name: check-forbidden
+        run: npm run check-forbidden
+      - name: biome ci
+        run: npm run lint
+      - name: tsc
+        run: npm run typecheck
+      - name: api:check
+        run: npm run api:check
+      - name: vitest --coverage
+        run: npm test
+      - name: vite build
+        run: npm run build
+      - name: site/.gitkeep survives the build
+        run: git diff --exit-code -- site/.gitkeep
+      - name: budget
+        run: npm run budget
+      - name: npm audit
+        run: npm audit --omit=dev --audit-level=high
+      # Hidden files (site/.gitkeep, site/.vite/) stay out of the artifact,
+      # which is upload-artifact's default.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: site/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,11 @@
+node_modules/
+site/*
+!site/.gitkeep
+coverage/
+test-results/
+playwright-report/
+# The e2e harness's binaries and its env file, which holds every test
+# password (P-15). The env file is written inside .e2e-bin/; the second
+# line keeps one written beside it out too.
+.e2e-bin/
+e2e-env.json
