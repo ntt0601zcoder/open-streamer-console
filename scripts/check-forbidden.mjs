@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const TEST = /\.test\.[a-z]+$/;
@@ -45,61 +46,49 @@ function walk(dir, out) {
 }
 
 /**
- * Blanks every comment, keeping newlines so line numbers hold. Strings and
- * template literals are kept as written: a '/*' or '//' inside one opens
- * no comment. A backslash outside a string skips the next character, so a
- * regular expression such as /\// opens no comment either.
+ * Blanks every comment, keeping line breaks so line numbers hold. The
+ * TypeScript parser finds the comments, so a '/*', '//' or quote inside a
+ * string, a template, a regular expression or JSX text is never read as
+ * one. Comments are the leading and trailing trivia of each node; a range
+ * that starts inside JSX text is that text, not a comment, and stays. A
+ * comment alone in JSX braces, {/* … *\/}, is no node's trivia and stays
+ * visible too: the check errs toward a false positive, never a miss.
  */
-export function stripComments(text) {
-  let out = '';
-  let state = 'code';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    const n = text[i + 1];
-    if (state === 'line') {
-      if (c === '\n') {
-        state = 'code';
-        out += c;
-      } else out += ' ';
-    } else if (state === 'block') {
-      if (c === '*' && n === '/') {
-        state = 'code';
-        out += '  ';
-        i++;
-      } else out += c === '\n' ? c : ' ';
-    } else if (state === 'code') {
-      if (c === '/' && n === '/') {
-        state = 'line';
-        out += '  ';
-        i++;
-      } else if (c === '/' && n === '*') {
-        state = 'block';
-        out += '  ';
-        i++;
-      } else {
-        if (c === "'" || c === '"' || c === '`') state = c;
-        out += c;
-        if (c === '\\' && n !== undefined) {
-          out += n;
-          i++;
-        }
-      }
+export function stripComments(text, path) {
+  const kind = /\.(tsx|jsx)$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
+  const jsxText = [];
+  const ranges = [];
+  const add = (found) => {
+    for (const r of found ?? []) ranges.push(r);
+  };
+  const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.JsxText) {
+      jsxText.push([node.pos, node.end]);
     } else {
-      // Inside a string: state is its quote.
-      out += c;
-      if (c === '\\' && n !== undefined) {
-        out += n;
-        i++;
-      } else if (c === state || (c === '\n' && state !== '`')) state = 'code';
+      add(ts.getLeadingCommentRanges(text, node.pos));
+      add(ts.getTrailingCommentRanges(text, node.end));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  add(ts.getLeadingCommentRanges(text, file.endOfFileToken.pos));
+
+  const inJsxText = (pos) => jsxText.some(([a, b]) => pos >= a && pos < b);
+  const out = text.split('');
+  for (const r of ranges) {
+    if (inJsxText(r.pos)) continue;
+    for (let i = r.pos; i < r.end; i++) {
+      if (out[i] !== '\n' && out[i] !== '\r') out[i] = ' ';
     }
   }
-  return out;
+  return out.join('');
 }
 
 function check(root, files, rules, found) {
   for (const file of files) {
     const path = relative(root, file).split(sep).join('/');
-    const lines = stripComments(readFileSync(file, 'utf8')).split('\n');
+    const lines = stripComments(readFileSync(file, 'utf8'), path).split('\n');
     lines.forEach((line, i) => {
       for (const r of rules) {
         if (r.skip?.(path) || !r.re.test(line)) continue;

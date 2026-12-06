@@ -71,18 +71,43 @@ describe('check-forbidden', () => {
     expect(scan(tree({ 'src/a.ts': body, 'src/a.test.ts': 'sessionStorage.clear();\n' }))).toEqual([]);
   });
 
+  // Each body's forbidden code sits on the lines listed, and must be found
+  // there. The JSX and regular-expression rows are the round-2 review's
+  // probes: a '/*', '//' or quote in JSX text or in a regular expression is
+  // not a comment and must not hide the code after it.
   it.each([
-    ['code after a block comment', '/* ok */ el.innerHTML = s;'],
-    ['code after a block comment that spans lines', '/* one\n two */ el.innerHTML = s;'],
-    ['a line that starts with *', 'const n = 2\n  * el.innerHTML.length;'],
-    ["'/*' inside a string", "const g = 'src/*'; el.innerHTML = s;"],
-    ["'//' inside a string", "const u = 'http://h'; el.innerHTML = s;"],
-    ['a template literal', 'const t = `/* a */`; el.innerHTML = s;'],
-    ['an escaped slash in a regular expression', 'const r = /\\//; el.innerHTML = s;'],
-  ])('still fails on %s', (_name, body) => {
-    const found = scan(tree({ 'src/a.ts': `${body}\n` }));
-    expect(found).toHaveLength(1);
-    expect(found[0].line).toBe(body.split('\n').length);
+    ['code after a block comment', '/* ok */ el.innerHTML = s;', [1]],
+    ['code after a block comment that spans lines', '/* one\n two */ el.innerHTML = s;', [2]],
+    ['a line that starts with *', 'const n = 2\n  * el.innerHTML.length;', [2]],
+    ["'/*' inside a string", "const g = 'src/*'; el.innerHTML = s;", [1]],
+    ["'//' inside a string", "const u = 'http://h'; el.innerHTML = s;", [1]],
+    ['a template literal', 'const t = `/* a */`; el.innerHTML = s;', [1]],
+    ['an escaped slash in a regular expression', 'const r = /\\//; el.innerHTML = s;', [1]],
+    [
+      "'/*' in JSX text",
+      'export const H = () => <p>Matches src/*.ts files</p>;\nel.innerHTML = s;\nsessionStorage.clear();',
+      [2, 3],
+    ],
+    ["'/*' in a regular expression", 'const r = /[/*]/;\nel.innerHTML = s;', [2]],
+    ["'//' in JSX text", 'export const H = () => <a>http://example</a>; el.innerHTML = s;', [1]],
+    ["'//' in a regular expression", 'const r = /[//]/; el.innerHTML = s;', [1]],
+    ['a backtick in a regular expression', 'const tick = /`/;\nconst u = `http://h`; el.innerHTML = s;', [2]],
+    ['a quote in a regular expression', 'const q = /"/; const s2 = "a /* b"; el.innerHTML = x;', [1]],
+    ["JSX text that starts with '//'", 'export const H = () => <p>// note</p>; el.innerHTML = s;', [1]],
+    ["JSX text that starts with '/*'", 'export const H = () => <p>/* note</p>;\nel.innerHTML = s;', [2]],
+  ])('still fails on %s', (_name, body, lines) => {
+    const found = scan(tree({ 'src/a.tsx': `${body}\n` }));
+    expect(found.map((f) => f.line)).toEqual(lines);
+  });
+
+  it('keeps a comment alone in JSX braces visible, erring toward a false positive', () => {
+    const found = scan(tree({ 'src/a.tsx': 'export const H = () => <p>{/* innerHTML */}ok</p>;\n' }));
+    expect(found.map((f) => f.line)).toEqual([1]);
+  });
+
+  it('blanks comments in a .tsx file too', () => {
+    const body = '// sessionStorage\n/** console.log */\nexport const H = () => <p>ok</p>; // eval( here\n';
+    expect(scan(tree({ 'src/a.tsx': body }))).toEqual([]);
   });
 
   it('checks only e2e specs for the e2e rules', () => {
