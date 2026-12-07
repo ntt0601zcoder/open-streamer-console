@@ -9,6 +9,17 @@
 
 export type Engine = 'hls.js' | 'dash.js' | 'native' | 'none';
 
+/** A protected stream on a browser without MSE (R-CN20). */
+export const EXTERNAL_ONLY = 'This browser can only play this stream in an external player.';
+const NO_DASH = "This browser can't play DASH in the page: use HLS, or an external player.";
+const NO_HLS = "This browser can't play this stream in the page: use an external player.";
+
+/** Why the engine 'none' plays nothing: the text shown in place of a player. */
+export function noEngineText(type: 'hls' | 'dash', needsToken: boolean): string {
+  if (needsToken) return EXTERNAL_ONLY;
+  return type === 'dash' ? NO_DASH : NO_HLS;
+}
+
 export interface Support {
   mse: boolean;
   managedMse: boolean;

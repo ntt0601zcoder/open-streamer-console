@@ -1,10 +1,11 @@
-import { type JSX, useId, useState } from 'react';
+import { type JSX, useId, useMemo, useState } from 'react';
 import type { Status, Stream } from '../../api/queries';
 import { useSession } from '../../api/queries';
 import { MASK, redactUrl } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/icons';
 import { MintDialog, UrlTable } from '../tokens/MintDialog';
+import { chooseEngine, detectSupport, noEngineText } from './choose';
 import { Player } from './Player';
 import { type Endpoints, KIND_LABEL, mediaHost, type OutputName, playUrls, servedOutputs } from './urls';
 import { NEEDS_TOKEN, PREVIEW_ENDED, usePreviewToken } from './usePreviewToken';
@@ -46,6 +47,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   // 0 while stopped; each Play takes the next number, so Play again remounts (and mints anew).
   const [run, setRun] = useState(0);
   const [mintOpen, setMintOpen] = useState(false);
+  const support = useMemo(detectSupport, []);
 
   if (session === null) return <section className="play" aria-labelledby={headingId} />;
 
@@ -68,6 +70,9 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
     blocked =
       "HLS and DASH are off for this stream, so it can't play in the page. Use a URL below in an external player.";
   else if (needsToken && !editor) blocked = NEEDS_TOKEN;
+  // Before Play: a browser that can't run this player gets no preview token minted for nothing.
+  else if (chooseEngine({ type: current.type, needsToken, ...support }) === 'none')
+    blocked = noEngineText(current.type, needsToken);
   else if (currentUrl === undefined) blocked = NO_HTTP;
   else if (currentUrl.blockedReason !== undefined) blocked = currentUrl.blockedReason;
 

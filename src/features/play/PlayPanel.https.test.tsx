@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url": "https://console.example/console/"}
 import { screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status, Stream } from '../../api/queries';
 import { type ServerChoice, signOut } from '../../api/session';
 import { renderUi, signInAs } from '../../test/render';
@@ -13,7 +13,11 @@ const EDGE: ServerChoice = { name: 'Edge', url: 'https://edge.example:8443', sam
 const resolved: Stream = { name: 'cam1', outputs: { hls: true, rtmp: true } };
 const status = { name: 'cam1', state: 'running', served: ['cam1'] } as Status;
 
-afterEach(() => signOut('user'));
+beforeEach(() => vi.stubGlobal('MediaSource', vi.fn()));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  signOut('user');
+});
 
 describe('PlayPanel on an https page', () => {
   it('mixed content explains', async () => {

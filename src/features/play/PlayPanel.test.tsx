@@ -5,6 +5,7 @@ import type { Status, Stream } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
+import { EXTERNAL_ONLY } from './choose';
 import { NEEDS_TOKEN, PlayPanel, PREVIEW_ENDED } from './PlayPanel';
 
 type PlayerProps = { src: { type: 'hls' | 'dash'; url: string }; needsToken: boolean; label: string };
@@ -61,10 +62,13 @@ const mints = (calls: { url: string; init: RequestInit }[]) => calls.filter((c) 
 beforeEach(() => {
   players.props.length = 0;
   players.unmounted = 0;
+  // A browser with MSE, as the pinned Chromium (Task 0's P1); jsdom has none.
+  vi.stubGlobal('MediaSource', vi.fn());
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   signOut('user');
 });
 
@@ -184,6 +188,34 @@ describe('PlayPanel', () => {
     renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, play_auth: true })} status={status()} />);
     await user.click(screen.getByRole('button', { name: 'Play' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/sessions\.token_secret/);
+  });
+
+  it('no MSE + protected: the external-player text before any mint, and no Play', async () => {
+    vi.stubGlobal('MediaSource', undefined);
+    vi.stubGlobal('ManagedMediaSource', undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(() => json(500, {}));
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, play_auth: true })} status={status()} />);
+    expect(screen.getByText(EXTERNAL_ONLY)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Mint a play token' })).toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('no MSE + open: native HLS plays, and DASH says it cannot', async () => {
+    vi.stubGlobal('MediaSource', undefined);
+    vi.stubGlobal('ManagedMediaSource', undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const user = userEvent.setup();
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, dash: true })} status={status()} />);
+    await user.click(screen.getByRole('button', { name: 'Play' }));
+    expect(lastPlayer()?.src.type).toBe('hls');
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await user.click(screen.getByRole('radio', { name: 'DASH' }));
+    expect(screen.getByText(/can't play DASH in the page/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
   });
 
   it('play_auth + viewer: the needs-a-token text, no player', async () => {

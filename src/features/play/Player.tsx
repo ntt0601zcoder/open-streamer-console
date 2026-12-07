@@ -1,14 +1,12 @@
 import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { redactText } from '../../lib/redact';
 import { Icon } from '../../ui/icons';
-import { chooseEngine, detectSupport } from './choose';
+import { chooseEngine, detectSupport, noEngineText } from './choose';
 import { type Fail, type Stop, startDash, startHls } from './engines';
 import './play.css';
 
-/** A protected stream on a browser without MSE (R-CN20). */
-export const EXTERNAL_ONLY = 'This browser can only play this stream in an external player.';
-const NO_DASH = "This browser can't play DASH in the page: use HLS, or an external player.";
-const NO_HLS = "This browser can't play this stream in the page: use an external player.";
+export { EXTERNAL_ONLY } from './choose';
+
 const NATIVE_FAILED = "The browser couldn't play this stream.";
 const LOAD_FAILED = "The player couldn't be loaded. Reload the page and try again.";
 
@@ -77,7 +75,7 @@ export function Player(p: {
   }, [engine, src.url]);
 
   if (engine === 'none') {
-    const why = needsToken ? EXTERNAL_ONLY : src.type === 'dash' ? NO_DASH : NO_HLS;
+    const why = noEngineText(src.type, needsToken);
     return (
       <div className="player player--none">
         <p className="player-note">
