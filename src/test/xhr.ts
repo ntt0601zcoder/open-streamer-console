@@ -9,6 +9,7 @@ export class FakeXhr {
   url = '';
   headers: Record<string, string> = {};
   withCredentials = true;
+  timeout = 0;
   status = 0;
   responseText = '';
   body: unknown;

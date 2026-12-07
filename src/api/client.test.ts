@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hangUntilAborted, headerOf, json, mockFetch, SERVER, signInForTest } from '../test/http';
+import { installXhr } from '../test/xhr';
 import { ApiError, api, apiBlob, feedRequest, retryAfterOf, uploadWithProgress } from './client';
 import { currentSession, onSession, signOut } from './session';
 
@@ -227,71 +228,12 @@ describe('retryAfterOf', () => {
   });
 });
 
-// A scriptable XMLHttpRequest.
-class FakeXhr {
-  static all: FakeXhr[] = [];
-  method = '';
-  url = '';
-  headers: Record<string, string> = {};
-  timeout = 0;
-  withCredentials = true;
-  status = 0;
-  responseText = '';
-  body: unknown;
-  aborted = false;
-  private resHeaders: Record<string, string> = {};
-  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = {
-    onprogress: null,
-  };
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onabort: (() => void) | null = null;
-  constructor() {
-    FakeXhr.all.push(this);
-  }
-  open(method: string, url: string) {
-    this.method = method;
-    this.url = url;
-  }
-  setRequestHeader(k: string, v: string) {
-    this.headers[k] = v;
-  }
-  getResponseHeader(k: string) {
-    return this.resHeaders[k] ?? null;
-  }
-  send(body: unknown) {
-    this.body = body;
-  }
-  abort() {
-    this.aborted = true;
-    this.onabort?.();
-  }
-  respond(status: number, text: string, headers: Record<string, string> = {}) {
-    this.status = status;
-    this.responseText = text;
-    this.resHeaders = headers;
-    this.onload?.();
-  }
-}
-
-function installXhr() {
-  FakeXhr.all = [];
-  vi.stubGlobal('XMLHttpRequest', FakeXhr);
-  return {
-    last: () => {
-      const x = FakeXhr.all.at(-1);
-      if (x === undefined) throw new Error('no XHR');
-      return x;
-    },
-  };
-}
-
 describe('uploadWithProgress', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('PUTs with the credential and X-Requested-By, reports progress and returns the ETag', async () => {
+  it('PUTs with the credential, X-Requested-By and application/octet-stream whatever the Blob says, reports progress and returns the ETag', async () => {
     const xhr = installXhr();
     const seen: number[] = [];
     const file = new Blob(['abc'], { type: 'video/mp2t' });
@@ -306,7 +248,8 @@ describe('uploadWithProgress', () => {
     expect(x.headers).toEqual({
       Authorization: `Basic ${btoa('alice:correct horse')}`,
       'X-Requested-By': 'open-streamer-console',
-      'Content-Type': 'video/mp2t',
+      // The server's upload routes take only octet-stream: a picked file's own type would be a 415.
+      'Content-Type': 'application/octet-stream',
       'If-None-Match': '*',
     });
     expect(x.body).toBe(file);

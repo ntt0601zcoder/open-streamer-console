@@ -213,7 +213,9 @@ export async function feedRequest(path: string, signal: AbortSignal): Promise<Re
 
 /**
  * A PUT of file by XMLHttpRequest, for its upload progress (f from 0 to
- * 1). It has no timeout: Cancel is the signal.
+ * 1), always as application/octet-stream. The browser streams the Blob
+ * from disk; it is never read into memory. It has no timeout: Cancel is
+ * the signal.
  */
 export function uploadWithProgress(
   path: string,
@@ -240,7 +242,10 @@ export function uploadWithProgress(
     xhr.withCredentials = false;
     xhr.setRequestHeader('Authorization', cred.authorization);
     xhr.setRequestHeader('X-Requested-By', REQUESTED_BY);
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    // Both upload routes (assets, VOD files) take raw bytes as
+    // application/octet-stream and answer 415 to anything else, so a picked
+    // file's own type (image/png, video/mp4) is never sent.
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     if (opts.ifMatch !== undefined) xhr.setRequestHeader('If-Match', opts.ifMatch);
     if (opts.ifNoneMatch !== undefined) xhr.setRequestHeader('If-None-Match', opts.ifNoneMatch);
     xhr.upload.onprogress = (e) => {
