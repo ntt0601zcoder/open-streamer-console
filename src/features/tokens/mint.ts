@@ -24,6 +24,7 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export const TEXT = {
   noName: 'Name the stream.',
+  choose: 'Choose a stream.',
   badName: 'A stream name is 1 to 63 of a-z, 0-9 and -, and starts with a letter or digit.',
   badTtl: `The lifetime is 1 to ${MAX_TTL_SEC} seconds.`,
   badId: 'An ID is 1 to 64 of A-Z, a-z, 0-9, _ and -.',

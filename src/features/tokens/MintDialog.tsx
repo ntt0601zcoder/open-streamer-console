@@ -8,7 +8,7 @@ import { Field } from '../../ui/Field';
 import { formatDateTime } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { ALL_OUTPUTS, KIND_LABEL, mediaHost, playUrls, publishUrls } from '../play/urls';
-import { checkMint, MAX_TTL_SEC, type MintAction, mintErrorText, mintToken } from './mint';
+import { checkMint, MAX_TTL_SEC, type MintAction, mintErrorText, mintToken, TEXT } from './mint';
 import './tokens.css';
 
 const DEFAULT_TTL_SEC = 3600;
@@ -25,10 +25,20 @@ interface Result {
  * the panel's state only: closing the dialog unmounts it (Dialog renders
  * nothing while closed), and with it the token.
  */
-export function MintDialog(p: { open: boolean; onClose(): void; stream?: string }): JSX.Element {
+export function MintDialog(p: {
+  open: boolean;
+  onClose(): void;
+  stream?: string;
+  /** stream's outputs that are on (servedOutputs), when the opener knows them: the play URLs list only those. */
+  outputs?: string[];
+}): JSX.Element {
   return (
     <Dialog open={p.open} onClose={p.onClose} title="Mint a token">
-      <MintPanel {...(p.stream === undefined ? {} : { stream: p.stream })} onDone={p.onClose} />
+      <MintPanel
+        {...(p.stream === undefined ? {} : { stream: p.stream })}
+        {...(p.outputs === undefined ? {} : { outputs: p.outputs })}
+        onDone={p.onClose}
+      />
     </Dialog>
   );
 }
@@ -39,13 +49,26 @@ export function MintDialog(p: { open: boolean; onClose(): void; stream?: string 
  * clears the result back to the form. Unmounting drops the token and
  * cancels a mint still waiting.
  */
-export function MintPanel({ stream: initial, onDone }: { stream?: string; onDone?(): void }) {
+export function MintPanel({
+  stream: initial,
+  outputs,
+  onDone,
+}: {
+  stream?: string;
+  /** initial's outputs that are on; without them (or for another stream) every output is listed. */
+  outputs?: string[];
+  onDone?(): void;
+}) {
   const session = useSession();
   const can = canOf(session?.role);
   const list = session?.streams ?? null;
+  // The stream the dialog was opened for, when the user's mint list leaves it out: the
+  // select then starts empty and says why, rather than quietly picking another stream.
+  const outside = initial !== undefined && list !== null && list.length > 0 && !list.includes(initial);
   const [stream, setStream] = useState(() => {
     if (list === null || list.length === 0) return initial ?? '';
-    return initial !== undefined && list.includes(initial) ? initial : (list[0] ?? '');
+    if (initial === undefined) return list[0] ?? '';
+    return list.includes(initial) ? initial : '';
   });
   const [action, setAction] = useState<MintAction>('play');
   const [ttl, setTtl] = useState(String(DEFAULT_TTL_SEC));
@@ -82,6 +105,8 @@ export function MintPanel({ stream: initial, onDone }: { stream?: string; onDone
     const chosen: MintAction = can.mintPublish ? action : 'play';
     const input = { stream: stream.trim(), action: chosen, ttlSec: Number(ttl), id: id.trim() };
     const found = checkMint(input);
+    // The select has no name to type: it asks for a choice.
+    if (found.stream === TEXT.noName && list !== null && list.length > 0) found.stream = TEXT.choose;
     setErrors(found);
     setFailure(null);
     if (Object.keys(found).length > 0) {
@@ -111,6 +136,7 @@ export function MintPanel({ stream: initial, onDone }: { stream?: string; onDone
     return (
       <MintResult
         result={result}
+        served={outputs !== undefined && result.stream === initial ? outputs : [...ALL_OUTPUTS]}
         onAnother={() => {
           back.current = true;
           setResult(null);
@@ -127,9 +153,20 @@ export function MintPanel({ stream: initial, onDone }: { stream?: string; onDone
   return (
     <form ref={form} className="mint-form" onSubmit={(e) => void submit(e)} noValidate>
       {list !== null && list.length > 0 ? (
-        <Field label="Stream" {...(errors.stream === undefined ? {} : { error: errors.stream })}>
+        <Field
+          label="Stream"
+          {...(outside
+            ? { hint: `You can't mint for ${initial}: it isn't one of your streams. Choose one of yours.` }
+            : {})}
+          {...(errors.stream === undefined ? {} : { error: errors.stream })}
+        >
           {(f) => (
             <select {...f} className="input input--mono" value={stream} onChange={(e) => setStream(e.target.value)}>
+              {stream === '' && (
+                <option value="" disabled>
+                  Choose a stream
+                </option>
+              )}
               {list.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -247,7 +284,17 @@ export function MintPanel({ stream: initial, onDone }: { stream?: string; onDone
 }
 
 /** The token, once, with R-CN9's warning and the URLs built from it. */
-function MintResult({ result, onAnother, onDone }: { result: Result; onAnother(): void; onDone(): void }) {
+function MintResult({
+  result,
+  served,
+  onAnother,
+  onDone,
+}: {
+  result: Result;
+  served: string[];
+  onAnother(): void;
+  onDone(): void;
+}) {
   const session = useSession();
   const tokenId = useId();
   const warning = useRef<HTMLDivElement>(null);
@@ -259,11 +306,11 @@ function MintResult({ result, onAnother, onDone }: { result: Result; onAnother()
   const { token, stream, action } = result;
   const urls =
     action === 'play'
-      ? // Every output: the dialog does not know which are on, and an external player is no browser,
-        // so a cleartext URL is not blocked here.
-        playUrls({ host, endpoints: session.endpoints, name: stream, served: [...ALL_OUTPUTS], token, pageHttps }).map(
-          (u) => ({ kind: u.kind, url: u.url }),
-        )
+      ? // An external player is no browser, so a cleartext URL is not blocked here.
+        playUrls({ host, endpoints: session.endpoints, name: stream, served, token, pageHttps }).map((u) => ({
+          kind: u.kind,
+          url: u.url,
+        }))
       : publishUrls({ host, endpoints: session.endpoints, name: stream, token });
 
   return (
@@ -290,7 +337,9 @@ function MintResult({ result, onAnother, onDone }: { result: Result; onAnother()
       ) : (
         <p className="page-note">
           {action === 'play'
-            ? 'This server has no media listener on, so there is no URL to play.'
+            ? served.length === 0
+              ? `Every output of ${stream} is off, so it plays nowhere yet.`
+              : 'This server has no media listener on, so there is no URL to play.'
             : 'This server has no RTMP, SRT or RTSP listener on, so there is nowhere to publish.'}
         </p>
       )}

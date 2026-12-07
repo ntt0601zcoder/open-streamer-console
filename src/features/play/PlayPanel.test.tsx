@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status, Stream } from '../../api/queries';
@@ -242,8 +242,15 @@ describe('PlayPanel', () => {
     await signInAs('editor', undefined, { endpoints: ENDPOINTS });
     const user = userEvent.setup();
     renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, play_auth: true })} status={status()} />);
+    mockFetch(() => json(200, { token: TOKEN, expires_at: new Date(Date.now() + 3_600_000) }));
     await user.click(screen.getByRole('button', { name: 'Mint a play token' }));
-    expect(screen.getByRole('dialog', { name: 'Mint a token' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Mint a token' });
+    await user.click(within(dialog).getByRole('button', { name: 'Mint' }));
+    // The result lists the stream's outputs that are on: HLS only here.
+    expect(
+      await within(dialog).findByText(`http://10.0.0.5:8080/live/cam1/cmaf/master.m3u8?token=${TOKEN}`),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^srt:|^rtmp:/)).toBeNull();
   });
 
   it('without HLS or DASH there is no in-page player, and a stopped stream says so', async () => {

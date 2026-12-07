@@ -115,6 +115,56 @@ describe('MintDialog', () => {
     expect(calls[0]?.url).toBe('http://10.0.0.5:8081/api/v1/streams/cam1/token');
   });
 
+  it("a stream outside the editor's me.streams is named, never swapped for another", async () => {
+    await signInAs('editor', undefined, { streams: ['cam1', 'cam2'], endpoints: ENDPOINTS });
+    const { calls } = okMint();
+    const user = userEvent.setup();
+    renderUi(<MintDialog open onClose={() => {}} stream="cam9" />);
+    const select = screen.getByRole('combobox', { name: 'Stream' });
+    expect(select).toHaveValue('');
+    expect(select).toHaveAccessibleDescription(
+      "You can't mint for cam9: it isn't one of your streams. Choose one of yours.",
+    );
+    await user.click(screen.getByRole('button', { name: 'Mint' }));
+    expect(screen.getByText('Choose a stream.')).toBeInTheDocument();
+    expect(select).toHaveFocus();
+    expect(calls).toHaveLength(0);
+    await user.selectOptions(select, 'cam2');
+    expect(within(select).queryByRole('option', { name: 'Choose a stream' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Mint' }));
+    await screen.findByText(TOKEN);
+    expect(calls[0]?.url).toBe('http://10.0.0.5:8081/api/v1/streams/cam2/token');
+  });
+
+  it("given the stream's outputs, the play URLs are only those; for another stream, every output", async () => {
+    await signInAs('editor', undefined, { streams: null, endpoints: ENDPOINTS });
+    okMint();
+    const user = userEvent.setup();
+    const { unmount } = renderUi(<MintDialog open onClose={() => {}} stream="cam1" outputs={['hls']} />);
+    await user.click(screen.getByRole('button', { name: 'Mint' }));
+    await screen.findByText(TOKEN);
+    expect(screen.getByText(`http://10.0.0.5:8080/live/cam1/cmaf/master.m3u8?token=${TOKEN}`)).toBeInTheDocument();
+    expect(screen.queryByText(/^srt:|^rtmp:|\/cmaf\/index\.mpd|stream\.ts/)).toBeNull();
+    unmount();
+
+    renderUi(<MintDialog open onClose={() => {}} stream="cam1" outputs={['hls']} />);
+    const name = screen.getByRole('textbox', { name: 'Stream' });
+    await user.clear(name);
+    await user.type(name, 'cam2');
+    await user.click(screen.getByRole('button', { name: 'Mint' }));
+    await screen.findByText(TOKEN);
+    expect(screen.getByText(`srt://10.0.0.5:9999?streamid=live/cam2?token=${TOKEN}`)).toBeInTheDocument();
+  });
+
+  it('a stream whose outputs are all off says so', async () => {
+    await signInAs('editor', undefined, { streams: null, endpoints: ENDPOINTS });
+    okMint();
+    const user = userEvent.setup();
+    renderUi(<MintDialog open onClose={() => {}} stream="cam1" outputs={[]} />);
+    await user.click(screen.getByRole('button', { name: 'Mint' }));
+    expect(await screen.findByText('Every output of cam1 is off, so it plays nowhere yet.')).toBeInTheDocument();
+  });
+
   it('token role: no publish, select of me.streams when set, free text otherwise', async () => {
     await signInAs('token', undefined, { streams: ['cam1', 'cam2'], endpoints: ENDPOINTS });
     const first = renderUi(<MintDialog open onClose={() => {}} />);

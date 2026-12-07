@@ -166,7 +166,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
           )}
         </>
       )}
-      <MintDialog open={mintOpen} onClose={() => setMintOpen(false)} stream={name} />
+      <MintDialog open={mintOpen} onClose={() => setMintOpen(false)} stream={name} outputs={outputs} />
     </section>
   );
 }
