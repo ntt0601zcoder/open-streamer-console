@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkDeps, parseAllow } from './check-deps.mjs';
+import { checkDeps, checkSingle, parseAllow, SINGLE } from './check-deps.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = (name) => readFileSync(new URL(name, root), 'utf8');
@@ -94,5 +94,24 @@ describe('check-deps', () => {
     const a = parseAllow(read('deps.allow'));
     expect(a.dependencies.size).toBe(13);
     expect(a.devDependencies.size).toBe(16);
+  });
+
+  it('the real lock holds one copy of each shared CodeMirror package', () => {
+    expect(SINGLE).toContain('@codemirror/state');
+    expect(checkSingle(JSON.parse(read('package-lock.json')))).toEqual([]);
+  });
+
+  it('fails a lock with a nested second copy of @codemirror/state', () => {
+    const lock = {
+      packages: {
+        '': {},
+        'node_modules/@codemirror/state': { version: '6.7.6' },
+        'node_modules/@codemirror/merge/node_modules/@codemirror/state': { version: '6.6.0' },
+        'node_modules/@codemirror/view': { version: '6.43.15' },
+      },
+    };
+    const errs = checkSingle(lock);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toContain('@codemirror/state is installed 2 times');
   });
 });

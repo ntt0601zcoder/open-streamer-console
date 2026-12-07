@@ -1,6 +1,7 @@
 // check-deps: every direct npm dependency is one of deps.allow's names, in
 // its section, at an exact version (R-CN14). @types/node follows .nvmrc's
-// Node major. Usage: node scripts/check-deps.mjs (from the repo root).
+// Node major. The lock holds one copy each of CodeMirror's shared packages
+// (the preflight's dedupe check). Usage: node scripts/check-deps.mjs (from the repo root).
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -68,12 +69,34 @@ export function checkDeps({ pkg, allow, nvmrc }) {
   return errs;
 }
 
+/**
+ * CodeMirror breaks when two copies of a shared package load (an editor
+ * state from one copy is not an EditorState to the other), so the lock
+ * must hold each of these once.
+ */
+export const SINGLE = ['@codemirror/state', '@codemirror/view', '@codemirror/language'];
+
+/** One message per package of SINGLE that package-lock.json installs more than once. */
+export function checkSingle(lock, names = SINGLE) {
+  const errs = [];
+  const paths = Object.keys(lock.packages ?? {});
+  for (const name of names) {
+    const copies = paths.filter((p) => p === `node_modules/${name}` || p.endsWith(`/node_modules/${name}`));
+    if (copies.length > 1) {
+      errs.push(
+        `check-deps: ${name} is installed ${copies.length} times; pin the @codemirror/* packages so npm dedupes it`,
+      );
+    }
+  }
+  return errs;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const errs = checkDeps({
     pkg: JSON.parse(readFileSync('package.json', 'utf8')),
     allow: parseAllow(readFileSync('deps.allow', 'utf8')),
     nvmrc: readFileSync('.nvmrc', 'utf8'),
-  });
+  }).concat(checkSingle(JSON.parse(readFileSync('package-lock.json', 'utf8'))));
   for (const e of errs) process.stderr.write(`${e}\n`);
   process.exit(errs.length === 0 ? 0 : 1);
 }
