@@ -21,6 +21,7 @@ export const SIGN_IN_FALLBACK = "Sign-in didn't finish. Try again.";
 export const CANCELLED = 'Sign-in cancelled.';
 export const USER_REQUIRED = 'Enter your user name.';
 export const PASSWORD_REQUIRED = 'Enter your password.';
+export const LIST_LOADING = 'The server list is still loading. Try again in a moment.';
 
 /** What the login page says about the session that just ended; nothing for a sign-out the user chose. */
 export function reasonText(reason: SignOutReason | null, idleMinutes: number): string | null {
@@ -70,6 +71,12 @@ function targetOf(servers: Servers, value: string | null, typed: string): Target
   return { server: known(p.url) ?? typedServer(p.url) };
 }
 
+/** The ids that describe a control, or undefined for none. */
+function describedBy(...ids: (string | false)[]): string | undefined {
+  const s = ids.filter((id): id is string => id !== false).join(' ');
+  return s === '' ? undefined : s;
+}
+
 const STRIPE: Record<ServerChoice['kind'], string> = { this: 'signal', listed: 'ink', typed: 'standby' };
 
 export function Login() {
@@ -86,8 +93,10 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  // Where focus goes once the attempt has ended (the picker is disabled while it runs).
-  const [focusNext, setFocusNext] = useState<'picker' | 'password' | null>(null);
+  // Where focus goes next. It moves in an effect, so the field's error and
+  // aria-describedby are rendered before it lands, and only once an attempt
+  // has ended (the picker is disabled while one runs).
+  const [focusNext, setFocusNext] = useState<'picker' | 'address' | 'user' | 'password' | null>(null);
   // Read once: the reason stays until the next sign-in clears it, and is hidden once the user tries again.
   const [reason, setReason] = useState(() => reasonText(peekSignOutReason(), readPrefs().idleMinutes));
   const [switching] = useState(() => peekSignOutReason() === 'switch');
@@ -98,8 +107,10 @@ export function Login() {
   const userRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const focusedOnce = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const userId = useId();
   const passwordId = useId();
+  const warningId = useId();
 
   const value = pick ?? (servers.loading ? null : initialPick(servers, recent, lastServer));
   const target = targetOf(servers, value, typed);
@@ -111,10 +122,13 @@ export function Login() {
 
   // Once the list has loaded, focus goes where the user starts: the
   // picker after Switch server or when an address must be typed, the
-  // password when the user name is known, else the user name.
+  // password when the user name is known, else the user name. Never when
+  // the user is already in the form: a slow list must not pull focus away
+  // mid-word (WCAG 3.2.2).
   useEffect(() => {
     if (value === null || focusedOnce.current) return;
     focusedOnce.current = true;
+    if (formRef.current?.contains(document.activeElement)) return;
     if (switching) selectRef.current?.focus();
     else if (value === OTHER) addressRef.current?.focus();
     else if (user !== '') passwordRef.current?.focus();
@@ -125,7 +139,8 @@ export function Login() {
     if (busy || focusNext === null) return;
     setFocusNext(null);
     if (focusNext === 'password') passwordRef.current?.focus();
-    else if (value === OTHER) addressRef.current?.focus();
+    else if (focusNext === 'user') userRef.current?.focus();
+    else if (focusNext === 'address' || value === OTHER) addressRef.current?.focus();
     else selectRef.current?.focus();
   }, [busy, focusNext, value]);
 
@@ -146,22 +161,26 @@ export function Login() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || target === null) return;
+    if (busy) return;
+    if (target === null) {
+      setStatus(LIST_LOADING);
+      return;
+    }
     setStatus('');
     setReason(null);
     if (!('server' in target)) {
       setAddressError(addressMessage('error' in target ? target.error : ADDRESS_ERROR));
-      addressRef.current?.focus();
+      setFocusNext('address');
       return;
     }
     if (user === '') {
       setUserError(USER_REQUIRED);
-      userRef.current?.focus();
+      setFocusNext('user');
       return;
     }
     if (password === '') {
       setPasswordError(PASSWORD_REQUIRED);
-      passwordRef.current?.focus();
+      setFocusNext('password');
       return;
     }
     const to = target.server;
@@ -211,7 +230,16 @@ export function Login() {
               <span className="login-target-address">{addressOf(server.url)}</span>
             )}
           </div>
-          <form className="login-form" noValidate onSubmit={submit}>
+          <form
+            ref={formRef}
+            className="login-form"
+            noValidate
+            onSubmit={submit}
+            onInput={() => {
+              // The user has started: no first focus may move them now.
+              focusedOnce.current = true;
+            }}
+          >
             {reason !== null && (
               <p className="login-notice" data-tone="info">
                 <Icon name="info" />
@@ -258,7 +286,7 @@ export function Login() {
                 }}
               />
               {userError !== undefined && (
-                <p className="field-error" id={`${userId}-err`}>
+                <p className="field-error" id={`${userId}-err`} role="alert">
                   <Icon name="warn" size={14} />
                   {userError}
                 </p>
@@ -278,21 +306,21 @@ export function Login() {
                 value={password}
                 readOnly={busy}
                 aria-invalid={passwordError !== undefined || undefined}
-                aria-describedby={passwordError === undefined ? undefined : `${passwordId}-err`}
+                aria-describedby={describedBy(passwordError !== undefined && `${passwordId}-err`, clear && warningId)}
                 onChange={(e) => {
                   setPassword(e.target.value);
                   setPasswordError(undefined);
                 }}
               />
               {passwordError !== undefined && (
-                <p className="field-error" id={`${passwordId}-err`}>
+                <p className="field-error" id={`${passwordId}-err`} role="alert">
                   <Icon name="warn" size={14} />
                   {passwordError}
                 </p>
               )}
             </div>
             {clear && (
-              <p className="login-notice" data-tone="warn">
+              <p className="login-notice" data-tone="warn" id={warningId}>
                 <Icon name="warn" />
                 <span>{CLEARTEXT_WARNING}</span>
               </p>
@@ -315,7 +343,7 @@ export function Login() {
                 </Button>
               )}
               <p className="login-status" role="status">
-                {status}
+                {status === LIST_LOADING && value !== null ? '' : status}
               </p>
             </div>
           </form>

@@ -1,11 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ADDRESS_ERROR } from '../api/address';
 import { signOut } from '../api/session';
-import { readPrefs, writePrefs } from '../lib/prefs';
+import { PREFS_KEY, readPrefs, writePrefs } from '../lib/prefs';
 import { Login } from '../pages/Login';
-import { json, ME, mockFetch } from '../test/http';
+import { hangUntilAborted, json, ME, mockFetch } from '../test/http';
 import { renderUi } from '../test/render';
 import { addressMessage, OTHER_LABEL, optionLabel, recentOffered } from './ServerPicker';
 import {
@@ -158,6 +158,30 @@ describe('ServerPicker', () => {
   });
 });
 
+describe('planted recent entries (review round 1)', () => {
+  it('userinfo, javascript: and ?token= are never offered, shown or fetched', async () => {
+    localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({
+        lastServerUrl: 'http://alice:secret@h:1',
+        recent: ['http://alice:secret@h:1', 'javascript:alert(1)', 'http://h:1/?token=abc', 'http://ok:1'],
+      }),
+    );
+    const { calls } = serve(STANDALONE);
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await loaded();
+    expect(optionNames()).toEqual(['Lab', 'Edge 2', 'ok:1', OTHER_LABEL]);
+    for (const bad of ['secret', 'javascript', 'token']) expect(document.body.innerHTML).not.toContain(bad);
+    await user.selectOptions(picker(), 'ok:1');
+    await user.type(screen.getByLabelText('User name'), 'alice');
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(calls.some((c) => c.url === 'http://ok:1/api/v1/me')).toBe(true));
+    for (const c of calls) expect(c.url).not.toMatch(/secret|javascript|token/);
+  });
+});
+
 describe('loadServers', () => {
   it('reads config.json next to the page, no-cache, same-origin, with a timeout', async () => {
     const { calls } = serve(EMBEDDED);
@@ -180,6 +204,18 @@ describe('loadServers', () => {
     expect(await loadServers()).toEqual(unreadable);
     mockFetch(() => json(200, { mode: 'other' }));
     expect(await loadServers()).toEqual(unreadable);
+  });
+
+  it('a config.json that never answers gives up at the timeout: no list and the notice', async () => {
+    const timer = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal);
+    mockFetch((_url, init) => hangUntilAborted(init));
+    renderUi(<Login />);
+    expect(within(picker()).getByText('Loading the server list…')).toBeInTheDocument();
+    expect(timeout).toHaveBeenCalledWith(CONFIG_TIMEOUT_MS);
+    act(() => timer.abort(new DOMException('timed out', 'TimeoutError')));
+    expect(await screen.findByText(LIST_UNREADABLE)).toBeInTheDocument();
+    expect(optionNames()).toEqual([OTHER_LABEL]);
   });
 
   it('a caller abort is passed to the request', async () => {
@@ -214,6 +250,18 @@ describe('serversOf', () => {
     });
     expect(s?.choices.map((c) => c.name)).toEqual(['ok']);
     expect(s?.choices[0]).toEqual({ name: 'ok', url: 'http://10.0.0.5:8081', sameOrigin: false, kind: 'listed' });
+  });
+
+  it('drops an entry whose address repeats an earlier one, so every option can be picked', () => {
+    const s = serversOf({
+      mode: 'standalone',
+      servers: [
+        { name: 'A', url: 'http://10.0.0.5:8081' },
+        { name: 'B', url: 'http://10.0.0.5:8081' },
+        { name: 'C', url: 'https://10.0.0.5:8081' },
+      ],
+    });
+    expect(s?.choices.map((c) => c.name)).toEqual(['A', 'C']);
   });
 
   it(`keeps at most ${MAX_LISTED} entries, and no list when servers is missing`, () => {

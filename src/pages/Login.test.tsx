@@ -8,7 +8,7 @@ import { OTHER_LABEL } from '../app/ServerPicker';
 import { PREFS_KEY, readPrefs, writePrefs } from '../lib/prefs';
 import { hangUntilAborted, json, ME, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
-import { CANCELLED, initialPick, Login, PASSWORD_REQUIRED, reasonText, USER_REQUIRED } from './Login';
+import { CANCELLED, initialPick, LIST_LOADING, Login, PASSWORD_REQUIRED, reasonText, USER_REQUIRED } from './Login';
 
 const CLEAR = 'Not encrypted: your password crosses the network in clear.';
 const PW = 'correct horse battery';
@@ -426,6 +426,140 @@ describe('Login: prefill, reasons, focus', () => {
     await loaded();
     expect(signInButton()).toHaveAttribute('type', 'submit');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+});
+
+/** A config.json answer the test releases when it chooses. */
+function slowConfig() {
+  let release: (r: Response) => void = () => {};
+  const pending = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  const { calls } = mockFetch((url) => {
+    if (url.endsWith('/config.json')) return pending;
+    return json(200, ME);
+  });
+  return { calls, release: (r: Response) => act(async () => release(r)) };
+}
+
+/** The aria-describedby an element had at the moment it received focus. */
+function describedAtFocus(el: HTMLElement): string[] {
+  const seen: string[] = [];
+  el.addEventListener('focus', () => seen.push(el.getAttribute('aria-describedby') ?? ''));
+  return seen;
+}
+
+describe('Login: review round 1', () => {
+  it('typing during a slow config.json load: focus stays where the user is', async () => {
+    const config = slowConfig();
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await user.click(userField());
+    await user.keyboard('ali');
+    await config.release(new Response('', { status: 404 }));
+    expect(screen.getByRole('textbox', { name: 'Address' })).toBeInTheDocument();
+    await user.keyboard('ce');
+    expect(userField()).toHaveValue('alice');
+    expect(userField()).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
+  });
+
+  it('typing then leaving the form during a slow load: still no jump', async () => {
+    writePrefs({ ...readPrefs(), lastUser: 'bob' });
+    const config = slowConfig();
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await user.click(userField());
+    await user.keyboard('x');
+    userField().blur();
+    await config.release(json(200, STANDALONE));
+    await loaded();
+    expect(passwordField()).not.toHaveFocus();
+  });
+
+  it('Sign in while the list loads says so, and the notice goes once it has loaded', async () => {
+    const config = slowConfig();
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await user.click(signInButton());
+    expect(screen.getByText(LIST_LOADING)).toHaveAttribute('role', 'status');
+    expect(config.calls.filter((c) => c.url.includes('/api/v1/me'))).toHaveLength(0);
+    await config.release(json(200, STANDALONE));
+    await loaded();
+    expect(screen.queryByText(LIST_LOADING)).toBeNull();
+  });
+
+  it('the user name error is an alert, and focus lands after it is described', async () => {
+    serve(STANDALONE);
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await loaded();
+    const seen = describedAtFocus(userField());
+    await user.click(signInButton());
+    const err = screen.getByText(USER_REQUIRED);
+    expect(err).toHaveAttribute('role', 'alert');
+    await waitFor(() => expect(userField()).toHaveFocus());
+    expect(seen.at(-1)).toContain(err.id);
+    expect(userField()).toHaveAccessibleDescription(USER_REQUIRED);
+  });
+
+  it('the password error is an alert, also when Enter is pressed in the empty password field', async () => {
+    serve(STANDALONE);
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await loaded();
+    await user.type(userField(), 'alice');
+    await user.click(passwordField());
+    await user.keyboard('{Enter}');
+    const err = screen.getByText(PASSWORD_REQUIRED);
+    expect(err).toHaveAttribute('role', 'alert');
+    expect(passwordField()).toHaveFocus();
+    expect(passwordField().getAttribute('aria-describedby')).toContain(err.id);
+  });
+
+  it('the address error is an alert, and focus lands after it is described', async () => {
+    serve(STANDALONE);
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await loaded();
+    await user.selectOptions(picker(), OTHER_LABEL);
+    const address = screen.getByRole('textbox', { name: 'Address' });
+    await user.type(address, 'nope');
+    await fill(user);
+    const seen = describedAtFocus(address);
+    await user.click(signInButton());
+    const err = screen.getByText('The address is not [http:// or https://]host:port.');
+    expect(err).toHaveAttribute('role', 'alert');
+    await waitFor(() => expect(address).toHaveFocus());
+    expect(seen.at(-1)).toContain(err.id);
+  });
+
+  it('the cleartext warning describes the password field', async () => {
+    serve(STANDALONE);
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await loaded();
+    expect(passwordField()).toHaveAccessibleDescription(CLEAR);
+    await user.selectOptions(picker(), 'Edge 2');
+    expect(passwordField()).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('tab order with a recent address picked: picker → Forget this address → user → password → Sign in', async () => {
+    writePrefs({ ...readPrefs(), lastServerUrl: 'http://a:1', recent: ['http://a:1'] });
+    serve(STANDALONE);
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    await loaded();
+    expect(picker()).toHaveValue('r:http://a:1');
+    picker().focus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Forget this address' })).toHaveFocus();
+    await user.tab();
+    expect(userField()).toHaveFocus();
+    await user.tab();
+    expect(passwordField()).toHaveFocus();
+    await user.tab();
+    expect(signInButton()).toHaveFocus();
   });
 });
 

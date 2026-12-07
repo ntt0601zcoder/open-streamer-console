@@ -155,7 +155,7 @@ export function ServerPicker({
             {ADDRESS_HINT}
           </p>
           {addressError !== undefined && (
-            <p className="field-error" id={`${addrId}-err`}>
+            <p className="field-error" id={`${addrId}-err`} role="alert">
               <Icon name="warn" size={14} />
               {addressError}
             </p>

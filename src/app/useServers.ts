@@ -61,19 +61,26 @@ export function typedServer(url: string): ServerChoice {
   return { name: null, url, sameOrigin: sameOrigin(url), kind: 'typed' };
 }
 
-/** The listed servers of a standalone document; an entry that breaks R-CN6's grammar is dropped. */
+/**
+ * The listed servers of a standalone document. An entry that breaks
+ * R-CN6's grammar is dropped, and so is one whose name or address repeats
+ * an earlier entry's.
+ */
 function listed(servers: unknown): ServerChoice[] {
   if (!Array.isArray(servers)) return [];
   const out: ServerChoice[] = [];
-  const seen = new Set<string>();
+  const names = new Set<string>();
+  const urls = new Set<string>();
   for (const s of servers) {
     if (out.length === MAX_LISTED) break;
     if (typeof s !== 'object' || s === null) continue;
     const { name, url } = s as Record<string, unknown>;
     if (typeof name !== 'string' || typeof url !== 'string' || !NAME.test(name)) continue;
     const parsed = parseAddress(url);
-    if (!('url' in parsed) || parsed.url !== url || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
+    // A repeated name, or a repeated address (whose option could never be picked), is dropped.
+    if (!('url' in parsed) || parsed.url !== url || names.has(name.toLowerCase()) || urls.has(url)) continue;
+    names.add(name.toLowerCase());
+    urls.add(url);
     out.push({ name, url, sameOrigin: sameOrigin(url), kind: 'listed' });
   }
   return out;
