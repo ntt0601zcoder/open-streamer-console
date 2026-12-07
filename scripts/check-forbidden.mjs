@@ -12,19 +12,29 @@ const CODE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const TEST = /\.test\.[a-z]+$/;
 const PREFS = 'src/lib/prefs.ts';
 
-const SRC_RULES = [
-  { re: /\blocalStorage\b/, msg: 'localStorage is used only by src/lib/prefs.ts', skip: (p) => p === PREFS },
-  { re: /\bsessionStorage\b/, msg: 'sessionStorage is never used' },
-  { re: /\bindexedDB\b/, msg: 'IndexedDB is never used' },
-  { re: /\bdocument\s*\.\s*cookie\b/, msg: 'cookies are never used' },
-  { re: /\binnerHTML\b/, msg: 'innerHTML is never used' },
-  { re: /\beval\s*\(/, msg: 'eval( is never used' },
-  { re: /\bnew\s+Function\s*\(/, msg: 'new Function( is never used' },
-  { re: /\bconsole(\??\.[A-Za-z_$]|\s*\[)/, msg: 'our code never logs (console)' },
+// Each rule's key is an identifier every match of it holds. A comment cannot split an
+// identifier, so a file whose raw text holds no rule's key cannot match after its
+// comments are blanked (check skips parsing it). The pattern itself is no such filter:
+// blanking turns a comment into spaces, which \s* accepts (document /* x */ .cookie).
+export const SRC_RULES = [
+  {
+    key: 'localStorage',
+    re: /\blocalStorage\b/,
+    msg: 'localStorage is used only by src/lib/prefs.ts',
+    skip: (p) => p === PREFS,
+  },
+  { key: 'sessionStorage', re: /\bsessionStorage\b/, msg: 'sessionStorage is never used' },
+  { key: 'indexedDB', re: /\bindexedDB\b/, msg: 'IndexedDB is never used' },
+  { key: 'cookie', re: /\bdocument\s*\.\s*cookie\b/, msg: 'cookies are never used' },
+  { key: 'innerHTML', re: /\binnerHTML\b/, msg: 'innerHTML is never used' },
+  { key: 'eval', re: /\beval\s*\(/, msg: 'eval( is never used' },
+  { key: 'Function', re: /\bnew\s+Function\s*\(/, msg: 'new Function( is never used' },
+  { key: 'console', re: /\bconsole(\??\.[A-Za-z_$]|\s*\[)/, msg: 'our code never logs (console)' },
 ];
 
-const E2E_RULES = [
+export const E2E_RULES = [
   {
+    key: 'browser',
     re: /\bbrowser\s*\.\s*new(Context|Page)\s*\(/,
     msg: 'one context per test: use the page fixture, not browser.newContext( or browser.newPage(',
   },
@@ -60,10 +70,10 @@ export function scriptKind(path) {
  * Blanks every comment, keeping line breaks so line numbers hold. The
  * TypeScript parser finds the comments, so a '/*', '//' or quote inside a
  * string, a template, a regular expression or JSX text is never read as
- * one. Comments are the leading and trailing trivia of each node; a range
- * that starts inside JSX text is that text, not a comment, and stays. A
- * comment alone in JSX braces, {/* … *\/}, is no node's trivia and stays
- * visible too: the check errs toward a false positive, never a miss.
+ * one. Comments are the leading and trailing trivia of each node and of
+ * each token (keywords and punctuation included, so `new /* x *\/ Function`
+ * and a comment alone in JSX braces, {/* … *\/}, are blanked); a range that
+ * starts inside JSX text is that text, not a comment, and stays.
  */
 export function stripComments(text, path) {
   const kind = scriptKind(path);
@@ -73,6 +83,8 @@ export function stripComments(text, path) {
   const add = (found) => {
     for (const r of found ?? []) ranges.push(r);
   };
+  // getChildren, not forEachChild: it also yields the tokens no node stands for (keywords
+  // and punctuation), so a comment that trails one (new /* x */ Function) is blanked too.
   const visit = (node) => {
     if (node.kind === ts.SyntaxKind.JsxText) {
       jsxText.push([node.pos, node.end]);
@@ -80,7 +92,7 @@ export function stripComments(text, path) {
       add(ts.getLeadingCommentRanges(text, node.pos));
       add(ts.getTrailingCommentRanges(text, node.end));
     }
-    ts.forEachChild(node, visit);
+    for (const child of node.getChildren(file)) visit(child);
   };
   visit(file);
   add(ts.getLeadingCommentRanges(text, file.endOfFileToken.pos));
@@ -101,10 +113,8 @@ function check(root, files, rules, found) {
     const path = relative(root, file).split(sep).join('/');
     const text = readFileSync(file, 'utf8');
     const live = rules.filter((r) => !r.skip?.(path));
-    // Blanking comments only removes text, and a match within a line is also a match in the
-    // whole text, so a file the rules do not match whole cannot match after blanking: it is
-    // not parsed. Only the files that may break a rule pay for the parser.
-    if (!live.some((r) => r.re.test(text))) continue;
+    // Only a file that holds some rule's key pays for the parser (see SRC_RULES).
+    if (!live.some((r) => text.includes(r.key))) continue;
     const lines = stripComments(text, path).split('\n');
     lines.forEach((line, i) => {
       for (const r of live) {

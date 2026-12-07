@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { scan } from './check-forbidden.mjs';
+import { E2E_RULES, SRC_RULES, scan } from './check-forbidden.mjs';
 
 let dirs = [];
 afterEach(() => {
@@ -115,8 +115,18 @@ describe('check-forbidden', () => {
     expect(scan(tree({ 'src/a.ts': body })).map((f) => f.line)).toEqual([2]);
   });
 
-  it('keeps a comment alone in JSX braces visible, erring toward a false positive', () => {
-    const found = scan(tree({ 'src/a.tsx': 'export const H = () => <p>{/* innerHTML */}ok</p>;\n' }));
+  it('blanks a comment alone in JSX braces too (it trails the brace token)', () => {
+    expect(scan(tree({ 'src/a.tsx': 'export const H = () => <p>{/* innerHTML */}ok</p>;\n' }))).toEqual([]);
+  });
+
+  it("template text after '}' that looks like a comment stays visible", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the file's text holds a template literal.
+    const found = scan(tree({ 'src/a.ts': 'const s = `a ${x}// innerHTML ${y}`;\n' }));
+    expect(found.map((f) => f.line)).toEqual([1]);
+  });
+
+  it('JSX text that looks like a comment after a tag stays visible', () => {
+    const found = scan(tree({ 'src/a.tsx': 'export const H = () => <p>// innerHTML</p>;\n' }));
     expect(found.map((f) => f.line)).toEqual([1]);
   });
 
@@ -139,5 +149,23 @@ describe('check-forbidden', () => {
     expect(scan(tree({ 'src/a.ts': '// sessionStorage here\nconst x = 1;\n' }))).toEqual([]);
     expect(scan(tree({ 'src/a.ts': 'const x = 1;\nsessionStorage.clear();\n' }))).toHaveLength(1);
     expect(scan(tree({ 'src/a.ts': 'const x = 1;\n' }))).toEqual([]);
+  });
+
+  it('a comment between the tokens of a rule still fails, as before blanking was skipped', () => {
+    for (const line of [
+      "document /* x */ .cookie = 'a=1';",
+      "eval /* x */ ('1');",
+      "console /* x */ ['log']('hi');",
+      "const f = new /* x */ Function('return 1');",
+    ])
+      expect(scan(tree({ 'src/a.ts': `${line}\n` })), line).toHaveLength(1);
+    expect(scan(tree({ 'e2e/a.spec.ts': 'await browser /* x */ .newPage();\n' }))).toHaveLength(1);
+  });
+
+  it('every rule has a key: an identifier its pattern spells out whole', () => {
+    for (const r of [...SRC_RULES, ...E2E_RULES]) {
+      expect(r.key).toMatch(/^[A-Za-z]+$/);
+      expect(r.re.source).toContain(r.key);
+    }
   });
 });
