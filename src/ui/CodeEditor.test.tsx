@@ -33,3 +33,17 @@ describe('DiffView', () => {
     await waitFor(() => expect(document.querySelector('.cm-mergeView')).not.toBeNull(), { timeout: 5000 });
   });
 });
+
+describe('keyboard reach', () => {
+  it('each editing area is a tab stop, the read-only side of a diff too', async () => {
+    render(<CodeEditor label="K" language="yaml" value="a: 1" onChange={() => {}} />);
+    expect(await screen.findByRole('textbox', { name: 'K' }, { timeout: 5000 })).toHaveAttribute('tabindex', '0');
+    await act(async () => {
+      render(<DiffView a={'a: 1\n'} b={'a: 2\n'} aLabel="Left" bLabel="Right" language="yaml" />);
+    });
+    await waitFor(() => expect(document.querySelector('[aria-label="Left"]')).toHaveAttribute('tabindex', '0'), {
+      timeout: 5000,
+    });
+    expect(document.querySelector('[aria-label="Right"]')).toHaveAttribute('tabindex', '0');
+  });
+});

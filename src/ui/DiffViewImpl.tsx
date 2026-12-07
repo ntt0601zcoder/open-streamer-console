@@ -28,7 +28,8 @@ export default function DiffViewImpl({ a, b, aLabel, bLabel, language, onChange 
           ...common,
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
-          EditorView.contentAttributes.of({ 'aria-label': aLabel }),
+          // Read-only, so not contenteditable: the tab stop lets a keyboard scroll it (and satisfies axe).
+          EditorView.contentAttributes.of({ 'aria-label': aLabel, tabindex: '0' }),
         ],
       },
       b: {
@@ -37,7 +38,7 @@ export default function DiffViewImpl({ a, b, aLabel, bLabel, language, onChange 
           ...common,
           EditorState.readOnly.of(!editable),
           EditorView.editable.of(editable),
-          EditorView.contentAttributes.of({ 'aria-label': bLabel }),
+          EditorView.contentAttributes.of({ 'aria-label': bLabel, tabindex: '0' }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) changed.current?.(u.state.doc.toString());
           }),

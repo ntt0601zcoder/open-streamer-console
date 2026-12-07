@@ -35,7 +35,9 @@ export default function CodeEditorImpl({
           look,
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
-          EditorView.contentAttributes.of({ 'aria-label': label }),
+          // An explicit tab stop: CodeMirror's scroller is tabindex -1, and axe's scrollable-region
+          // rule counts no contenteditable as focusable content (Task 18's a11y check).
+          EditorView.contentAttributes.of({ 'aria-label': label, tabindex: '0' }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !u.transactions.some((t) => t.annotation(external))) {
               changed.current(u.state.doc.toString());
