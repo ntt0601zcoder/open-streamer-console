@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { configStatus, status, webhooks } from '../../test/streams';
-import { attention, CERT_WARN_DAYS } from './attention';
+import { attention, CERT_WARN_DAYS, pushFailing } from './attention';
 
 const NOW = new Date('2026-12-07T12:00:00Z');
 const DAY = 86_400_000;
@@ -81,6 +81,45 @@ describe('attention', () => {
         href: '/streams/cam1',
       },
     ]);
+  });
+
+  it('a push is failing in backoff, or connecting with no connect yet after a failure', () => {
+    const p = (state: string, connects: number, failures: number) => ({
+      id: 'a',
+      target: 'rtmp://x/y',
+      state,
+      connects,
+      failures,
+    });
+    expect(pushFailing(p('backoff', 3, 4))).toBe(true);
+    expect(pushFailing(p('backoff', 0, 0))).toBe(true);
+    expect(pushFailing(p('connecting', 0, 2))).toBe(true);
+    // The first attempt, not yet failed.
+    expect(pushFailing(p('connecting', 0, 0))).toBe(false);
+    // A republish after a codec change: it connected before.
+    expect(pushFailing(p('connecting', 3, 2))).toBe(false);
+    expect(pushFailing(p('publishing', 3, 9))).toBe(false);
+    // Between generations: the stream's own line says so.
+    expect(pushFailing(p('waiting', 0, 5))).toBe(false);
+    expect(pushFailing(p('stopped', 1, 5))).toBe(false);
+    expect(pushFailing(p('idle', 0, 0))).toBe(false);
+  });
+
+  it('a recovered, waiting or stopped push is not listed; a backoff with no count yet has no count', () => {
+    const items = attention({
+      ...quiet,
+      statuses: [
+        status('cam1', {
+          pushes: [
+            { id: 'a', target: 'rtmp://republish/x', state: 'connecting', connects: 2, failures: 1 },
+            { id: 'b', target: 'rtmp://wait/x', state: 'waiting', connects: 0, failures: 3 },
+            { id: 'c', target: 'rtmp://stop/x', state: 'stopped', connects: 1, failures: 3 },
+            { id: 'd', target: 'rtmp://wait/x', state: 'backoff', connects: 0, failures: 0 },
+          ],
+        }),
+      ],
+    });
+    expect(items.map((i) => i.text)).toEqual(['cam1: the push to rtmp://wait/x is failing']);
   });
 
   it('a push with one failure and no last error', () => {

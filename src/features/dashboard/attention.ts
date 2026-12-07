@@ -1,7 +1,9 @@
 import type { ConfigStatus, Status, Webhooks } from '../../api/queries';
+import type { components } from '../../api/schema';
 import { redactText } from '../../lib/redact';
 
 export type WebhooksStatus = Webhooks;
+type StatusPush = components['schemas']['StatusPush'];
 
 /**
  * One line of the rundown's "Needs attention" (R-CN15). text says what is
@@ -58,18 +60,32 @@ function streamItems(st: Status, out: [number, Attention][]) {
     out.push([st.state === 'no_input' ? TIER.noInput : TIER.backoff, withSince(a, st.last_error_at ?? st.since)]);
   }
   for (const p of st.pushes ?? []) {
-    // Failures count since the start; a push publishing again has recovered.
-    if (p.failures === 0 || p.state === 'publishing') continue;
+    if (!pushFailing(p)) continue;
     const err = p.last_error !== undefined && p.last_error !== '' ? `: ${redactText(p.last_error)}` : '';
+    const count = p.failures > 0 ? ` (${plural(p.failures, 'failure', 'failures')})` : '';
     out.push([
       TIER.push,
       {
         kind: 'push',
-        text: `${st.name}: the push to ${redactText(p.target)} is failing (${plural(p.failures, 'failure', 'failures')})${err}`,
+        text: `${st.name}: the push to ${redactText(p.target)} is failing${count}${err}`,
         href: streamHref(st.name),
       },
     ]);
   }
+}
+
+/**
+ * Whether a push is failing now, by the pusher's states (rtmppush.go:
+ * idle, waiting, connecting, publishing, backoff, stopped). failures only
+ * grows, so it alone says nothing about now. backoff waits after a
+ * failure. connecting with no connect yet and a failure behind it has
+ * never reached its target; connecting after a connect is a republish (a
+ * codec change), not a failure. waiting and stopped follow the stream's
+ * generation, which the stream's own line reports.
+ */
+export function pushFailing(p: StatusPush): boolean {
+  if (p.state === 'backoff') return true;
+  return p.state === 'connecting' && p.connects === 0 && p.failures > 0;
 }
 
 function configItems(c: ConfigStatus, now: Date, out: [number, Attention][]) {
