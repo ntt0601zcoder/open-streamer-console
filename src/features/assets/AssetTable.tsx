@@ -9,7 +9,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime } from '../../ui/format';
 import { useToast } from '../../ui/Toasts';
-import { UploadDialog, type UploadSpec, type UploadTarget } from '../vod/Upload';
+import { tooLargeText, UploadDialog, type UploadSpec, type UploadTarget } from '../vod/Upload';
 import '../vod/media.css';
 import { InUseBanner, isInUse, UsedBy } from './used';
 
@@ -152,13 +152,18 @@ export function AssetTable({ assets }: { assets: Asset[] }) {
         ...(old === undefined ? {} : { ifMatch: old.etag }),
       };
     },
-    tooLarge: (name) => {
+    tooLarge: (name, size, fromServer) => {
       const kind = assetKind(name);
-      return `${name} is too large: ${kind === null ? 'an image is at most 1 MiB, a font at most 24 MiB' : LIMIT_TEXT[kind]}.`;
+      const limit = kind === null ? 'an image is at most 1 MiB, a font at most 24 MiB' : LIMIT_TEXT[kind];
+      return tooLargeText(name, size, fromServer, limit);
     },
     onUploaded: (r: ApiResult<unknown>, t) => {
       setUpload(null);
       toast(uploadSummary(r.data as AssetPut, t.ifMatch !== undefined));
+      void invalidate(['assets']);
+      void invalidate(['status']);
+    },
+    onMaybeStored: () => {
       void invalidate(['assets']);
       void invalidate(['status']);
     },

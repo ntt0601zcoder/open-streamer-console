@@ -12,7 +12,7 @@ import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime } from '../../ui/format';
 import { useToast } from '../../ui/Toasts';
 import { InUseBanner, isInUse, UsedBy } from '../assets/used';
-import { UploadDialog, type UploadSpec, type UploadTarget } from './Upload';
+import { tooLargeText, UploadDialog, type UploadSpec, type UploadTarget } from './Upload';
 import './media.css';
 
 type Mount = VodMounts['mounts'][number];
@@ -355,12 +355,13 @@ function Folder({ mount, dir }: { mount: string; dir: string }) {
         ...(old === undefined || old.etag === '' ? {} : { ifMatch: old.etag }),
       };
     },
-    tooLarge: (name) => `${name} is too large: a VOD file is at most 32 GiB.`,
+    tooLarge: (name, size, fromServer) => tooLargeText(name, size, fromServer, 'a VOD file is at most 32 GiB'),
     onUploaded: (_r: ApiResult<unknown>, t) => {
       setUpload(null);
       toast({ text: `${t.ifMatch === undefined ? 'Uploaded' : 'Replaced'} ${t.label}` });
       void invalidate(['vod']);
     },
+    onMaybeStored: () => void invalidate(['vod']),
     onClose: () => setUpload(null),
   };
 
@@ -458,7 +459,9 @@ function DeleteFile({ mount, entry, onDone }: { mount: string; entry: Entry; onD
       onConfirm={() => void confirm()}
       onCancel={onDone}
     >
-      <p>The file leaves the server’s disk. The server refuses while a stream’s input names it.</p>
+      <p>
+        The file leaves the server’s disk. This can’t be undone. The server refuses while a stream’s input names it.
+      </p>
       {error !== null &&
         (isInUse(error) ? (
           <InUseBanner error={error} file={entry.input} advice="Take it out of their inputs first." />

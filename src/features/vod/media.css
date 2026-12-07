@@ -107,10 +107,6 @@
 }
 
 /* File tables. */
-.media-table td {
-  vertical-align: middle;
-}
-
 .media-name {
   overflow-wrap: anywhere;
 }
@@ -144,11 +140,6 @@
 
 .media-unused {
   color: var(--muted);
-}
-
-.media-actions {
-  width: 1%;
-  white-space: nowrap;
 }
 
 .media-actions-row {

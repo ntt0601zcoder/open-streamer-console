@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { renderUi, signInAs } from '../../test/render';
 import { installXhr } from '../../test/xhr';
-import { UploadDialog, type UploadSpec } from './Upload';
+import { tooLargeText, UploadDialog, type UploadSpec } from './Upload';
 
 afterEach(() => {
   signOut('user');
@@ -21,8 +21,9 @@ function spec(over: Partial<UploadSpec> = {}): UploadSpec {
     nameOf: (f) => f.name,
     check: () => ({}),
     target: (name) => ({ path: `/api/v1/vod/movies/files/clips/${name}`, label: `clips/${name}` }),
-    tooLarge: (name) => `${name} is too large: a VOD file is at most 32 GiB.`,
+    tooLarge: (name, size, fromServer) => tooLargeText(name, size, fromServer, 'a VOD file is at most 32 GiB'),
     onUploaded: vi.fn(),
+    onMaybeStored: vi.fn(),
     onClose: vi.fn(),
     ...over,
   };
@@ -78,6 +79,7 @@ describe('UploadDialog', () => {
     expect(await screen.findByText('Upload cancelled. Nothing was stored.', { selector: 'p' })).toBeInTheDocument();
     expect(status()).toHaveTextContent('Upload cancelled');
     expect(s.onUploaded).not.toHaveBeenCalled();
+    expect(s.onMaybeStored).not.toHaveBeenCalled();
     // The form is back, with the file still chosen.
     expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).toBeNull();
@@ -91,7 +93,7 @@ describe('UploadDialog', () => {
     expect(s.onClose).toHaveBeenCalled();
   });
 
-  it('413 too_large message', async () => {
+  it('413 too_large message: the server’s own refusal names its limit', async () => {
     const { xhr } = await start(spec());
     await act(async () =>
       xhr.last().respond(413, { error: { code: 'too_large', message: 'a VOD file is at most 34359738368 bytes' } }),
@@ -99,10 +101,37 @@ describe('UploadDialog', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('a.mp4 is too large: a VOD file is at most 32 GiB.');
   });
 
-  it('a 413 from a proxy, with no error document, gets the same message', async () => {
+  it('a 413 from a proxy, with no error document, names the proxy and the file size', async () => {
+    // The page refuses a file over the server's limit before sending, so a
+    // 413 without the server's document is a proxy with a lower limit. (A
+    // cross-origin proxy's 413 without CORS headers reads as unreachable.)
     const { xhr } = await start(spec());
     await act(async () => xhr.last().respond(413, '<html>413</html>', { 'Content-Type': 'text/html' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('a.mp4 is too large');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "a.mp4 (10 B) was refused as too large before it reached the server: a proxy in front of it allows less than the server does (a VOD file is at most 32 GiB). Raise the proxy's body limit",
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('a.mp4 is too large:');
+  });
+
+  it('a cancel after the whole file was sent says it may be stored, and has the list read again', async () => {
+    const s = spec();
+    const { xhr, user } = await start(s);
+    act(() => xhr.last().progress(10, 10));
+    expect(screen.getByText('Sent. The server is checking and storing it.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    expect(xhr.last().aborted).toBe(true);
+    expect(await screen.findByText(/the server may have stored it/, { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText('Upload cancelled. Nothing was stored.', { selector: 'p' })).toBeNull();
+    expect(s.onMaybeStored).toHaveBeenCalledWith(expect.objectContaining({ label: 'clips/a.mp4' }));
+    expect(s.onUploaded).not.toHaveBeenCalled();
+  });
+
+  it('closing after the whole file was sent has the list read again too', async () => {
+    const s = spec();
+    const { xhr, user } = await start(s);
+    act(() => xhr.last().progress(10, 10));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(s.onMaybeStored).toHaveBeenCalled();
   });
 
   it('a refusal before sending stays on the field, and nothing is sent', async () => {

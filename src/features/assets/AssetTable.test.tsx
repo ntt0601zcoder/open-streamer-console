@@ -197,7 +197,10 @@ describe('AssetTable', () => {
     await screen.findByRole('table', { name: 'Assets' });
     await user.click(screen.getByRole('button', { name: 'Delete logo.png' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('cam1, and 20 more');
+    const alert = await screen.findByRole('alert');
+    // The cap may have cut streams or templates: the rest stands on its own line, in no group.
+    expect(within(alert).getByRole('definition')).toHaveTextContent(/^cam1$/);
+    expect(within(alert).getByText('And 20 more.')).toBeInTheDocument();
   });
 
   it('a delete that succeeds closes and says so', async () => {
@@ -242,7 +245,7 @@ describe('AssetTable', () => {
     expect(within(dialog).getByRole('button', { name: 'Upload' })).toBeInTheDocument();
   });
 
-  it('413 from the server names the limit of the kind', async () => {
+  it('413 too_large from the server names the limit of the kind', async () => {
     await signInAs('editor');
     serve();
     const xhr = installXhr();
@@ -257,6 +260,24 @@ describe('AssetTable', () => {
       xhr.last().respond(413, { error: { code: 'too_large', message: 'the body is larger than 25165824 bytes' } }),
     );
     expect(within(dialog).getByRole('alert')).toHaveTextContent('a.ttf is too large: a font is at most 24 MiB.');
+  });
+
+  it('413 from a proxy in front names the proxy and the size, not the server’s limit as the cause', async () => {
+    await signInAs('editor');
+    serve();
+    const xhr = installXhr();
+    const user = userEvent.setup();
+    renderUi(<Assets />);
+    await screen.findByRole('table', { name: 'Assets' });
+    await user.click(screen.getByRole('button', { name: 'Upload an asset' }));
+    const dialog = screen.getByRole('dialog');
+    await user.upload(within(dialog).getByLabelText('File'), new File([new Uint8Array(2048)], 'logo2.png'));
+    await user.click(within(dialog).getByRole('button', { name: 'Upload' }));
+    // nginx's own page: no error document, so ApiError code http_413.
+    await act(async () => xhr.last().respond(413, '<html>413 Request Entity Too Large</html>'));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'logo2.png (2.0 KiB) was refused as too large before it reached the server: a proxy in front of it allows less than the server does (an image is at most 1 MiB).',
+    );
   });
 
   it('no Upload or Delete for viewers', async () => {

@@ -41,21 +41,50 @@ export interface UploadSpec {
   /** The problems of name and file, checked before sending: the name's rules and the size limit. */
   check(name: string, file: File): UploadProblems;
   target(name: string): UploadTarget;
-  /** The message of a 413. */
-  tooLarge(name: string): string;
+  /**
+   * The message of a 413 for a file of size bytes: fromServer when the
+   * server's own error document said too_large, else a proxy in front of
+   * it refused the body (tooLargeText writes both).
+   */
+  tooLarge(name: string, size: number, fromServer: boolean): string;
   onUploaded(result: ApiResult<unknown>, target: UploadTarget): void;
+  /** A cancel after the whole body was sent: the server may have stored it, so the list is read again. */
+  onMaybeStored(target: UploadTarget): void;
   onClose(): void;
 }
+
+const NOTHING_STORED = 'Upload cancelled. Nothing was stored.';
+const MAYBE_STORED =
+  'Upload cancelled after the whole file was sent, so the server may have stored it. The list was read again.';
 
 /** Progress is said at each of these steps, so a long upload is not a stream of announcements. */
 const STEP = 25;
 
 type Phase = { kind: 'idle' } | { kind: 'sending'; target: UploadTarget; pct: number };
 
+/**
+ * A 413's text. From the server (its too_large document) the file is over
+ * the server's limit, which limit states. Without that document the 413
+ * came from something in front of the server with a lower limit: the page
+ * already refuses a file over the server's limit before sending, so the
+ * fix is the proxy's body limit, not the file.
+ */
+export function tooLargeText(name: string, size: number, fromServer: boolean, limit: string): string {
+  if (fromServer) return `${name} is too large: ${limit}.`;
+  return (
+    `${name} (${formatBytes(size)}) was refused as too large before it reached the server: a proxy in front of it ` +
+    `allows less than the server does (${limit}). Raise the proxy's body limit, such as nginx's client_max_body_size.`
+  );
+}
+
 /** The message of a failed upload: 413 and 412 in the page's words, anything else as the server said it. */
-function failure(err: unknown, t: UploadTarget, tooLarge: (name: string) => string, name: string): unknown {
+function failure(err: unknown, t: UploadTarget, spec: UploadSpec, name: string, size: number): unknown {
   if (!(err instanceof ApiError)) return err;
-  if (err.status === 413) return tooLarge(name);
+  // too_large is the server's own error document; http_413 (an HTML or
+  // empty body) is a proxy's. A cross-origin proxy's 413 without CORS
+  // headers never reaches the page at all: the browser reports a network
+  // failure, which reads as unreachable.
+  if (err.status === 413) return spec.tooLarge(name, size, err.code === 'too_large');
   if (err.status === 412)
     return t.ifMatch === undefined
       ? `${t.label} exists now: it was created after this page read the list. Close this, and replace it from its row.`
@@ -65,12 +94,13 @@ function failure(err: unknown, t: UploadTarget, tooLarge: (name: string) => stri
 
 /**
  * Uploads one file with progress (R-CN7: no timeout, a Cancel). The
- * file goes to the XHR as a slice typed application/octet-stream, so
- * the browser streams it from disk and the page never holds its bytes.
+ * file goes to the XHR as it is, so the browser streams it from disk and
+ * the page never holds its bytes.
  * A new name is sent with If-None-Match: *, a replace with the If-Match
  * of the version it replaces. Progress is said through the polite
  * region at each quarter; Cancel, and closing the dialog, abort the
- * request, and the server keeps nothing of a cut body.
+ * request. The server keeps nothing of a cut body; a cancel after the
+ * whole body was sent may come too late, and says so.
  */
 export function UploadDialog(spec: UploadSpec) {
   const announce = useAnnounce();
@@ -80,7 +110,7 @@ export function UploadDialog(spec: UploadSpec) {
   const [touched, setTouched] = useState(false);
   const [problems, setProblems] = useState<UploadProblems>({});
   const [error, setError] = useState<unknown>(null);
-  const [cancelled, setCancelled] = useState(false);
+  const [cancelled, setCancelled] = useState<'no' | 'nothing-stored' | 'maybe-stored'>('no');
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const abort = useRef<AbortController | null>(null);
   const said = useRef(0);
@@ -102,13 +132,13 @@ export function UploadDialog(spec: UploadSpec) {
   const pick = (f: File | null) => {
     setFile(f);
     setProblems((p) => ({ ...p, file: undefined }));
-    setCancelled(false);
+    setCancelled('no');
     if (f !== null && spec.fixedName === undefined && !touched) setName(spec.nameOf(f));
   };
 
   const send = async () => {
     setError(null);
-    setCancelled(false);
+    setCancelled('no');
     if (file === null) {
       setProblems({ file: 'Choose a file to upload.' });
       return;
@@ -120,10 +150,12 @@ export function UploadDialog(spec: UploadSpec) {
     const ac = new AbortController();
     abort.current = ac;
     said.current = 0;
+    let sentAll = false;
     setPhase({ kind: 'sending', target: t, pct: 0 });
     announce(`Uploading ${t.label}`);
     const onProgress = (f: number) => {
       if (!alive.current || ac.signal.aborted) return;
+      if (f >= 1) sentAll = true;
       const pct = Math.min(100, Math.floor(f * 100));
       setPhase({ kind: 'sending', target: t, pct });
       const step = Math.floor(pct / STEP) * STEP;
@@ -132,10 +164,9 @@ export function UploadDialog(spec: UploadSpec) {
         announce(`Uploading ${t.label}: ${step} %`);
       }
     };
-    // A slice is a view of the file, not a copy: the browser streams it.
-    const body = file.slice(0, file.size, 'application/octet-stream');
     try {
-      const r = await uploadWithProgress(t.path, body, {
+      // The browser streams the file from disk; uploadWithProgress sends it as application/octet-stream.
+      const r = await uploadWithProgress(t.path, file, {
         ...(t.ifMatch === undefined ? { ifNoneMatch: '*' as const } : { ifMatch: t.ifMatch }),
         onProgress,
         signal: ac.signal,
@@ -145,14 +176,19 @@ export function UploadDialog(spec: UploadSpec) {
       spec.onUploaded(r, t);
     } catch (err) {
       abort.current = null;
+      // Once the whole body was sent the server may be storing it: a
+      // cancel can no longer promise that nothing was stored, so the list
+      // is read again (also when the dialog was closed).
+      if (ac.signal.aborted && sentAll) spec.onMaybeStored(t);
       if (!alive.current) return;
       setPhase({ kind: 'idle' });
       if (ac.signal.aborted) {
-        setCancelled(true);
-        announce('Upload cancelled. Nothing was stored.');
+        const how = sentAll ? 'maybe-stored' : 'nothing-stored';
+        setCancelled(how);
+        announce(how === 'maybe-stored' ? MAYBE_STORED : NOTHING_STORED);
         return;
       }
-      setError(failure(err, t, spec.tooLarge, trimmed));
+      setError(failure(err, t, spec, trimmed, file.size));
     }
   };
 
@@ -240,7 +276,9 @@ export function UploadDialog(spec: UploadSpec) {
           </p>
         </div>
       )}
-      {cancelled && <p className="page-note">Upload cancelled. Nothing was stored.</p>}
+      {cancelled !== 'no' && (
+        <p className="page-note">{cancelled === 'maybe-stored' ? MAYBE_STORED : NOTHING_STORED}</p>
+      )}
       {error !== null && <ErrorBanner error={error} />}
     </Dialog>
   );

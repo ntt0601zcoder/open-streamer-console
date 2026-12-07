@@ -60,18 +60,19 @@ export function InUseBanner({ error, file, advice }: { error: ApiError; file: st
         </p>
         {groups.length > 0 ? (
           <dl className="media-in-use">
-            {groups.map((g, i) => (
+            {groups.map((g) => (
               <div key={g.title}>
                 <dt>{g.title}</dt>
-                <dd>
-                  {g.streams ? <UsedBy streams={g.names} /> : g.names.join(', ')}
-                  {i === groups.length - 1 && u.more !== null && `, ${u.more}`}
-                </dd>
+                <dd>{g.streams ? <UsedBy streams={g.names} /> : g.names.join(', ')}</dd>
               </div>
             ))}
           </dl>
         ) : (
           <p>{redactText(error.message)}</p>
+        )}
+        {/* The server caps the list; the users it left out may be streams or templates, so the rest stands alone. */}
+        {u.more !== null && (
+          <p className="media-in-use-more">{`${u.more.charAt(0).toUpperCase()}${u.more.slice(1)}.`}</p>
         )}
       </div>
     </div>

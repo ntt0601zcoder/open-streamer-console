@@ -200,6 +200,7 @@ describe('VodBrowser', () => {
     renderUi(<Vod mount="movies" />);
     await user.click(await screen.findByRole('button', { name: 'Delete a.mp4' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete movies://a.mp4?' });
+    expect(dialog).toHaveTextContent('This can’t be undone.');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     const alert = await within(dialog).findByRole('alert');
     expect(alert).toHaveTextContent(
