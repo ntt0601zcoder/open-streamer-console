@@ -208,6 +208,8 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): FeedHandle {
         deliver(e);
       },
       onReset: () => {
+        // The resume point is no good (server m13): a later leader starts fresh.
+        lastId = undefined;
         post({ t: 'reset' });
         if (!closed) o.onReset();
       },
@@ -299,7 +301,10 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): FeedHandle {
           }
           break;
         case 'reset':
-          if (!leading) o.onReset();
+          if (!leading) {
+            lastId = undefined;
+            o.onReset();
+          }
           break;
         case 'hello':
           if (leading) post({ t: 'welcome', s: ownState, ...(lastId === undefined ? {} : { lastId }) });

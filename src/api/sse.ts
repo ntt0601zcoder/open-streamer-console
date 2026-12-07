@@ -10,8 +10,16 @@ import { ApiError, feedRequest, retryAfterOf } from './client';
  *
  * A stall watchdog ends a connection that carries no byte for STALL_MS,
  * three of the server's 15 s heartbeats, as a drop. It is an
- * AbortSignal.timeout renewed on every chunk, never a setTimeout, so a test
- * clock's jump (Playwright's clock.install) never fires it (R4-4).
+ * AbortSignal.timeout, never a setTimeout, so a test clock's jump
+ * (Playwright's clock.install) never fires it (R4-4). Such a timeout cannot
+ * be cancelled, so a chunk renews it only when the last one is REARM_MS old
+ * (m7). When it fires, a chunk that came after it was armed sets a new one
+ * for the rest of STALL_MS since that chunk: the stall is still STALL_MS of
+ * silence.
+ *
+ * A reset frame drops the resume point (server m13): the next reconnect
+ * after it, before any new event, sends no last_id and so brings no second
+ * reset.
  */
 
 export interface FeedEvent {
@@ -41,6 +49,8 @@ export const FULL_RETRY_MS = 5_000;
 /** The server's heartbeat (a.timing.heartbeat), and the silence that counts as a stall. */
 export const HEARTBEAT_MS = 15_000;
 export const STALL_MS = 3 * HEARTBEAT_MS;
+/** How old the watchdog must be before a chunk renews it. */
+export const REARM_MS = 5_000;
 /** The 503 message of a full feed (internal/api/events.go). */
 const FULL_MESSAGE = 'too many event feeds are open';
 export const EVENTS_PATH = '/api/v1/events';
@@ -160,6 +170,8 @@ export function openFeed(o: {
   const handle = (f: Frame) => {
     if (closed) return;
     if (f.event === 'reset') {
+      // The resume point is from another boot or older than the ring: never send it again.
+      lastId = undefined;
       o.onReset();
       return;
     }
@@ -203,15 +215,37 @@ export function openFeed(o: {
     // The watchdog runs from the request on: a server that never answers
     // stalls too, since feedRequest has no timeout.
     let stall: AbortSignal | undefined;
-    const onStall = () => mine.abort(new DOMException('The event feed stalled.', 'TimeoutError'));
-    const disarm = () => {
+    let armedAt = 0;
+    let lastByte = 0;
+    const armFor = (ms: number) => {
+      disarm();
+      armedAt = Date.now();
+      stall = AbortSignal.timeout(ms);
+      stall.addEventListener('abort', onStall, { once: true });
+    };
+    function onStall() {
+      stall = undefined;
+      // A chunk came after this was armed: the silence is shorter than STALL_MS.
+      const quiet = Date.now() - lastByte;
+      if (quiet < STALL_MS) {
+        armFor(STALL_MS - Math.max(0, quiet));
+        return;
+      }
+      mine.abort(new DOMException('The event feed stalled.', 'TimeoutError'));
+    }
+    function disarm() {
       stall?.removeEventListener('abort', onStall);
       stall = undefined;
-    };
+    }
+    /** From now: a request sent, or a connection opened. */
     const arm = () => {
-      disarm();
-      stall = AbortSignal.timeout(STALL_MS);
-      stall.addEventListener('abort', onStall, { once: true });
+      lastByte = Date.now();
+      armFor(STALL_MS);
+    };
+    /** A chunk: noted, and renewed only when the watchdog is REARM_MS old (m7). */
+    const chunk = () => {
+      lastByte = Date.now();
+      if (stall === undefined || lastByte - armedAt >= REARM_MS || lastByte < armedAt) armFor(STALL_MS);
     };
     disarmWatchdog = disarm;
     arm();
@@ -251,7 +285,7 @@ export function openFeed(o: {
     delay = RETRY_MIN_MS;
     arm();
     try {
-      await read(res.body, arm);
+      await read(res.body, chunk);
     } catch {
       // A drop or a stall: opened again below.
     }

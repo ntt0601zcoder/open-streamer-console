@@ -153,6 +153,23 @@ describe('joinFeed', () => {
     expect(a.ids()).toEqual(['old-3', 'new-1']);
   });
 
+  it('after a reset with no event since, the next leader resumes with no last_id (server m13)', async () => {
+    const tabA = makeTab(world);
+    join(tabA);
+    await settle();
+    const b = join(makeTab(world));
+    await settle();
+    conns[0]?.push(frame('old-3', 'x.a'));
+    await settle();
+    conns[0]?.push(RESET);
+    await settle();
+    expect(b.resets()).toBe(1);
+    tabA.setHidden(true);
+    await vi.advanceTimersByTimeAsync(HIDDEN_LEADER_MS);
+    await settle();
+    expect(only().url).toBe(`${URL0}/api/v1/events?types=*,session.*`);
+  });
+
   it('the leader paused-full and reset reach followers', async () => {
     answers.push(() => json(503, {}, { 'Retry-After': '5' }));
     const a = join(makeTab(world));
