@@ -8,6 +8,8 @@ import { expect, go, streams, test } from './fixtures';
  */
 test.describe.configure({ mode: 'serial' });
 
+const isConfig = (url: string) => new URL(url).pathname === '/api/v1/config';
+
 async function openConfig(page: Page) {
   await go(page, '/config');
   await expect(page.getByRole('heading', { level: 1, name: 'Config' })).toBeVisible();
@@ -59,7 +61,9 @@ test("an edit of template cfg's outputs, reviewed and applied, lists the stream'
   await expect(page.getByText('Edits not applied')).toBeVisible();
 
   await page.getByRole('button', { name: 'Review changes' }).click();
+  const put = page.waitForResponse((r) => r.request().method() === 'PUT' && isConfig(r.url()));
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  expect((await put).status()).toBe(200);
   const result = page.getByRole('region', { name: 'Applied' });
   await expect(result).toBeVisible({ timeout: 20_000 });
   const row = result.getByRole('row').filter({ hasText: streams.config() });
@@ -76,11 +80,12 @@ test('an invalid edit is refused with the 422 errors', async ({ page }) => {
   await retypeEnd(page, 'true'.length, 'maybe');
   await expect(line).toHaveText(/^\s*hls: maybe$/);
   await page.getByRole('button', { name: 'Review changes' }).click();
+  const put = page.waitForResponse((r) => r.request().method() === 'PUT' && isConfig(r.url()));
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  expect((await put).status()).toBe(422);
   const refusal = page.getByRole('alert').filter({ hasText: 'Not applied:' });
   await expect(refusal).toBeVisible({ timeout: 20_000 });
   await expect(refusal.getByRole('listitem').first()).toBeVisible();
-  // Nothing was applied: the stored config still says hls: true.
   await page.getByRole('button', { name: 'Back to editing' }).click();
   await page.getByRole('button', { name: 'Undo all edits' }).click();
   await expect(page.getByText('No edits')).toBeVisible();

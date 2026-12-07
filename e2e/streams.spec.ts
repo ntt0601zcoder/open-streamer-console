@@ -77,7 +77,11 @@ test.describe('the edit stream', () => {
     }));
     expect(res.status()).toBe(200);
 
+    const put = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/v1/streams/${name}`),
+    );
     await page.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await put).status()).toBe(412);
     const merge = page.getByRole('dialog', { name: 'Changed since you opened it' });
     await expect(merge).toBeVisible();
     await expect(merge.getByText('Stored', { exact: true })).toBeVisible();
