@@ -139,6 +139,84 @@ describe('signIn', () => {
   });
 });
 
+describe('overlapping sign-ins', () => {
+  it('a late 200 to an abandoned sign-in does not replace the session', async () => {
+    const pending: ((r: Response) => void)[] = [];
+    mockFetch(() => new Promise<Response>((r) => pending.push(r)));
+    const toA = signIn(SERVER, 'alice', 'pw-a').catch((x: unknown) => x);
+    const B = { ...SERVER, name: 'B', url: 'http://10.0.0.6:8081' };
+    const toB = signIn(B, 'alice', 'pw-b');
+    await Promise.resolve();
+    expect(pending).toHaveLength(2);
+    pending[1]?.(json(200, ME));
+    const s = await toB;
+    expect(currentSession()).toBe(s);
+    pending[0]?.(json(200, { ...ME, name: 'a-user' }));
+    const e = await toA;
+    expect(e).toBeInstanceOf(DOMException);
+    expect((e as DOMException).name).toBe('AbortError');
+    expect(currentSession()).toBe(s);
+    expect(currentSession()?.server.url).toBe(B.url);
+  });
+
+  it('a later sign-in drops an earlier one whose answer is an error, and a sign-out drops one in flight', async () => {
+    const pending: ((r: Response) => void)[] = [];
+    mockFetch(() => new Promise<Response>((r) => pending.push(r)));
+    const first = signIn(SERVER, 'alice', 'x').catch((x: unknown) => x);
+    const second = signIn(SERVER, 'alice', PASSWORD);
+    await Promise.resolve();
+    pending[0]?.(json(401, {}));
+    expect(((await first) as DOMException).name).toBe('AbortError');
+    pending[1]?.(json(200, ME));
+    await second;
+
+    signOut('user');
+    const third = signIn(SERVER, 'alice', PASSWORD).catch((x: unknown) => x);
+    await Promise.resolve();
+    signOut('switch');
+    pending[2]?.(json(200, ME));
+    expect(((await third) as DOMException).name).toBe('AbortError');
+    expect(currentSession()).toBeNull();
+  });
+
+  it('the caller signal cancels with its reason, combined with the 10 s timeout', async () => {
+    const timeouts = new AbortController();
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeouts.signal);
+    mockFetch((_url, init) => hangUntilAborted(init));
+    const ac = new AbortController();
+    const p = signIn(SERVER, 'alice', PASSWORD, ac.signal).catch((x: unknown) => x);
+    await Promise.resolve();
+    expect(spy).toHaveBeenCalledWith(10_000);
+    ac.abort('cancelled');
+    expect(await p).toBe('cancelled');
+
+    const q = failure(signIn(SERVER, 'alice', PASSWORD, new AbortController().signal));
+    await Promise.resolve();
+    timeouts.abort(new DOMException('t', 'TimeoutError'));
+    expect((await q).kind).toBe('unreachable');
+
+    const done = new AbortController();
+    done.abort('early');
+    await expect(signIn(SERVER, 'alice', PASSWORD, done.signal)).rejects.toBe('early');
+    expect(currentSession()).toBeNull();
+  });
+
+  it('a body that fails after a later sign-in began is dropped, not unsupported', async () => {
+    let answer: (r: Response) => void = () => {};
+    mockFetch(() => new Promise<Response>((r) => (answer = r)));
+    const p = signIn(SERVER, 'alice', PASSWORD).catch((x: unknown) => x);
+    await Promise.resolve();
+    const res = new Response('{broken', { status: 200 });
+    const json0 = res.json.bind(res);
+    vi.spyOn(res, 'json').mockImplementation(async () => {
+      signOut('switch');
+      return json0();
+    });
+    answer(res);
+    expect(((await p) as DOMException).name).toBe('AbortError');
+  });
+});
+
 describe('signOut', () => {
   it('clears and notifies with the reason', async () => {
     mockFetch(() => json(200, ME));

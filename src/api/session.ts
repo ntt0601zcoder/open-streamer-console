@@ -1,5 +1,6 @@
 import { bindSession, type Credential, retryAfterOf } from './client';
 import type { components } from './schema';
+import { anySignal } from './signals';
 
 /**
  * The in-memory session (R-CN7). The Basic credential is the one `let`
@@ -49,6 +50,9 @@ export const SIGN_IN_TIMEOUT_MS = 10_000;
 // The one place the Basic credential lives: a new object per sign-in.
 let credential: Credential | null = null;
 let session: Session | null = null;
+// Each signIn and signOut takes the next number; a sign-in commits only if
+// no later one (or a sign-out) began while it waited.
+let attempt = 0;
 const listeners = new Set<(s: Session | null, reason?: SignOutReason) => void>();
 
 bindSession({
@@ -117,12 +121,31 @@ function sessionOf(server: ServerChoice, me: unknown): Session | null {
   };
 }
 
+/** What a sign-in that a later sign-in or a sign-out replaced rejects with. */
+function superseded(): DOMException {
+  return new DOMException('A later sign-in or sign-out replaced this sign-in.', 'AbortError');
+}
+
 /**
  * Signs in to server with GET /api/v1/me (R-CN7): Basic, credentials
  * 'omit', cache 'no-store', a 10 s timeout and no X-Requested-By. On 200
- * the credential is kept in memory and the session is published.
+ * the credential is kept in memory and the session is published, unless a
+ * later signIn or a signOut began meanwhile: then nothing changes and it
+ * rejects with an AbortError. signal cancels it the same way, with its
+ * own reason.
  */
-export async function signIn(server: ServerChoice, user: string, password: string): Promise<Session> {
+export async function signIn(
+  server: ServerChoice,
+  user: string,
+  password: string,
+  signal?: AbortSignal,
+): Promise<Session> {
+  const mine = ++attempt;
+  const stale = () => {
+    if (signal?.aborted) return signal.reason ?? superseded();
+    return mine === attempt ? null : superseded();
+  };
+  if (signal?.aborted) throw signal.reason ?? superseded();
   if (location.protocol === 'https:' && server.url.startsWith('http:')) {
     throw new SignInError(
       'mixed-content',
@@ -130,6 +153,7 @@ export async function signIn(server: ServerChoice, user: string, password: strin
     );
   }
   const header = basic(user, password);
+  const timeout = AbortSignal.timeout(SIGN_IN_TIMEOUT_MS);
   let res: Response;
   try {
     res = await fetch(`${server.url}/api/v1/me`, {
@@ -137,10 +161,17 @@ export async function signIn(server: ServerChoice, user: string, password: strin
       headers: { Authorization: header },
       credentials: 'omit',
       cache: 'no-store',
-      signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
+      signal: signal === undefined ? timeout : anySignal([signal, timeout]),
     });
   } catch {
+    const why = stale();
+    if (why !== null) throw why;
     throw unreachable(server);
+  }
+  const before = stale();
+  if (before !== null) {
+    void res.body?.cancel().catch(() => {});
+    throw before;
   }
   switch (res.status) {
     case 200:
@@ -164,9 +195,13 @@ export async function signIn(server: ServerChoice, user: string, password: strin
   try {
     me = await res.json();
   } catch {
+    const why = stale();
+    if (why !== null) throw why;
     // A body that is cut off or is not JSON: some other web server.
     throw unsupported();
   }
+  const after = stale();
+  if (after !== null) throw after;
   const s = sessionOf(server, me);
   if (s === null) throw unsupported();
   credential = { base: server.url, authorization: header };
@@ -182,8 +217,13 @@ function unsupported(): SignInError {
   );
 }
 
-/** Drops the credential and the session, and tells every listener why. Signed out already, it does nothing. */
+/**
+ * Drops the credential and the session, and tells every listener why. It
+ * also drops a sign-in still waiting. Signed out already, it notifies no one.
+ */
 export function signOut(reason: SignOutReason): void {
+  // A sign-in still waiting is dropped too.
+  attempt++;
   if (session === null && credential === null) return;
   credential = null;
   session = null;
