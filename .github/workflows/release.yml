@@ -1,6 +1,7 @@
 name: Release
 
-# R-CN17. A v2.* tag runs CI's jobs (ci.yml) on the tagged commit, then packs
+# R-CN17. A v2.* tag is checked first (check-tag: the form, and package.json's
+# version), then runs CI's jobs (ci.yml) on the tagged commit, then packs
 # the site verify built (never a rebuild, I-10) into
 # open-streamer-console-<tag>-site.tar.gz, builds osconsole for four
 # platforms with that site embedded, writes SHA256SUMS and publishes a
@@ -16,15 +17,10 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
-  release:
-    needs: ci
+  # A mistyped tag fails here, before CI runs.
+  check-tag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: write
+    timeout-minutes: 5
     env:
       TAG: ${{ github.ref_name }}
     steps:
@@ -40,6 +36,21 @@ jobs:
             echo "release: the tag is not package.json's version ($version)"
             exit 1
           fi
+
+  ci:
+    needs: check-tag
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site
