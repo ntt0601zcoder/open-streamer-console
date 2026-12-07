@@ -1,0 +1,110 @@
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { Icon } from './icons';
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
+/**
+ * A modal dialog on the native <dialog> (R-CN14; P-10: no popover).
+ * showModal gives the focus trap, the backdrop and Esc (the cancel
+ * event). The content exists only while open, so closing a dialog clears
+ * whatever it held (R-CN9). On close, focus returns to the element that
+ * had it when the dialog opened (R-CN16).
+ */
+export function Dialog(p: {
+  open: boolean;
+  onClose(): void;
+  title: string;
+  children: ReactNode;
+  /** The actions row, under the content. */
+  footer?: ReactNode;
+}) {
+  if (!p.open) return null;
+  return <OpenDialog {...p} />;
+}
+
+function OpenDialog({
+  onClose,
+  title,
+  children,
+  footer,
+}: {
+  onClose(): void;
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const close = useRef(onClose);
+  close.current = onClose;
+  const native = useRef(false);
+
+  useLayoutEffect(() => {
+    const d = ref.current;
+    if (d === null) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    native.current = typeof d.showModal === 'function';
+    if (native.current) d.showModal();
+    else d.setAttribute('open', '');
+    // The first field or action of the content, unless one asks for focus.
+    const first =
+      d.querySelector<HTMLElement>('[data-autofocus]') ??
+      d.querySelector<HTMLElement>(`.dialog-body :is(${FOCUSABLE})`) ??
+      d.querySelector<HTMLElement>(FOCUSABLE);
+    first?.focus();
+    return () => {
+      if (native.current && d.open) d.close();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    const d = ref.current;
+    if (d === null) return;
+    // Esc fires cancel: the parent decides, so the dialog stays in step with its open prop.
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+      close.current();
+    };
+    // A browser may still close it on its own (a repeated Esc); follow it. A close event
+    // that arrives while the dialog is open again (our own close() and showModal() in a
+    // StrictMode remount) is stale and ignored.
+    const onNativeClose = () => {
+      if (!d.open) close.current();
+    };
+    d.addEventListener('cancel', onCancel);
+    d.addEventListener('close', onNativeClose);
+    return () => {
+      d.removeEventListener('cancel', onCancel);
+      d.removeEventListener('close', onNativeClose);
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-labelledby={titleId}
+      aria-modal="true"
+      onKeyDown={(e) => {
+        // Without showModal there is no cancel event; Esc is ours to handle.
+        if (!native.current && e.key === 'Escape') {
+          e.preventDefault();
+          close.current();
+        }
+      }}
+    >
+      <div className="dialog-head">
+        <h2 id={titleId} className="dialog-title">
+          {title}
+        </h2>
+        <button type="button" className="btn btn--quiet btn--icon" aria-label="Close" onClick={() => close.current()}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="dialog-body">{children}</div>
+      {footer !== undefined && <div className="dialog-foot">{footer}</div>}
+    </dialog>
+  );
+}

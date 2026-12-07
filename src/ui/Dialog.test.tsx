@@ -1,0 +1,128 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode, useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { Dialog } from './Dialog';
+
+function Harness({ onClose }: { onClose?: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      <Dialog
+        open={open}
+        title="Delete cam1"
+        onClose={() => {
+          onClose?.();
+          setOpen(false);
+        }}
+      >
+        <p>Body text</p>
+        <button type="button">Inside</button>
+      </Dialog>
+    </>
+  );
+}
+
+describe('Dialog', () => {
+  it('Esc closes, focus returns', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<Harness onClose={onClose} />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    await user.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Delete cam1' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it('the Close button closes and returns focus', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    await user.click(opener);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Body text')).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it('renders no content while closed', () => {
+    render(<Harness />);
+    expect(screen.queryByText('Body text')).toBeNull();
+  });
+
+  it('uses showModal and the cancel event where the browser has them', async () => {
+    const user = userEvent.setup();
+    const show = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    });
+    const close = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    });
+    Object.assign(HTMLDialogElement.prototype, { showModal: show, close });
+    try {
+      const onClose = vi.fn();
+      render(<Harness onClose={onClose} />);
+      await user.click(screen.getByRole('button', { name: 'Open' }));
+      expect(show).toHaveBeenCalledTimes(1);
+      const dialog = screen.getByRole('dialog');
+      // The native Esc path: the browser fires cancel; keydown is left to it.
+      await user.keyboard('{Escape}');
+      expect(onClose).not.toHaveBeenCalled();
+      const cancel = new Event('cancel', { cancelable: true });
+      act(() => {
+        dialog.dispatchEvent(cancel);
+      });
+      expect(cancel.defaultPrevented).toBe(true);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+    }
+  });
+
+  it('stays open in StrictMode, whose remount closes and reopens it (a stale close event is ignored)', async () => {
+    const user = userEvent.setup();
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+      close(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+        // Browsers fire close in a task, after the remount reopened it.
+        setTimeout(() => this.dispatchEvent(new Event('close')), 0);
+      },
+    });
+    try {
+      const onClose = vi.fn();
+      render(
+        <StrictMode>
+          <Harness onClose={onClose} />
+        </StrictMode>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Open' }));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog')).toHaveAttribute('open');
+      // A close the browser makes on its own is followed.
+      const d = screen.getByRole('dialog');
+      act(() => {
+        d.removeAttribute('open');
+        d.dispatchEvent(new Event('close'));
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+    }
+  });
+});

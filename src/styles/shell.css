@@ -1,0 +1,309 @@
+/* The app shell (src/app): the slate across the top, the rail on the
+   left, the page in main (R-CN15). */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+}
+
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 40;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--signal);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* The slate: a ruled row of fields, like a clapperboard's board. */
+.slate {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--off);
+}
+
+.slate-bar {
+  display: flex;
+  align-items: stretch;
+  height: var(--slate-height);
+}
+
+.slate-server {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: none;
+  min-width: var(--rail);
+  max-width: 320px;
+  padding: 0 var(--space-4) 0 calc(var(--space-3) + var(--slate-stripe));
+  border-right: 1px solid var(--off);
+  box-shadow: inset var(--slate-stripe) 0 0 var(--signal);
+  line-height: var(--lh-tight);
+}
+
+.slate-server[data-stripe="ink"] {
+  box-shadow: inset var(--slate-stripe) 0 0 var(--ink);
+}
+
+.slate-server[data-stripe="standby"] {
+  box-shadow: inset var(--slate-stripe) 0 0 var(--standby);
+}
+
+.slate-name,
+.slate-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slate-name {
+  font-size: var(--fs-16);
+  font-weight: 700;
+}
+
+.slate-address {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+}
+
+.slate-user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-left: auto;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--rule);
+}
+
+.slate-username {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.role-chip {
+  flex: none;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--off);
+  border-radius: 2px;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.role-chip[data-role="viewer"] {
+  border-style: dashed;
+}
+
+.slate-menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-left: 1px solid var(--rule);
+}
+
+.slate-menu-button {
+  min-height: 36px;
+}
+
+.slate-menu-panel {
+  position: absolute;
+  top: calc(100% + 1px);
+  right: 0;
+  z-index: 20;
+  width: min(320px, calc(100vw - 2 * var(--space-4)));
+  border: 1px solid var(--off);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface);
+}
+
+.menu-about {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.menu-version {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.menu-feed {
+  margin-top: var(--space-2);
+  font-size: var(--fs-12);
+}
+
+.menu-actions {
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+}
+
+.menu-item {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 36px;
+}
+
+.slate-notices {
+  display: grid;
+  border-top: 1px solid var(--rule);
+}
+
+.slate-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: none;
+  padding: var(--space-1) var(--space-4) var(--space-1) calc(var(--space-3) + var(--slate-stripe));
+  box-shadow: inset var(--slate-stripe) 0 0 var(--standby);
+}
+
+.slate-notice > .icon {
+  color: var(--standby);
+}
+
+.slate-notice[data-tone="info"] {
+  box-shadow: inset var(--slate-stripe) 0 0 var(--signal);
+}
+
+.slate-notice[data-tone="info"] > .icon {
+  color: var(--signal);
+}
+
+/* The rail */
+.rail {
+  background: var(--paper);
+  border-right: 1px solid var(--rule);
+}
+
+.rail ul {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: var(--space-2) 0;
+  list-style: none;
+}
+
+.rail-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.rail-link:hover {
+  background: var(--row-hover);
+}
+
+.rail-link[aria-current="page"] {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--signal);
+  font-weight: 700;
+}
+
+.rail-link:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The page */
+.main {
+  min-width: 0;
+  padding: var(--space-5) var(--space-6) var(--space-6);
+}
+
+.main:focus {
+  outline: none;
+}
+
+.page {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.page-note {
+  color: var(--muted);
+}
+
+.login {
+  display: grid;
+  place-items: start center;
+  min-height: 100vh;
+  padding: var(--space-6) var(--space-4);
+}
+
+.settings {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.settings-note {
+  color: var(--muted);
+}
+
+/* Below 1024 px the rail keeps its icons only; the labels stay for screen readers. */
+@media (max-width: 1023.98px) {
+  :root {
+    --rail: 56px;
+  }
+
+  .rail-link {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .rail-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .slate-server {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .main {
+    padding: var(--space-4);
+  }
+
+  .slate-server {
+    max-width: 50vw;
+  }
+
+  .slate-username,
+  .slate-menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+}

@@ -1,0 +1,459 @@
+/* The UI primitives (src/ui). Plain CSS on the tokens (R-CN14, R-CN15).
+   Every control is at least 24 px (R-CN16's target); most are 32 px. */
+
+.icon {
+  flex: none;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control);
+  min-width: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.btn:hover {
+  background: var(--row-hover);
+}
+
+.btn--primary {
+  border-color: var(--signal);
+  background: var(--signal);
+  color: var(--surface);
+}
+
+.btn--primary:hover {
+  background: var(--signal);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.btn--danger {
+  border-color: var(--tally);
+  background: var(--tally);
+  color: var(--surface);
+}
+
+.btn--danger:hover {
+  background: var(--tally);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.btn--quiet {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn--icon {
+  width: var(--control);
+  padding: 0;
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+  text-decoration: none;
+}
+
+/* Form controls */
+.input {
+  min-height: var(--control);
+  width: 100%;
+  max-width: 48ch;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+select.input {
+  padding-right: var(--space-5);
+}
+
+.input--mono {
+  font-family: var(--mono);
+}
+
+.input[readonly] {
+  background: var(--paper);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--tally);
+  box-shadow: inset 3px 0 0 var(--tally);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.field-label,
+legend {
+  font-weight: 600;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.field-error {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--tally);
+}
+
+.secret {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 48ch;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-1);
+}
+
+.radio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+}
+
+.radio input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--signal);
+}
+
+/* Tally lamps: the shape in the state's colour, the word in ink. Never blinks. */
+.lamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.lamp[data-tone="program"] svg {
+  color: var(--program);
+}
+
+.lamp[data-tone="standby"] svg {
+  color: var(--standby);
+}
+
+.lamp[data-tone="tally"] svg {
+  color: var(--tally);
+}
+
+.lamp[data-tone="off"] svg {
+  color: var(--off);
+}
+
+.lamp[data-tone="muted"] {
+  color: var(--muted);
+}
+
+/* Tables: full width, sticky header (R-CN15). */
+.table-wrap {
+  width: 100%;
+}
+
+.table th,
+.table td {
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  border-bottom: 1px solid var(--off);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.table tbody tr:hover {
+  background: var(--row-hover);
+}
+
+.table .num {
+  text-align: right;
+}
+
+.table-caption {
+  caption-side: top;
+  padding-bottom: var(--space-2);
+  text-align: left;
+  font-weight: 700;
+}
+
+.table-empty {
+  padding: var(--space-6) var(--space-3);
+  color: var(--muted);
+}
+
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: inherit;
+}
+
+.num .sort {
+  flex-direction: row-reverse;
+}
+
+/* Tabs */
+.tablist {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--rule);
+}
+
+.tab {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--signal);
+  color: var(--ink);
+}
+
+.tabpanel {
+  padding-top: var(--space-4);
+}
+
+/* Dialogs: native <dialog>; the 120 ms fade is in base.css. */
+.dialog {
+  width: min(560px, calc(100vw - 2 * var(--space-4)));
+  max-height: 85vh;
+  padding: 0;
+  border: 1px solid var(--off);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--rule);
+}
+
+.dialog-title {
+  font-size: var(--fs-16);
+}
+
+.dialog-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  overflow: auto;
+}
+
+.dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--rule);
+}
+
+/* Banners: an error that blocks a view (role="alert"). */
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 96ch;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--off);
+  border-left: var(--slate-stripe) solid var(--tally);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.banner > .icon {
+  margin-top: 2px;
+  color: var(--tally);
+}
+
+.banner-body {
+  flex: 1;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.banner-details {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+}
+
+/* Toasts: the one polite region, bottom right. */
+.toasts {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 30;
+  width: min(420px, calc(100vw - 2 * var(--space-4)));
+  pointer-events: none;
+}
+
+.toasts [role="status"] {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--off);
+  border-left: var(--slate-stripe) solid var(--program);
+  border-radius: var(--radius);
+  background: var(--surface);
+  pointer-events: auto;
+}
+
+.toast > .icon {
+  margin-top: 7px;
+  color: var(--program);
+}
+
+.toast[data-tone="warn"] {
+  border-left-color: var(--standby);
+}
+
+.toast[data-tone="warn"] > .icon {
+  color: var(--standby);
+}
+
+.toast[data-tone="error"] {
+  border-left-color: var(--tally);
+}
+
+.toast[data-tone="error"] > .icon {
+  color: var(--tally);
+}
+
+.toast-text {
+  flex: 1;
+  padding: 6px 0;
+}
+
+/* Empty states */
+.empty {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-6) 0;
+}
+
+.empty-title {
+  font-size: var(--fs-16);
+}
+
+.empty-text {
+  color: var(--muted);
+}
+
+/* Copy */
+.copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.copy-box {
+  width: 40ch;
+  max-width: 100%;
+}
+
+.copy-hint {
+  font-weight: 600;
+}
+
+/* Editors (lazy CodeMirror) */
+.editor .cm-editor {
+  min-height: 240px;
+  max-height: 70vh;
+}
+
+.editor-loading {
+  padding: var(--space-4) 0;
+  color: var(--muted);
+}
+
+.diff-labels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  padding-bottom: var(--space-1);
+  font-weight: 700;
+}
+
+.diff .cm-mergeView {
+  max-height: 70vh;
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+}
+
+.diff .cm-editor {
+  border: 0;
+  border-radius: 0;
+}
