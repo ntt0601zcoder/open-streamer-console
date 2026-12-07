@@ -493,7 +493,8 @@ contract in `e2e/README.md`) must do the same.
 
 ### CI
 
-`.github/workflows/ci.yml` runs on pull requests into `v2` and pushes to `v2`:
+`.github/workflows/ci.yml` runs on pull requests into `main` or `v2` and on
+pushes to them:
 
 - `verify`: the `npm run ci` steps, with the Node in `.nvmrc`. It uploads
   `site/`.
@@ -503,7 +504,8 @@ contract in `e2e/README.md`) must do the same.
 
 ## Releasing
 
-Versions are `v2.MINOR.PATCH`, with `-rc.N` before a release.
+Versions are `vMAJOR.MINOR.PATCH`, the same scheme as the server. A release
+candidate, when one is wanted, adds `-rc.N`.
 
 1. Set the version, which also moves `package-lock.json`:
 
@@ -513,13 +515,14 @@ Versions are `v2.MINOR.PATCH`, with `-rc.N` before a release.
 
 2. Add its entry to `CHANGELOG.md`.
 3. Run `npm run ci` and `OSV2_SERVER_DIR=../open-streamer npm run e2e:local`.
-4. Commit, push `v2`, and wait for `verify`, `go` and `e2e` to pass.
-5. Tag that commit `v2.0.1` and push the tag.
+4. Commit, merge into `main` through a pull request, and wait for `verify`,
+   `go` and `e2e` to pass on `main`.
+5. Tag the merged commit on `main` as `v2.0.1` and push the tag.
 
-`.github/workflows/release.yml` runs on `v2.*` tags:
+`.github/workflows/release.yml` runs on `v*` tags:
 
-- `check-tag` fails unless the tag is `v2.MINOR.PATCH` or
-  `v2.MINOR.PATCH-rc.N` and matches `package.json`'s version.
+- `check-tag` fails unless the tag is `vMAJOR.MINOR.PATCH` or
+  `vMAJOR.MINOR.PATCH-rc.N` and matches `package.json`'s version.
 - `ci` runs the CI jobs above on the tagged commit.
 - `release` packs the site CI built into
   `open-streamer-console-<tag>-site.tar.gz` (reproducible: the same site gives

@@ -1,6 +1,6 @@
 name: Release
 
-# R-CN17. A v2.* tag is checked first (check-tag: the form, and package.json's
+# R-CN17. A v* tag is checked first (check-tag: the form, and package.json's
 # version), then runs CI's jobs (ci.yml) on the tagged commit, then packs
 # the site verify built (never a rebuild, I-10) into
 # open-streamer-console-<tag>-site.tar.gz, builds osconsole for four
@@ -11,7 +11,7 @@ name: Release
 
 on:
   push:
-    tags: ["v2.*"]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -27,8 +27,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: the tag is a release version, and package.json's
         run: |
-          if ! printf '%s\n' "$TAG" | grep -Eqx 'v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?'; then
-            echo "release: the tag is not v2.MINOR.PATCH or v2.MINOR.PATCH-rc.N (R-CN18)"
+          if ! printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?'; then
+            echo "release: the tag is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N (R-CN18)"
             exit 1
           fi
           version="v$(jq -r .version package.json)"

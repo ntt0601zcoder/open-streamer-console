@@ -1,13 +1,13 @@
 # Changelog
 
 All notable changes to the console are listed here, newest first. Versions
-follow `v2.MINOR.PATCH`, with `-rc.N` before a release.
+follow `vMAJOR.MINOR.PATCH`.
 
-## v2.0.0-rc.1 (2026-12-07)
+## v2.0.0 (unreleased)
 
-The first release candidate of the v2 console, a rewrite for the Open
-Streamer v2 server. It replaces the v1 console, which stays on the `main`
-branch, and works only with a v2 server that answers `GET /api/v1/me`.
+The first release of the v2 console, a rewrite for the Open
+Streamer v2 server. It replaces the v1 console.
+It works only with a v2 server that answers `GET /api/v1/me`.
 
 ### Added
 
