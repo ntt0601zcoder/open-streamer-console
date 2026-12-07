@@ -87,7 +87,8 @@ describe('role routing', () => {
       expect(await screen.findByRole('heading', { level: 1, name: 'Tokens' })).toBeInTheDocument();
       unmount();
     }
-  });
+    // Its own timeout: it mounts the whole app once per route, slow under the parallel suite's load.
+  }, 20_000);
 
   it('a viewer on /config goes to /', async () => {
     await signInAs('viewer');

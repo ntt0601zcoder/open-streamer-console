@@ -342,7 +342,8 @@ describe('Login: prefill, reasons, focus', () => {
     expect(picker()).toHaveValue('c:https://edge2.example:8443');
     expect(userField()).toHaveValue('bob');
     expect(passwordField()).toHaveValue('');
-    expect(passwordField()).toHaveFocus();
+    // Focus moves in an effect after the list loads: awaited, as the other first-focus tests do.
+    await waitFor(() => expect(passwordField()).toHaveFocus());
   });
 
   it('a last server that was typed comes back as its recent address', async () => {
