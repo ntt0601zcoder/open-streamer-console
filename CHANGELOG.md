@@ -3,7 +3,7 @@
 All notable changes to the console are listed here, newest first. Versions
 follow `vMAJOR.MINOR.PATCH`.
 
-## v2.0.0 (unreleased)
+## v2.0.0 (2026-12-07)
 
 The first release of the v2 console, a rewrite for the Open
 Streamer v2 server. It replaces the v1 console.
