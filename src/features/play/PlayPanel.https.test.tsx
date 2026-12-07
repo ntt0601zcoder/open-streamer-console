@@ -1,0 +1,36 @@
+// @vitest-environment-options {"url": "https://console.example/console/"}
+import { screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Status, Stream } from '../../api/queries';
+import { type ServerChoice, signOut } from '../../api/session';
+import { renderUi, signInAs } from '../../test/render';
+import { PlayPanel } from './PlayPanel';
+import { HTTPS_MISSING } from './urls';
+
+vi.mock('./Player', () => ({ Player: () => <div data-testid="player" /> }));
+
+const EDGE: ServerChoice = { name: 'Edge', url: 'https://edge.example:8443', sameOrigin: false, kind: 'listed' };
+const resolved: Stream = { name: 'cam1', outputs: { hls: true, rtmp: true } };
+const status = { name: 'cam1', state: 'running', served: ['cam1'] } as Status;
+
+afterEach(() => signOut('user'));
+
+describe('PlayPanel on an https page', () => {
+  it('mixed content explains', async () => {
+    await signInAs('editor', EDGE, { endpoints: { http: 8080, rtmp: 19350, rtmp_app: 'live' } });
+    renderUi(<PlayPanel name="cam1" resolved={resolved} status={status} />);
+    // In place of the player, and on each blocked row.
+    expect(screen.getAllByText(HTTPS_MISSING).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+    // RTMP is not played by the browser, so nothing blocks it.
+    expect(screen.getByText('rtmp://edge.example:19350/live/cam1')).toBeInTheDocument();
+  });
+
+  it('plays over the HTTPS media listener when there is one', async () => {
+    await signInAs('editor', EDGE, { endpoints: { http: 8080, https: 8444 } });
+    renderUi(<PlayPanel name="cam1" resolved={resolved} status={status} />);
+    expect(screen.queryByText(HTTPS_MISSING)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    expect(screen.getByText('https://edge.example:8444/live/cam1/cmaf/master.m3u8')).toBeInTheDocument();
+  });
+});

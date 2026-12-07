@@ -74,4 +74,21 @@ describe('CopyButton', () => {
     expect(window.getSelection()?.toString()).toBe(URL_TEXT);
     expect(screen.getByText(COPY_HINT, { selector: '.copy-hint' })).toBeInTheDocument();
   });
+
+  it('a name labels the button for assistive tech', async () => {
+    const write = vi.fn(async () => {});
+    setClipboard(write, true);
+    renderUi(<CopyButton text={URL_TEXT} label="Copy" name="Copy the HLS URL" />);
+    const button = screen.getByRole('button', { name: 'Copy the HLS URL' });
+    expect(button).toHaveTextContent('Copy');
+    button.click();
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('a name labels the fallback box too', async () => {
+    setClipboard(undefined, false);
+    renderUi(<CopyButton text={URL_TEXT} label="Copy" name="Copy the HLS URL" />);
+    screen.getByRole('button', { name: 'Copy the HLS URL' }).click();
+    expect(await screen.findByRole('textbox', { name: 'Copy the HLS URL' })).toHaveValue(URL_TEXT);
+  });
 });

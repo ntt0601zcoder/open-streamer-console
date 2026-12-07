@@ -1,0 +1,222 @@
+/* Players, play URLs and the mint form (R-CN9, R-CN20). The stage is the
+   one marked element: a 16:9 monitor with the slate's left stripe, signal
+   blue while a preview runs. Everything else stays quiet. */
+
+.play {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.play-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.play-as {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.play-as .input {
+  width: auto;
+  font-weight: 400;
+}
+
+.play-stage {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 960px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--off);
+  border-left: var(--slate-stripe) solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.play-stage:has(.player-video) {
+  border-left-color: var(--signal);
+}
+
+.play-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.play-format {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.play-preview,
+.player {
+  display: grid;
+  gap: var(--space-2);
+}
+.play-preview > .btn {
+  justify-self: start;
+}
+
+/* A video frame is black in both themes: it is the picture's letterbox, not a UI colour. */
+.player-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 2px;
+}
+
+.player-note,
+.player-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.player-note > .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted);
+}
+.player-error {
+  color: var(--tally);
+}
+.player-error > .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.play-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  color: var(--muted);
+  max-width: none;
+}
+
+.play-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.play-token-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* URL tables: a URL is a machine literal, in mono, and wraps anywhere rather than scrolling the page. */
+.url-table {
+  max-width: 960px;
+}
+.url-table th[scope="row"] {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.url-text {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.url-blocked {
+  margin-top: var(--space-1);
+  color: var(--standby);
+  font-size: var(--fs-12);
+}
+.url-copy {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* The mint form and its one-time result. */
+.mint-form,
+.mint-result {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.mint-actions {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mint-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+}
+.mint-form .mint-ttl {
+  max-width: 14ch;
+}
+
+.mint-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.banner[data-tone="warn"] {
+  border-left-color: var(--standby);
+}
+.banner[data-tone="warn"] > .icon {
+  color: var(--standby);
+}
+.mint-warning:focus-visible {
+  outline: var(--focus-width) solid var(--signal);
+  outline-offset: var(--focus-offset);
+}
+
+/* The token itself: shown once, so it sits apart, edged like a standby lamp. */
+.mint-token {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.mint-token-text {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--standby);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-family: var(--mono);
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: all;
+}
+
+.tokens-panel {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 720px;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+@media (max-width: 640px) {
+  .play-stage,
+  .tokens-panel {
+    padding: var(--space-3);
+  }
+}

@@ -31,7 +31,18 @@ function selectContents(el: HTMLElement) {
  * is refused, it selects the text, the element selectId names or a
  * read-only box it shows, and tells the user to press Ctrl/Cmd+C.
  */
-export function CopyButton({ text, label = 'Copy', selectId }: { text: string; label?: string; selectId?: string }) {
+export function CopyButton({
+  text,
+  label = 'Copy',
+  selectId,
+  name,
+}: {
+  text: string;
+  label?: string;
+  selectId?: string;
+  /** The button's accessible name when the visible label is not enough (a column of Copy buttons). */
+  name?: string;
+}) {
   const [mode, setMode] = useState<'idle' | 'copied' | 'manual'>('idle');
   const announce = useAnnounce();
   const box = useRef<HTMLInputElement>(null);
@@ -71,7 +82,12 @@ export function CopyButton({ text, label = 'Copy', selectId }: { text: string; l
 
   return (
     <span className="copy">
-      <button type="button" className="btn btn--secondary" onClick={() => void copy()}>
+      <button
+        type="button"
+        className="btn btn--secondary"
+        aria-label={name === undefined || mode === 'copied' ? undefined : name}
+        onClick={() => void copy()}
+      >
         <Icon name={mode === 'copied' ? 'check' : 'copy'} />
         {mode === 'copied' ? 'Copied' : label}
       </button>
@@ -82,7 +98,7 @@ export function CopyButton({ text, label = 'Copy', selectId }: { text: string; l
               ref={box}
               className="input input--mono copy-box"
               readOnly
-              aria-label={label}
+              aria-label={name ?? label}
               aria-describedby={hintId}
               value={text}
               onFocus={(e) => e.currentTarget.select()}
