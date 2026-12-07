@@ -271,6 +271,46 @@
       "note": "33 entries",
       "env": "s1=10.0.0.1:80,s2=10.0.0.2:80,s3=10.0.0.3:80,s4=10.0.0.4:80,s5=10.0.0.5:80,s6=10.0.0.6:80,s7=10.0.0.7:80,s8=10.0.0.8:80,s9=10.0.0.9:80,s10=10.0.0.10:80,s11=10.0.0.11:80,s12=10.0.0.12:80,s13=10.0.0.13:80,s14=10.0.0.14:80,s15=10.0.0.15:80,s16=10.0.0.16:80,s17=10.0.0.17:80,s18=10.0.0.18:80,s19=10.0.0.19:80,s20=10.0.0.20:80,s21=10.0.0.21:80,s22=10.0.0.22:80,s23=10.0.0.23:80,s24=10.0.0.24:80,s25=10.0.0.25:80,s26=10.0.0.26:80,s27=10.0.0.27:80,s28=10.0.0.28:80,s29=10.0.0.29:80,s30=10.0.0.30:80,s31=10.0.0.31:80,s32=10.0.0.32:80,s33=10.0.0.33:80",
       "error": "console: servers: more than 32 entries"
+    },
+    {
+      "note": "a sign in the port",
+      "env": "a=h:+80",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a port of six digits, even with leading zeros",
+      "env": "a=h:000080",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "leading zeros in the port",
+      "env": "a=h:080",
+      "servers": [
+        {
+          "name": "a",
+          "url": "http://h:80"
+        }
+      ]
+    },
+    {
+      "note": "only ASCII white space is trimmed",
+      "env": "\u00a0a=h:1",
+      "error": "console: servers: entry 1: the name is 1 to 40 letters, digits, spaces, '.', '_' or '-'"
+    },
+    {
+      "note": "a trailing comma leaves an empty entry",
+      "env": "a=h:1,",
+      "error": "console: servers: entry 2: a name is required (name=address)"
+    },
+    {
+      "note": "a name of '.', '_', '-', digits and inner spaces",
+      "env": "Cam 1._-x=HTTPS://[FE80::A]:0443",
+      "servers": [
+        {
+          "name": "Cam 1._-x",
+          "url": "https://[fe80::a]:443"
+        }
+      ]
     }
   ],
   "addresses": [
@@ -463,6 +503,56 @@
     {
       "note": "a 254-character name",
       "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a sign in the port",
+      "input": "h:+80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a minus sign in the port",
+      "input": "h:-80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a port of six digits, even with leading zeros",
+      "input": "h:000080",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "five digits with leading zeros",
+      "input": "h:00080",
+      "url": "http://h:80"
+    },
+    {
+      "note": "an IPv4 address in brackets",
+      "input": "[1.2.3.4]:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "an IPv4-mapped IPv6 address",
+      "input": "[::ffff:1.2.3.4]:1",
+      "url": "http://[::ffff:1.2.3.4]:1"
+    },
+    {
+      "note": "a leading zero in an IPv4 part of an IPv6 address",
+      "input": "[::ffff:1.02.3.4]:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "nine IPv6 groups",
+      "input": "[1:2:3:4:5:6:7:8:9]:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "empty brackets",
+      "input": "[]:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a non-ASCII letter",
+      "input": "h\u00e9:1",
       "error": "the address is not [http:// or https://]host:port"
     }
   ]

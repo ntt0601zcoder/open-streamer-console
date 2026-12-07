@@ -50,4 +50,16 @@ describe('contract/servers-cases.json', () => {
       expect(inputs).toContain(a);
     }
   });
+
+  // strconv.Atoi takes both; Go's ParseAddress must refuse them as the
+  // TypeScript parser does (Task 6's review).
+  it('refuses a signed port and a six-digit port', () => {
+    for (const input of ['h:+80', 'h:000080']) {
+      const row = cases.addresses.find((c) => c.input === input);
+      expect(row?.error).toBe('the address is not [http:// or https://]host:port');
+    }
+    for (const env of ['a=h:+80', 'a=h:000080']) {
+      expect(cases.servers.find((c) => c.env === env)?.error).toMatch(/^console: servers: entry 1: the address/);
+    }
+  });
 });
