@@ -1,3 +1,4 @@
+import { holdActivity } from './activity';
 import { anySignal } from './signals';
 
 /**
@@ -237,7 +238,12 @@ export function uploadWithProgress(
     }
     const xhr = new XMLHttpRequest();
     const onAbort = () => xhr.abort();
-    const done = () => signal?.removeEventListener('abort', onAbort);
+    // An upload in flight counts as activity: the idle sign-out never cuts it (m8).
+    let release = () => {};
+    const done = () => {
+      signal?.removeEventListener('abort', onAbort);
+      release();
+    };
     xhr.open('PUT', cred.base + path);
     xhr.withCredentials = false;
     xhr.setRequestHeader('Authorization', cred.authorization);
@@ -279,6 +285,7 @@ export function uploadWithProgress(
       reject(signal?.reason ?? new DOMException('The upload was cancelled.', 'AbortError'));
     };
     signal?.addEventListener('abort', onAbort);
+    release = holdActivity();
     xhr.send(file);
   });
 }

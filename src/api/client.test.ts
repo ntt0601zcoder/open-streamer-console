@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hangUntilAborted, headerOf, json, mockFetch, SERVER, signInForTest } from '../test/http';
 import { installXhr } from '../test/xhr';
+import { activityHeld } from './activity';
 import { ApiError, api, apiBlob, feedRequest, retryAfterOf, uploadWithProgress } from './client';
 import { currentSession, onSession, signOut } from './session';
 
@@ -295,5 +296,31 @@ describe('uploadWithProgress', () => {
       uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), { signal: done.signal, onProgress: () => {} }),
     ).rejects.toBe('already');
     expect(SERVER.url).toBe('http://10.0.0.5:8081');
+  });
+
+  it('holds activity while it runs, whatever way it ends (m8)', async () => {
+    const xhr = installXhr();
+    expect(activityHeld()).toBe(false);
+    const ok = uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), { onProgress: () => {} });
+    expect(activityHeld()).toBe(true);
+    xhr.last().respond(201, '{}', { 'Content-Type': 'application/json' });
+    await ok;
+    expect(activityHeld()).toBe(false);
+
+    const failed = uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), { onProgress: () => {} });
+    expect(activityHeld()).toBe(true);
+    xhr.last().onerror?.();
+    await expect(failed).rejects.toMatchObject({ code: 'unreachable' });
+    expect(activityHeld()).toBe(false);
+
+    const ac = new AbortController();
+    const cut = uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), {
+      signal: ac.signal,
+      onProgress: () => {},
+    });
+    expect(activityHeld()).toBe(true);
+    ac.abort(new DOMException('cancel', 'AbortError'));
+    await expect(cut).rejects.toMatchObject({ name: 'AbortError' });
+    expect(activityHeld()).toBe(false);
   });
 });
