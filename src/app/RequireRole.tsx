@@ -1,5 +1,5 @@
 import { type ReactNode, useLayoutEffect } from 'react';
-import { useLocation } from 'wouter';
+import { useLocation, useSearch } from 'wouter';
 import { useSession } from '../api/queries';
 import type { Role } from '../api/session';
 import { keepRoute, keptRouteFor } from './kept';
@@ -14,13 +14,14 @@ export function Go({ to }: { to: string }) {
   return null;
 }
 
-/** Signed out: keeps the current route and goes to /login (R-CN7). */
+/** Signed out: keeps the current route, its hash query too, and goes to /login (R-CN7). */
 export function ToLogin() {
   const [location, navigate] = useLocation();
+  const search = useSearch();
   useLayoutEffect(() => {
-    keepRoute(location);
+    keepRoute(search === '' ? location : `${location}?${search}`);
     navigate('/login', { replace: true });
-  }, [location, navigate]);
+  }, [location, search, navigate]);
   return null;
 }
 
@@ -34,6 +35,8 @@ export function GoAfterSignIn({ role, server }: { role: Role; server: string }) 
   const [, navigate] = useLocation();
   useLayoutEffect(() => {
     const kept = keptRouteFor(server);
+    // allowed() judges the path alone (matchPath ignores ?…); the app's navigate
+    // (navigateHash) keeps the query inside the hash, so a deep link's filter survives.
     navigate(kept !== null && allowed(kept, role) ? kept : landingFor(role), { replace: true });
   }, [role, server, navigate]);
   return null;

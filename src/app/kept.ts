@@ -29,9 +29,9 @@ onSession((s, r) => {
   if (r === 'user' || r === 'switch') clearKeptRoute();
 });
 
-/** Remembers path to return to after sign-in, on the latest server; the login page itself is never kept. */
+/** Remembers path (with any ?query) to return to after sign-in, on the latest server; the login page itself is never kept. */
 export function keepRoute(path: string): void {
-  if (path === '/login') return;
+  if (path === '/login' || path.startsWith('/login?')) return;
   kept = path;
   keptServer = lastServer;
 }

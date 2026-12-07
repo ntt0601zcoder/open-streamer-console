@@ -181,7 +181,8 @@ describe('SessionTable', () => {
     const del = calls.find((c) => c.init.method === 'DELETE') as FetchCall;
     expect(pathOf(del)).toBe(`/api/v1/sessions/${ID1}`);
     expect(new Headers(del.init.headers).get('X-Requested-By')).toBe('open-streamer-console');
-    expect(lists(calls).length).toBeGreaterThan(gets);
+    // One read after the kick, not two.
+    expect(lists(calls).length).toBe(gets + 1);
     expect(screen.getByText(TEXT.kicked)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

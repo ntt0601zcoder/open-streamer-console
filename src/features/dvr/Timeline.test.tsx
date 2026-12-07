@@ -257,8 +257,9 @@ describe('Timeline', () => {
     const viewer = serve(dvr(), PROTECTED);
     renderUi(<Timeline name="cam1" />);
     expect(await screen.findByText(NEEDS_TOKEN)).toBeInTheDocument();
-    const again = await screen.findAllByRole('button', { name: /Play from start/ });
-    await user.click(again[0] as HTMLElement);
+    // The table lists the ranges, with no Play that couldn't play.
+    expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+    expect(screen.queryByRole('button', { name: /Play from start/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId('player')).not.toBeInTheDocument();
     expect(viewer.calls.some((c) => c.url.endsWith('/token'))).toBe(false);
   });
@@ -278,6 +279,8 @@ describe('Timeline', () => {
     serve(dvr(), { name: 'cam1', outputs: { dash: true } });
     const { unmount } = renderUi(<Timeline name="cam1" />);
     expect(await screen.findByText(TEXT.noHls)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Recorded ranges, newest first' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Play from start/ })).not.toBeInTheDocument();
     unmount();
 
     serve(dvr(), { name: 'cam1' }).spy.mockImplementation(async (input) =>

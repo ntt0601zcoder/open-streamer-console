@@ -504,6 +504,7 @@ export function Timeline({ name }: { name: string }) {
   // 0 while stopped; each Play takes the next number, so Play again remounts (and mints anew).
   const [run, setRun] = useState(0);
   const stageId = useId();
+  const support = useMemo(detectSupport, []);
 
   const select = useCallback((s: Selection) => {
     setSelection(s);
@@ -537,6 +538,21 @@ export function Timeline({ name }: { name: string }) {
   const host = mediaHost(session.server);
   const pageHttps = location.protocol === 'https:';
   const editor = session.role === 'editor';
+  // Why nothing can play here, or null: it gates the stage and the table's Play buttons alike.
+  const blocked =
+    info === undefined
+      ? null
+      : blockedOf({
+          info,
+          resolved: resolved.data,
+          resolvedFailed: resolved.error !== null,
+          support,
+          editor,
+          host,
+          endpoints: session.endpoints,
+          name,
+          pageHttps,
+        });
 
   return (
     <div className="dvr">
@@ -630,10 +646,8 @@ export function Timeline({ name }: { name: string }) {
             {selection?.cut === true && <p className="field-hint">{TEXT.cut}</p>}
             <Stage
               name={name}
-              info={info}
-              resolved={resolved.data}
-              resolvedFailed={resolved.error !== null}
-              editor={editor}
+              blocked={blocked}
+              needsToken={resolved.data?.outputs?.play_auth === true}
               host={host}
               endpoints={session.endpoints}
               pageHttps={pageHttps}
@@ -644,7 +658,7 @@ export function Timeline({ name }: { name: string }) {
             />
           </section>
 
-          <RangeTable ranges={info.ranges} canPlay={info.enabled} onPlay={playRange} />
+          <RangeTable ranges={info.ranges} gaps={info.gaps} canPlay={blocked === null} onPlay={playRange} />
         </>
       )}
     </div>
@@ -653,10 +667,8 @@ export function Timeline({ name }: { name: string }) {
 
 function Stage(p: {
   name: string;
-  info: DvrInfo;
-  resolved: Stream | undefined;
-  resolvedFailed: boolean;
-  editor: boolean;
+  blocked: string | null;
+  needsToken: boolean;
   host: string;
   endpoints: Endpoints;
   pageHttps: boolean;
@@ -665,18 +677,7 @@ function Stage(p: {
   onRun(): void;
   onStop(): void;
 }) {
-  const support = useMemo(detectSupport, []);
-  const blocked = blockedOf({
-    info: p.info,
-    resolved: p.resolved,
-    resolvedFailed: p.resolvedFailed,
-    support,
-    editor: p.editor,
-    host: p.host,
-    endpoints: p.endpoints,
-    name: p.name,
-    pageHttps: p.pageHttps,
-  });
+  const blocked = p.blocked;
   if (blocked !== null) {
     return (
       <p className="player-note">
@@ -689,7 +690,7 @@ function Stage(p: {
   if (sel === null) {
     return <p className="page-note">Choose a span on the timeline, in the fields above, or in the table below.</p>;
   }
-  const needsToken = p.resolved?.outputs?.play_auth === true;
+  const needsToken = p.needsToken;
   return (
     <>
       <div className="play-controls">

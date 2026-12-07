@@ -69,6 +69,21 @@ describe('useHashRoute', () => {
     expect(screen.getByTestId('path')).toHaveTextContent('/streams/cam1');
   });
 
+  it('Back over a pushState entry reaches the hook through popstate', () => {
+    history.replaceState(null, '', '/#/sessions');
+    render(
+      <Router hook={useHashRoute}>
+        <Probe />
+      </Router>,
+    );
+    act(() => {
+      history.replaceState(null, '', '/#/streams?x=2');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(screen.getByTestId('path')).toHaveTextContent('/streams');
+    expect(screen.getByTestId('search')).toHaveTextContent('x=2');
+  });
+
   it('navigateHash pushes unless replace', () => {
     const before = history.length;
     navigateHash('/streams');

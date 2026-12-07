@@ -95,10 +95,12 @@ function compile(pattern: string): { re: RegExp; keys: string[] } {
 
 const COMPILED = ROUTES.map((r) => ({ route: r, ...compile(r.path) }));
 
-/** The route that path opens and its parameters, or null for no route. */
+/** The route that path opens and its parameters, or null for no route. A ?query is ignored. */
 export function matchPath(path: string): { route: RouteDef; params: Params } | null {
+  const at = path.indexOf('?');
+  const bare = at < 0 ? path : path.slice(0, at);
   for (const c of COMPILED) {
-    const m = c.re.exec(path);
+    const m = c.re.exec(bare);
     if (m === null) continue;
     const params: Params = {};
     c.keys.forEach((k, i) => {

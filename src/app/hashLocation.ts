@@ -16,11 +16,18 @@ const notify = () => {
   for (const l of listeners) l();
 };
 
+// popstate too: Safari's Back and Forward over pushState entries may not fire hashchange.
 function subscribe(cb: () => void): () => void {
-  if (listeners.push(cb) === 1) addEventListener('hashchange', notify);
+  if (listeners.push(cb) === 1) {
+    addEventListener('hashchange', notify);
+    addEventListener('popstate', notify);
+  }
   return () => {
     listeners = listeners.filter((l) => l !== cb);
-    if (listeners.length === 0) removeEventListener('hashchange', notify);
+    if (listeners.length === 0) {
+      removeEventListener('hashchange', notify);
+      removeEventListener('popstate', notify);
+    }
   };
 }
 

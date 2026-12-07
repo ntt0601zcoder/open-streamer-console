@@ -1,7 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'wouter';
 import { ApiError, api } from '../../api/client';
-import { invalidate, type SessionList, type SessionsFilter, useSession, useSessions } from '../../api/queries';
+import { keyOf, type SessionList, type SessionsFilter, useSession, useSessions } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -355,7 +356,7 @@ export function SessionTable() {
         </div>
       )}
 
-      {kicking !== null && <KickDialog r={kicking} onDone={() => setKicking(null)} onKicked={() => void q.refetch()} />}
+      {kicking !== null && <KickDialog r={kicking} onDone={() => setKicking(null)} />}
     </div>
   );
 }
@@ -365,9 +366,10 @@ export function SessionTable() {
  * reads the list again. A 404 means it ended meanwhile: said, not shown
  * as an error. Any other refusal stays in the dialog.
  */
-function KickDialog({ r, onDone, onKicked }: { r: SessionRecord; onDone(): void; onKicked(): void }) {
+function KickDialog({ r, onDone }: { r: SessionRecord; onDone(): void }) {
   const toast = useToast();
   const session = useSession();
+  const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const alive = useRef(true);
@@ -394,9 +396,9 @@ function KickDialog({ r, onDone, onKicked }: { r: SessionRecord; onDone(): void;
       }
       toast({ text: TEXT.ended, tone: 'warn' });
     }
-    // This list at once, and every other sessions read (the rundown's count) when next used.
-    onKicked();
-    void invalidate(['sessions']);
+    // One invalidation: this list reads again at once, and every other sessions read
+    // (the rundown's count) when next used.
+    if (session !== null) void client.invalidateQueries({ queryKey: keyOf(session, ['sessions']) });
     if (alive.current) onDone();
   };
 

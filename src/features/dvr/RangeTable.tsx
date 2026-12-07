@@ -4,28 +4,30 @@ import { Button } from '../../ui/Button';
 import { formatDateTime, formatDuration } from '../../ui/format';
 
 export type DvrRangeDoc = DvrInfo['ranges'][number];
+export type DvrGapDoc = DvrInfo['gaps'][number];
 
 /**
  * The timeline's table equivalent (R-CN16): one row per recorded range,
- * newest first, with the hole before it and a "Play from start" button.
+ * newest first, with the server's hole before it (the gap whose end is
+ * the range's start) and a "Play from start" button.
  * The server returns at most 1000 ranges, so the table never grows past
  * that.
  */
 export const RangeTable = memo(function RangeTable({
   ranges,
+  gaps,
   canPlay,
   onPlay,
 }: {
   /** Ascending, as the server sends them. */
   ranges: readonly DvrRangeDoc[];
+  /** The server's gaps between consecutive ranges. */
+  gaps: readonly DvrGapDoc[];
   canPlay: boolean;
   onPlay(r: DvrRangeDoc): void;
 }) {
-  const rows = ranges.map((r, i) => {
-    const prev = i > 0 ? ranges[i - 1] : undefined;
-    const gap = prev === undefined ? null : (Date.parse(r.from) - Date.parse(prev.to)) / 1000;
-    return { r, gap };
-  });
+  const before = new Map(gaps.map((g) => [g.end, (Date.parse(g.end) - Date.parse(g.start)) / 1000]));
+  const rows = ranges.map((r) => ({ r, gap: before.get(r.from) ?? null }));
   rows.reverse();
   return (
     <div className="table-wrap">
