@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ApiError } from '../api/client';
 import { type Status, type Stream, useResolved, useSession, useStatus, useStream } from '../api/queries';
+import { leaveNow } from '../app/leaveGuard';
 import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
 import { deleteStream, kickPublisher, makePermanent, refreshStream } from '../features/streams/actions';
@@ -192,7 +193,8 @@ function DeleteDialog({ name, etag, onDone }: { name: string; etag: string | und
     try {
       await deleteStream(name, etag, client);
       toast({ text: `Deleted ${name}` });
-      navigate('/streams');
+      // The stream is gone, and with it any unsaved edit of it: no leave question.
+      leaveNow(() => navigate('/streams'));
     } catch (err) {
       setBusy(false);
       if (err instanceof ApiError && err.status === 412) {

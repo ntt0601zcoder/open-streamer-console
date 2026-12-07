@@ -1,8 +1,8 @@
 import type { EditorView } from '@codemirror/view';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'wouter';
 import { ApiError, api } from '../../api/client';
 import { invalidate, useConfigStatus } from '../../api/queries';
+import { dropRescue, peekRescue, useLeaveGuard } from '../../app/leaveGuard';
 import { redactText } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { CodeEditor } from '../../ui/CodeEditor';
@@ -49,6 +49,13 @@ function refreshAfterWrite() {
 
 const listParts = (parts: string[]) => parts.join(', ');
 
+/** The leave guard's name for this editor, and what it keeps when the session ends. */
+const RESCUE_KEY = 'config';
+interface Rescued {
+  base: Loaded;
+  draft: string;
+}
+
 /** The toast after an apply or a reload: how many streams changed, and any restart. */
 function summary(verb: string, r: ApplyResultDoc): string {
   const changed = r.streams.filter((s) => s.applied !== 'unchanged').length;
@@ -76,10 +83,12 @@ function summary(verb: string, r: ApplyResultDoc): string {
  */
 export function ConfigEditor() {
   const toast = useToast();
-  const [, navigate] = useLocation();
   const status = useConfigStatus();
-  const [base, setBase] = useState<Loaded | null>(null);
-  const [draft, setDraft] = useState('');
+  // Edits kept when the session ended come back, on the text they were made on: an Apply
+  // then meets a 412 if the config changed since, and the merge view shows both.
+  const [kept] = useState(() => peekRescue<Rescued>(RESCUE_KEY));
+  const [base, setBase] = useState<Loaded | null>(kept?.base ?? null);
+  const [draft, setDraft] = useState(kept?.draft ?? '');
   const [loadError, setLoadError] = useState<unknown>(null);
   const [mode, setMode] = useState<'edit' | 'review'>('edit');
   const [merging, setMerging] = useState(false);
@@ -89,7 +98,6 @@ export function ConfigEditor() {
   const [result, setResult] = useState<{ title: string; doc: ApplyResultDoc } | null>(null);
   const [conflict, setConflict] = useState<'stale-etag' | 'changed-on-disk' | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
-  const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [side, setSide] = useState('outline');
   const view = useRef<EditorView | null>(null);
   const pendingJump = useRef<number | null>(null);
@@ -111,37 +119,26 @@ export function ConfigEditor() {
   }, []);
 
   useEffect(() => {
+    if (kept !== undefined) {
+      dropRescue(RESCUE_KEY);
+      return;
+    }
     const ac = new AbortController();
     void load(ac.signal);
     return () => ac.abort();
-  }, [load]);
+  }, [load, kept]);
 
-  // Leaving with edits that are not applied asks first: a reload or a closed tab through
-  // the browser's own prompt, a link inside the console through ours.
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
-      if (a === null || a.getAttribute('target') !== null) return;
-      const href = a.getAttribute('href') ?? '';
-      const path = href.startsWith('#/') ? href.slice(1) : href.startsWith('/') ? href : null;
-      if (path === null) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setLeaveTo(path);
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    document.addEventListener('click', onClick, true);
-    return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      document.removeEventListener('click', onClick, true);
-    };
-  }, [dirty]);
+  // Leaving with edits that are not applied asks first (the app's leave guard); a session that
+  // ends while they are open keeps them for this user's next sign-in in this tab.
+  useLeaveGuard({
+    key: RESCUE_KEY,
+    dirty,
+    ask: () => ({
+      title: 'Leave without applying?',
+      body: `Your edits are not applied: ${listParts(lost)}.`,
+    }),
+    rescue: () => (base === null ? undefined : { base, draft }),
+  });
 
   const moveCursor = (v: EditorView, at: number) => {
     v.dispatch({ selection: { anchor: Math.min(at, v.state.doc.length) }, scrollIntoView: true });
@@ -305,6 +302,12 @@ export function ConfigEditor() {
   return (
     <div className="cfg">
       <div className="cfg-notices">
+        {kept !== undefined && dirty && (
+          <div className="cfg-notice" role="status">
+            <Icon name="info" />
+            <p>Your edits from before you were signed out are back. They are not applied yet.</p>
+          </div>
+        )}
         {st?.stale === true && (
           <div className="cfg-notice" role="status">
             <Icon name="warn" />
@@ -460,24 +463,6 @@ export function ConfigEditor() {
       >
         <p>The server applies the file as it is on its disk, and this page loads it.</p>
         {dirty && <p>Your edits that are not applied are lost: {listParts(lost)}.</p>}
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={leaveTo !== null}
-        title="Leave without applying?"
-        confirmLabel="Leave and lose my edits"
-        cancelLabel="Stay"
-        danger
-        onConfirm={() => {
-          const to = leaveTo;
-          setLeaveTo(null);
-          // Clean first, so the guard lets this navigation through.
-          setDraft(base.text);
-          if (to !== null) navigate(to);
-        }}
-        onCancel={() => setLeaveTo(null)}
-      >
-        <p>Your edits are not applied: {listParts(lost)}.</p>
       </ConfirmDialog>
     </div>
   );

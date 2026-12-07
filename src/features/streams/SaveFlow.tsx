@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../api/client';
 import type { Stream } from '../../api/queries';
+import { dropRescue, peekRescue, useLeaveGuard } from '../../app/leaveGuard';
 import type { Unit } from '../../lib/x13';
 import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -41,6 +42,8 @@ export interface StreamEditor {
   /** The ETag of base: what a save sends as If-Match. */
   etag: string | undefined;
   dirty: boolean;
+  /** The edit came back after the session ended and the user signed in again. */
+  restored: boolean;
   /** The stored record changed after this edit began: a save will meet a 412. */
   behind: boolean;
   busy: boolean;
@@ -76,7 +79,13 @@ export function useStreamEditor(name: string, raw: Stream, etag: string | undefi
   const toast = useToast();
   const announce = useAnnounce();
   const client = useQueryClient();
-  const [edit, setEdit] = useState<Edit | null>(null);
+  // Edits kept by the leave guard when the session ended come back on their own base and ETag.
+  const rescueKey = `stream:${name}`;
+  const [kept] = useState(() => peekRescue<Edit>(rescueKey));
+  const [edit, setEdit] = useState<Edit | null>(kept ?? null);
+  useEffect(() => {
+    if (kept !== undefined) dropRescue(rescueKey);
+  }, [kept, rescueKey]);
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -93,6 +102,13 @@ export function useStreamEditor(name: string, raw: Stream, etag: string | undefi
 
   const current: Edit = edit !== null && !sameDoc(edit.doc, edit.base) ? edit : { base: raw, etag, doc: raw };
   const pinned = current === edit;
+  const dirty = !sameDoc(current.doc, current.base);
+  useLeaveGuard({
+    key: rescueKey,
+    dirty,
+    ask: () => ({ title: 'Leave without saving?', body: `Your edits to ${name} are not saved.` }),
+    rescue: () => (dirty ? current : undefined),
+  });
   const stepRef = useRef(step);
   stepRef.current = step;
 
@@ -260,7 +276,8 @@ export function useStreamEditor(name: string, raw: Stream, etag: string | undefi
     doc: current.doc,
     base: current.base,
     etag: current.etag,
-    dirty: !sameDoc(current.doc, current.base),
+    dirty,
+    restored: kept !== undefined && dirty,
     behind: pinned && etag !== current.etag,
     busy,
     setDoc,
@@ -377,6 +394,9 @@ export function EditorBar({ ed, onSave }: { ed: StreamEditor; onSave(): void }) 
   const changed = ed.error instanceof ApiError && ed.error.code === 'config_changed';
   return (
     <div className="editor-bar">
+      {ed.restored && (
+        <p className="page-note">Your edits from before you were signed out are back. They are not saved yet.</p>
+      )}
       {ed.behind && (
         <p className="page-note">
           This stream was saved elsewhere after you began. Saving shows both versions so you can choose.

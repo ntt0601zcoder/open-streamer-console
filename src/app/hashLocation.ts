@@ -41,11 +41,27 @@ export function splitHash(hash: string): [string, string] {
 const pathNow = () => splitHash(location.hash)[0];
 const queryNow = () => splitHash(location.hash)[1];
 
-/** Goes to "to" (a path with an optional ?query), keeping both in the hash. */
-export function navigateHash(
-  to: string,
-  { replace = false, state = null }: { replace?: boolean; state?: unknown } = {},
-) {
+type NavOptions = { replace?: boolean; state?: unknown };
+
+/**
+ * What every navigateHash goes through: it calls go to navigate, now or
+ * after asking (the leave guard, leaveGuard.tsx), or never. By default it
+ * goes at once.
+ */
+export type LeaveGate = (to: string, go: () => void) => void;
+let gate: LeaveGate = (_to, go) => go();
+
+export function setLeaveGate(g: LeaveGate | null): void {
+  gate = g ?? ((_to, go) => go());
+}
+
+/** Goes to "to" (a path with an optional ?query), keeping both in the hash, unless the leave gate holds it. */
+export function navigateHash(to: string, o: NavOptions = {}) {
+  gate(to, () => navigateNow(to, o));
+}
+
+/** navigateHash past the leave gate. */
+export function navigateNow(to: string, { replace = false, state = null }: NavOptions = {}) {
   const oldURL = location.href;
   const url = new URL(oldURL);
   // An empty query leaves no bare '?' behind: "/new-stream?" is "/new-stream".

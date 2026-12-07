@@ -9,7 +9,8 @@ const LIVE = { live: true } as const;
 /**
  * Configured and runtime streams (R-CN13): /streams for the records and
  * the runtime array, and one /status read for every state (R-CN11), both
- * read again every 5 s while the tab is visible. A failed refresh keeps
+ * read again as the live feed reports changes (every 5 s while it is down),
+ * only while the tab is visible. A failed refresh keeps
  * the last rows under the error.
  */
 export function Streams() {

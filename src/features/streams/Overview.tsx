@@ -15,8 +15,8 @@ const OUTPUT_LABEL: Record<string, string> = {
 };
 
 /**
- * What the stream is doing now (R-CN13): its status, read again every 5 s
- * while the tab is visible, the latest thumbnail when it makes one, and
+ * What the stream is doing now (R-CN13): its status, read again on the
+ * live feed's events (every 5 s while it is down) while the tab is visible, the latest thumbnail when it makes one, and
  * the players. Every URL and error the server sends is redacted again
  * before it is shown.
  */

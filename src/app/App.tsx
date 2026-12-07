@@ -3,11 +3,13 @@ import { type MouseEvent, useEffect, useRef } from 'react';
 import { Link, Router, useLocation } from 'wouter';
 import { queryClient, useSession } from '../api/queries';
 import type { Session } from '../api/session';
+import { useLiveFeed } from '../features/events/useLiveFeed';
 import { Login } from '../pages/Login';
 import { ToastProvider } from '../ui/Toasts';
 import { useHashRoute } from './hashLocation';
 import { restartIdle, stopIdle } from './idleControl';
 import { clearKeptRoute } from './kept';
+import { useLeaveGuardHost } from './leaveGuard';
 import { Nav } from './Nav';
 import { Go, GoAfterSignIn, RequireRole, ToLogin } from './RequireRole';
 import { landingFor, matchPath } from './routes';
@@ -28,8 +30,21 @@ export function App() {
   );
 }
 
-/** Signed out, only /login; signed in, the shell. The idle timer runs while a session does. */
+/**
+ * Signed out, only /login; signed in, the shell. The idle timer runs while
+ * a session does, and the leave guard's question is mounted here, once.
+ */
 function Root() {
+  const leaveGuard = useLeaveGuardHost();
+  return (
+    <>
+      <Screen />
+      {leaveGuard}
+    </>
+  );
+}
+
+function Screen() {
   const session = useSession();
   const [location] = useLocation();
 
@@ -48,9 +63,15 @@ function Root() {
   return <Shell session={session} />;
 }
 
-/** The slate across the top, the rail on the left, the page in main (R-CN15). */
+/**
+ * The slate across the top, the rail on the left, the page in main
+ * (R-CN15). A viewer or an editor holds the live feed for the whole
+ * session (Task 19): its events refresh what every page shows, and the
+ * slate says when it is down.
+ */
 function Shell({ session }: { session: Session }) {
   const [location] = useLocation();
+  const feed = useLiveFeed();
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const m = matchPath(location);
@@ -85,7 +106,7 @@ function Shell({ session }: { session: Session }) {
       <a className="skip-link" href="#content" onClick={skip}>
         Skip to content
       </a>
-      <Slate session={session} page={title} />
+      <Slate session={session} page={title} {...(session.role === 'token' ? {} : { feed: feed.state })} />
       <Nav role={session.role} />
       <main className="main" id="content" ref={main} tabIndex={-1}>
         {m === null ? (

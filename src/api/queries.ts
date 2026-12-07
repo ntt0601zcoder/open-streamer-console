@@ -1,8 +1,10 @@
 import { QueryClient, type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api } from './client';
+import { useFeedState } from './freshness';
 import type { paths } from './schema';
 import { currentSession, onSession, type Session } from './session';
+import type { FeedState } from './sse';
 
 /**
  * Server reads as TanStack queries (R-CN14). Every key begins with the
@@ -59,7 +61,10 @@ export function useSession(): Session | null {
 }
 
 /** The full key of tail for session s. */
-export function keyOf(s: Pick<Session, 'server' | 'user'>, tail: QueryKeyTail): readonly unknown[] {
+export function keyOf(
+  s: { server: Pick<Session['server'], 'url'>; user: string },
+  tail: QueryKeyTail,
+): readonly unknown[] {
   return [s.server.url, s.user, ...tail];
 }
 
@@ -79,21 +84,43 @@ function query(params: Record<string, string | number | undefined>): string {
   return s === '' ? '' : `?${s}`;
 }
 
-/** How often a live view (the rundown, Streams) reads again while its tab is visible. */
+/** How often a live view (the rundown, Streams) reads again while its tab is visible and the feed is not open. */
 export const POLL_MS = 5_000;
+/**
+ * How often it reads again while the live feed is open: the feed's events
+ * invalidate what changed (features/events/invalidate.ts), so this is only
+ * a safety net.
+ */
+export const SAFETY_POLL_MS = 30_000;
 
-/** A read's options: live reads again every POLL_MS while the tab is visible, never while hidden. */
+/** A read's options: live reads again while the tab is visible (liveInterval), never while hidden. */
 export interface ReadOptions {
   live?: boolean;
 }
 
+/**
+ * A live read's interval for a feed state: SAFETY_POLL_MS while the feed
+ * is open, else POLL_MS, so a feed that is retrying, paused, unavailable,
+ * closed or not yet known falls back to polling as before.
+ */
+export function liveInterval(state: FeedState): number {
+  return state === 'open' ? SAFETY_POLL_MS : POLL_MS;
+}
+
+/** The refetchInterval of a read: liveInterval of this tab's feed for a live read, else none. */
+export function useLiveInterval(live: boolean): number | false {
+  const state = useFeedState();
+  return live ? liveInterval(state) : false;
+}
+
 function useApi<T>(tail: QueryKeyTail, path: string, o: ReadOptions = {}): UseQueryResult<T> {
   const s = useSession();
+  const interval = useLiveInterval(o.live === true);
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
     queryFn: async ({ signal }) => (await api<T>(path, { signal })).data,
     enabled: s !== null,
-    refetchInterval: o.live === true ? POLL_MS : false,
+    refetchInterval: interval,
     refetchIntervalInBackground: false,
   });
 }
@@ -153,3 +180,5 @@ export const useVodDir = (mount: string, dir = '') =>
 export const useConfig = () => useVersioned<string>(['config'], '/api/v1/config');
 export const useConfigStatus = (o?: ReadOptions) => useApi<ConfigStatus>(['config-status'], '/api/v1/config/status', o);
 export const useWebhooks = (o?: ReadOptions) => useApi<Webhooks>(['webhooks'], '/api/v1/webhooks', o);
+/** The Prometheus exposition, as text (Metrics). */
+export const useMetricsText = () => useApi<string>(['metrics'], '/metrics');

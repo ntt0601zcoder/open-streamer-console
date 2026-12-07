@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link } from 'wouter';
 import { signOut } from '../../api/session';
+import { LeaveGuardHost } from '../../app/leaveGuard';
 import { Config } from '../../pages/Config';
 import { EXAMPLE_CONFIG } from '../../test/config';
 import { type FetchCall, headerOf, json, mockFetch } from '../../test/http';
@@ -389,6 +390,7 @@ describe('ConfigEditor', () => {
       <>
         <Link href="/streams">Streams</Link>
         <ConfigEditor />
+        <LeaveGuardHost />
       </>,
       { path: '/config' },
     );
@@ -414,6 +416,26 @@ describe('ConfigEditor', () => {
     await user.click(screen.getByRole('link', { name: 'Streams' }));
     await user.click(await screen.findByRole('button', { name: 'Leave and lose my edits' }));
     expect(history.at(-1)).toBe('/streams');
+  });
+
+  it('edits open when the session ends (a 401, idle) come back after signing in again as the same user', async () => {
+    serve(server());
+    const first = renderUi(<ConfigEditor />, { path: '/config' });
+    setText(await editor(), EDITED);
+    act(() => signOut('expired'));
+    first.unmount();
+
+    await signInAs('editor');
+    const { calls } = serve(server({ etag: '"v2"' }));
+    renderUi(<ConfigEditor />, { path: '/config', strict: true });
+    const v = await editor();
+    expect(v.state.doc.toString()).toBe(EDITED);
+    expect(
+      screen.getByText('Your edits from before you were signed out are back. They are not applied yet.'),
+    ).toBeInTheDocument();
+    // Kept on the text they were made on: no fresh GET, so an Apply meets the 412 and its merge.
+    expect(calls.filter((c) => new URL(c.url).pathname === '/api/v1/config')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Review changes' })).toBeEnabled();
   });
 
   it('a failed load shows the error with Retry', async () => {

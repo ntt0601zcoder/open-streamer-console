@@ -176,7 +176,8 @@ const Row = memo(
 
 /**
  * The Sessions list (R-CN13): live play and publish sessions, read again
- * every 5 s while the tab is visible, filtered by stream, output and
+ * on the live feed's session events (every 5 s while it is down) while the
+ * tab is visible, filtered by stream, output and
  * direction from the hash query, so a link (#/sessions?stream=cam1) opens
  * it filtered. One read lists at most 1000; the count says how many match
  * in all. Editors can kick a session after a confirm that says what the

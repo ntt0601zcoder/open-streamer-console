@@ -483,7 +483,8 @@ function SelectionFields({ sel, onChange }: { sel: Selection | null; onChange(s:
  * timeline in a 1 h, 6 h or 24 h view, or all of it, and playback of a
  * chosen span over /dvr/<name>/index.m3u8?from=&dur= (dur at most 6 h).
  * Each read asks for the view's from and to and at most 1000 ranges, and
- * is read again every 5 s while the tab is visible. Recordings age out by
+ * is read again on the feed's recording events (every 5 s while the feed
+ * is down) while the tab is visible. Recordings age out by
  * retention: there is no delete.
  */
 export function Timeline({ name }: { name: string }) {

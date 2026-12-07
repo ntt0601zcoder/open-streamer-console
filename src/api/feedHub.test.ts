@@ -79,6 +79,8 @@ describe('joinFeed', () => {
     const b = join(makeTab(world));
     await settle();
     expect(conns).toHaveLength(1);
+    expect(a.close.perTab()).toBe(false);
+    expect(b.close.perTab()).toBe(false);
     expect(conns[0]?.url).toBe(`${URL0}/api/v1/events?types=*,session.*`);
     conns[0]?.push(frame('b-1', 'stream.started') + frame('b-2', 'stream.stopped'));
     await settle();
@@ -293,10 +295,18 @@ describe('joinFeed', () => {
         return Promise.reject(new DOMException('no', 'SecurityError'));
       },
     };
-    const a = join(tab);
+    let told = 0;
+    const a = join(tab, {
+      onPerTab: () => {
+        told++;
+      },
+    });
     await settle();
     expect(only().url).toBe(`${URL0}/api/v1/events?types=*,session.*`);
     expect(tab.channels[0]).toMatchObject({ closed: true });
+    // The page learns it, to say this tab uses its own connection.
+    expect(told).toBe(1);
+    expect(a.close.perTab()).toBe(true);
     const posted = world.channels.posted.length;
     only().push(frame('b-1', 'x.a'));
     await settle();

@@ -89,8 +89,9 @@ const TONE: Record<Attention['kind'], 'tally' | 'standby'> = {
 /**
  * The rundown (R-CN15): what needs attention, most severe first, then one
  * "On air" line of counts. It is made for a wall display left open for a
- * day: every read is replaced, never appended, every 5 s while the tab is
- * visible; the list shows at most MAX_SHOWN stream lines; and a change in the
+ * day: every read is replaced, never appended, when the live feed says
+ * something changed (every 5 s while the feed is down, and only while the
+ * tab is visible); the list shows at most MAX_SHOWN stream lines; and a change in the
  * attention count is said through the console's polite region.
  */
 export function Dashboard() {
@@ -189,6 +190,8 @@ export function Dashboard() {
                 <p className="attn-more">
                   {role !== undefined && allowed('/config', role) ? (
                     <Link href="/config">{formatCount(view.moreLoad)} more: see Config</Link>
+                  ) : view.moreLoad === 1 ? (
+                    '1 more entry did not load.'
                   ) : (
                     `${formatCount(view.moreLoad)} more entries did not load.`
                   )}

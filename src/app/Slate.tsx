@@ -4,6 +4,7 @@ import { PER_TAB_FEED_WARNING, sharedFeed } from '../api/feedHub';
 import { cleartext, type Role, type ServerChoice, type Session, signOut } from '../api/session';
 import type { FeedState } from '../api/sse';
 import { Icon } from '../ui/icons';
+import { requestLeave } from './leaveGuard';
 import { Settings } from './Settings';
 import { CONSOLE_VERSION } from './version';
 
@@ -132,9 +133,12 @@ function SlateMenu({ session }: { session: Session }) {
 
   const leave = (reason: 'user' | 'switch') => {
     setOpen(false);
-    // Navigate first, so the protected page never re-renders signed out and keeps no route.
-    navigate('/login');
-    signOut(reason);
+    // An editor with unsaved edits asks first (the leave guard).
+    requestLeave(() => {
+      // Navigate first, so the protected page never re-renders signed out and keeps no route.
+      navigate('/login');
+      signOut(reason);
+    });
   };
 
   return (

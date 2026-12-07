@@ -108,10 +108,19 @@ export interface JoinOptions {
   onEvent(e: FeedEvent): void;
   onReset(): void;
   onState(s: FeedState): void;
+  /**
+   * Called once when this tab starts feeding itself after its lock request
+   * failed other than by an abort; handle.perTab() tells it at any time.
+   */
+  onPerTab?(): void;
 }
 
-/** Leaves the feed when called; setFilter changes this tab's filter. */
-export type FeedHandle = (() => void) & { setFilter(types: string[]): void };
+/**
+ * Leaves the feed when called; setFilter changes this tab's filter;
+ * perTab is true while this tab opens its own feed rather than sharing
+ * one (no Web Locks, or a lock request that failed).
+ */
+export type FeedHandle = (() => void) & { setFilter(types: string[]): void; perTab(): boolean };
 
 const patterns = (types?: string[]) => (types !== undefined && types.length > 0 ? [...types] : ['*']);
 
@@ -250,6 +259,7 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): FeedHandle {
   /** Leaves the channel and feeds this tab itself, as without Web Locks. */
   const goPerTab = () => {
     perTab = true;
+    o.onPerTab?.();
     stopHelloTimer();
     if (ch !== null) {
       ch.onmessage = null;
@@ -350,5 +360,6 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): FeedHandle {
     setFilter(types: string[]) {
       filter = patterns(types);
     },
+    perTab: () => perTab,
   });
 }

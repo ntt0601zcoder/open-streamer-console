@@ -178,6 +178,17 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('link', { name: /see Config/ })).toBeNull();
   });
 
+  it('one load line past the cap is singular for a viewer', async () => {
+    const config = configStatus({
+      load_errors: Array.from({ length: MAX_LOAD + 1 }, (_, i) => `streams.s${i}: no input can be opened`),
+    });
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')], config });
+    renderUi(<Dashboard />);
+    expect(await screen.findByText('1 more entry did not load.')).toBeInTheDocument();
+    expect(screen.queryByText(/more entries/)).toBeNull();
+  });
+
   it('bound caps load lines on their own', () => {
     const load = (i: number): Attention => ({ kind: 'load', text: `e${i}`, href: '/config' });
     const items: Attention[] = [load(1), load(2), load(3), { kind: 'stale', text: 's', href: '/config' }];

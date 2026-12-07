@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Link } from 'wouter';
 import { POLL_MS } from '../api/queries';
 import { signOut } from '../api/session';
+import { LeaveGuardHost } from '../app/leaveGuard';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { fakeServer, RESOLVED } from '../test/streamServer';
@@ -102,6 +104,39 @@ describe('StreamDetail', () => {
       .find((q) => q.queryKey.at(-2) === 'status');
     expect(st?.options).toMatchObject({ refetchInterval: POLL_MS });
     expect(await screen.findByText('Input in use')).toBeInTheDocument();
+  });
+
+  it('unsaved edits register with the leave guard, and come back after a forced sign-out', async () => {
+    await signInAs('editor');
+    fakeServer();
+    const u = userEvent.setup();
+    const first = renderUi(
+      <>
+        <Link href="/streams">Streams</Link>
+        <StreamDetail name="cam1" />
+        <LeaveGuardHost />
+      </>,
+      { path: '/streams/cam1' },
+    );
+    await u.click(await screen.findByRole('tab', { name: 'Edit' }));
+    await u.type(screen.getByLabelText('Language tag'), 'en');
+    expect(await screen.findByRole('tab', { name: 'Edit (unsaved)' })).toBeInTheDocument();
+    await u.click(screen.getByRole('link', { name: 'Streams' }));
+    const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    expect(ask).toHaveTextContent('Your edits to cam1 are not saved.');
+    await u.click(within(ask).getByRole('button', { name: 'Stay' }));
+    expect(first.history.at(-1)).toBe('/streams/cam1');
+
+    act(() => signOut('expired'));
+    first.unmount();
+    await signInAs('editor');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />, { path: '/streams/cam1' });
+    await u.click(await screen.findByRole('tab', { name: 'Edit (unsaved)' }));
+    expect(screen.getByLabelText('Language tag')).toHaveValue('en');
+    expect(
+      screen.getByText('Your edits from before you were signed out are back. They are not saved yet.'),
+    ).toBeInTheDocument();
   });
 
   it('a viewer of a runtime stream gets no action', async () => {

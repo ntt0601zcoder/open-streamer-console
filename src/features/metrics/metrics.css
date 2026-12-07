@@ -1,0 +1,77 @@
+/* The Metrics page (R-CN13): the scrape job, then the exposition by family. */
+
+.mx {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.mx-scrape,
+.mx-now {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+
+.mx-scrape h2,
+.mx-now h2 {
+  margin: 0;
+  font-size: var(--fs-21);
+}
+
+.mx-url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.mx-url > span {
+  font-weight: 600;
+}
+
+.mx-url code {
+  overflow-wrap: anywhere;
+}
+
+.mx-snippet {
+  max-width: var(--measure);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-12);
+}
+
+.mx-family {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mx-family .mx-name {
+  margin: 0;
+  font-size: var(--fs-14);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mx-help {
+  margin: 0;
+  max-width: var(--measure);
+  color: var(--muted);
+}
+
+.mx-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mx-labels {
+  overflow-wrap: anywhere;
+}
+
+.mx-job {
+  margin: 0;
+}

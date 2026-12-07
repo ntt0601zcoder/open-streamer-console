@@ -1,0 +1,64 @@
+/* The Events page (R-CN13): the family filter, the pause bar, then a full-width table. */
+
+.events {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ev-families {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ev-families legend {
+  float: left;
+  margin-right: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.ev-family {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+}
+
+.ev-family input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--signal);
+}
+
+.ev-hint {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.ev-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ev-time,
+.ev-type,
+.ev-stream {
+  white-space: nowrap;
+}
+
+.ev-summary {
+  overflow-wrap: anywhere;
+}
+
+.ev-feed-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+}
