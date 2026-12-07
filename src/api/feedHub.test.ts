@@ -173,7 +173,7 @@ describe('joinFeed', () => {
     await settle();
     conns[0]?.push(frame('b-4', 'x.a'));
     await settle();
-    answers.push(() => json(503, {}));
+    answers.push(() => json(503, { error: { code: 'unavailable', message: 'too many event feeds are open' } }));
     conns[0]?.end();
     await settle();
     await vi.advanceTimersByTimeAsync(1000);

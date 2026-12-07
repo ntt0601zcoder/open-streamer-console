@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Conn, frame, RESET, settle, streamResponse } from '../test/feed';
-import { json, mockFetch, signInForTest } from '../test/http';
+import { hangUntilAborted, json, mockFetch, signInForTest } from '../test/http';
 import { currentSession, signOut } from './session';
-import { eventOf, type FeedEvent, type FeedState, FrameParser, feedPath, openFeed } from './sse';
+import { eventOf, type FeedEvent, type FeedState, FrameParser, feedPath, openFeed, STALL_MS } from './sse';
 
 let conns: Conn[];
 let answers: ((init: RequestInit) => Response | Promise<Response>)[];
@@ -203,6 +203,23 @@ describe('openFeed', () => {
     close();
   });
 
+  it('a 503 for a feed that is not running is unavailable, not paused-full', async () => {
+    const r = recorder();
+    answers.push(() => json(503, { error: { code: 'unavailable', message: 'the event feed is unavailable' } }));
+    answers.push(() => new Response('not json', { status: 503 }));
+    const close = openFeed(r.o);
+    await settle();
+    expect(r.states).toEqual(['unavailable']);
+    await vi.advanceTimersByTimeAsync(5000);
+    await settle();
+    expect(conns).toHaveLength(2);
+    expect(r.states).toEqual(['unavailable']);
+    await vi.advanceTimersByTimeAsync(5000);
+    await settle();
+    expect(r.states).toEqual(['unavailable', 'open']);
+    close();
+  });
+
   it('a 401 signs out and closes; a 404 closes; a 500 retries', async () => {
     let r = recorder();
     answers.push(() => json(404, { error: { code: 'not_found', message: 'no event feed' } }));
@@ -248,5 +265,85 @@ describe('openFeed', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(conns).toHaveLength(1);
     expect(r.states).toEqual(['retrying']);
+  });
+});
+
+describe('the stall watchdog', () => {
+  function watchdogs() {
+    const made: AbortController[] = [];
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const c = new AbortController();
+      made.push(c);
+      return c.signal;
+    });
+    return { made, spy, latest: () => made.at(-1) as AbortController };
+  }
+
+  it('a connection silent for 45 s is dropped and resumed with last_id', async () => {
+    const w = watchdogs();
+    const r = recorder();
+    const close = openFeed(r.o);
+    await settle();
+    expect(w.spy).toHaveBeenCalledWith(STALL_MS);
+    expect(STALL_MS).toBe(45_000);
+    last().push(frame('b-1', 'x.a'));
+    await settle();
+    w.latest().abort(new DOMException('t', 'TimeoutError'));
+    await settle();
+    expect(conns[0]?.aborted()).toBe(true);
+    expect(r.states).toEqual(['open', 'retrying']);
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(last().url).toBe('http://10.0.0.5:8081/api/v1/events?last_id=b-1');
+    expect(r.states).toEqual(['open', 'retrying', 'open']);
+    close();
+  });
+
+  it('every chunk renews it, keep-alives included, and an old one does nothing', async () => {
+    const w = watchdogs();
+    const r = recorder();
+    const close = openFeed(r.o);
+    await settle();
+    const before = w.made.length;
+    last().push(': keep-alive\n\n');
+    await settle();
+    expect(w.made.length).toBe(before + 1);
+    expect(w.spy).toHaveBeenLastCalledWith(STALL_MS);
+    w.made[before - 1]?.abort();
+    await settle();
+    expect(conns[0]?.aborted()).toBe(false);
+    expect(r.states).toEqual(['open']);
+    close();
+    w.latest().abort();
+    expect(r.states).toEqual(['open']);
+  });
+
+  it('a server that never answers stalls too', async () => {
+    const w = watchdogs();
+    const r = recorder();
+    answers.push((init) => hangUntilAborted(init));
+    const close = openFeed(r.o);
+    await settle();
+    expect(w.made).toHaveLength(1);
+    w.latest().abort();
+    await settle();
+    expect(r.states).toEqual(['retrying']);
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(r.states).toEqual(['retrying', 'open']);
+    close();
+  });
+
+  it('uses no setTimeout while the feed is open', async () => {
+    watchdogs();
+    const st = vi.spyOn(globalThis, 'setTimeout');
+    const r = recorder();
+    const close = openFeed(r.o);
+    await settle();
+    last().push(`${frame('b-1', 'x.a')}: keep-alive\n\n`);
+    await settle();
+    expect(r.events).toHaveLength(1);
+    expect(st).not.toHaveBeenCalled();
+    close();
   });
 });

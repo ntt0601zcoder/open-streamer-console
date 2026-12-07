@@ -5,7 +5,13 @@ import { ApiError, feedRequest, retryAfterOf } from './client';
  * stream reader because EventSource cannot send Authorization. It resumes
  * with the last_id query after a drop: 1 s, doubling to 30 s. A 503 (too
  * many feeds) is 'paused-full' and is tried again after Retry-After, or
- * 5 s when that is not readable.
+ * 5 s when that is not readable; a 503 for a feed that is not running is
+ * 'unavailable', tried again the same way.
+ *
+ * A stall watchdog ends a connection that carries no byte for STALL_MS,
+ * three of the server's 15 s heartbeats, as a drop. It is an
+ * AbortSignal.timeout renewed on every chunk, never a setTimeout, so a test
+ * clock's jump (Playwright's clock.install) never fires it (R4-4).
  */
 
 export interface FeedEvent {
@@ -17,16 +23,26 @@ export interface FeedEvent {
 }
 
 /**
- * open: live. retrying: the connection dropped and is being opened again.
- * paused-full: the server has too many feeds open. follower: another tab
- * holds the feed and its state is not known yet. hidden: this tab is
- * hidden and holds no feed. closed: the feed will not be opened again.
+ * - open: live.
+ * - retrying: the connection dropped or stalled and is being opened again.
+ * - paused-full: the server has too many feeds open (Task 19: "Live
+ *   updates paused: too many open feeds").
+ * - unavailable: the server's event feed is not running (Task 19: "Live
+ *   updates unavailable on this server. Retrying."). Both keep polling.
+ * - follower: another tab holds the feed and its state is not known yet.
+ * - hidden: this tab is hidden and holds no feed.
+ * - closed: the feed will not be opened again.
  */
-export type FeedState = 'open' | 'retrying' | 'paused-full' | 'follower' | 'hidden' | 'closed';
+export type FeedState = 'open' | 'retrying' | 'paused-full' | 'unavailable' | 'follower' | 'hidden' | 'closed';
 
 export const RETRY_MIN_MS = 1_000;
 export const RETRY_MAX_MS = 30_000;
 export const FULL_RETRY_MS = 5_000;
+/** The server's heartbeat (a.timing.heartbeat), and the silence that counts as a stall. */
+export const HEARTBEAT_MS = 15_000;
+export const STALL_MS = 3 * HEARTBEAT_MS;
+/** The 503 message of a full feed (internal/api/events.go). */
+const FULL_MESSAGE = 'too many event feeds are open';
 export const EVENTS_PATH = '/api/v1/events';
 
 /** The feed's path and query: types=a,b (commas kept) and last_id. The server takes no other key. */
@@ -122,6 +138,7 @@ export function openFeed(o: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ac: AbortController | undefined;
   let state: FeedState | undefined;
+  let disarmWatchdog = () => {};
 
   const setState = (s: FeedState) => {
     if (closed || s === state) return;
@@ -152,7 +169,18 @@ export function openFeed(o: {
     o.onEvent(e);
   };
 
-  async function read(body: ReadableStream<Uint8Array>) {
+  /** Whether a 503 is the full feed: Retry-After when exposed (CORS may hide it), else the message. */
+  async function full(res: Response): Promise<boolean> {
+    if (res.headers.get('Retry-After') !== null) return true;
+    try {
+      const doc = (await res.json()) as { error?: { message?: unknown } };
+      return doc.error?.message === FULL_MESSAGE;
+    } catch {
+      return false;
+    }
+  }
+
+  async function read(body: ReadableStream<Uint8Array>, chunk: () => void) {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     const parser = new FrameParser();
@@ -160,6 +188,7 @@ export function openFeed(o: {
       for (;;) {
         const { done, value } = await reader.read();
         if (done || closed) break;
+        chunk();
         for (const f of parser.push(decoder.decode(value, { stream: true }))) handle(f);
       }
     } finally {
@@ -171,10 +200,26 @@ export function openFeed(o: {
     if (closed) return;
     const mine = new AbortController();
     ac = mine;
+    // The watchdog runs from the request on: a server that never answers
+    // stalls too, since feedRequest has no timeout.
+    let stall: AbortSignal | undefined;
+    const onStall = () => mine.abort(new DOMException('The event feed stalled.', 'TimeoutError'));
+    const disarm = () => {
+      stall?.removeEventListener('abort', onStall);
+      stall = undefined;
+    };
+    const arm = () => {
+      disarm();
+      stall = AbortSignal.timeout(STALL_MS);
+      stall.addEventListener('abort', onStall, { once: true });
+    };
+    disarmWatchdog = disarm;
+    arm();
     let res: Response;
     try {
       res = await feedRequest(feedPath(o.types, lastId), mine.signal);
     } catch (err) {
+      disarm();
       if (closed) return;
       if (err instanceof ApiError && err.code === 'signed-out') setState('closed');
       else backoff();
@@ -182,12 +227,16 @@ export function openFeed(o: {
     }
     if (closed) return;
     if (res.status === 503) {
+      const isFull = await full(res);
+      disarm();
       void res.body?.cancel().catch(() => {});
-      setState('paused-full');
+      if (closed) return;
+      setState(isFull ? 'paused-full' : 'unavailable');
       const s = retryAfterOf(res.headers.get('Retry-After'));
       later(s === undefined ? FULL_RETRY_MS : s * 1000);
       return;
     }
+    disarm();
     if (FINAL.has(res.status)) {
       void res.body?.cancel().catch(() => {});
       setState('closed');
@@ -200,11 +249,13 @@ export function openFeed(o: {
     }
     setState('open');
     delay = RETRY_MIN_MS;
+    arm();
     try {
-      await read(res.body);
+      await read(res.body, arm);
     } catch {
-      // A drop: opened again below.
+      // A drop or a stall: opened again below.
     }
+    disarm();
     if (closed) return;
     mine.abort();
     backoff();
@@ -214,6 +265,7 @@ export function openFeed(o: {
   return () => {
     closed = true;
     if (timer !== undefined) clearTimeout(timer);
+    disarmWatchdog();
     ac?.abort();
   };
 }
