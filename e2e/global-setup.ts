@@ -1,0 +1,80 @@
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { loadEnvFile } from './envfile';
+
+/**
+ * With OSC_E2E_MODE=standalone and no OSC_E2E_SERVER_URL (CI's e2e job),
+ * starts e2e/harness and loads the env contract it writes; the returned
+ * teardown stops it and fails the run if the harness's own checks fail (a
+ * sentinel in a process's output, a secret dropped from the config). In
+ * every other case the variables are already set, and nothing is started.
+ *
+ * The harness gets its inputs from:
+ * - OSC_E2E_HARNESS: a built harness binary (default: go build ./e2e/harness);
+ * - OSC_E2E_SERVER_BIN, OSC_E2E_OSCONSOLE_BIN: the binaries it starts;
+ * - OSC_E2E_FIXTURES: the server's testdata/fixtures directory.
+ */
+export default async function globalSetup(): Promise<(() => Promise<void>) | undefined> {
+  if (process.env.OSC_E2E_MODE !== 'standalone' || (process.env.OSC_E2E_SERVER_URL ?? '') !== '') return undefined;
+
+  const need = (k: string) => {
+    const v = process.env[k];
+    if (v === undefined || v === '') throw new Error(`e2e: globalSetup starts the harness and needs ${k}`);
+    return v;
+  };
+  const serverBin = need('OSC_E2E_SERVER_BIN');
+  const consoleBin = need('OSC_E2E_OSCONSOLE_BIN');
+  const fixtures = need('OSC_E2E_FIXTURES');
+
+  const dir = resolve('.e2e-bin');
+  mkdirSync(dir, { recursive: true });
+  let harness = process.env.OSC_E2E_HARNESS ?? '';
+  if (harness === '') {
+    harness = resolve(dir, 'harness');
+    execFileSync('go', ['build', '-o', harness, './e2e/harness'], { stdio: 'inherit' });
+  }
+  const out = resolve(dir, 'e2e-env.json');
+  rmSync(out, { force: true });
+
+  const child = spawn(
+    harness,
+    ['-server-bin', serverBin, '-osconsole-bin', consoleBin, '-fixtures', fixtures, '-out', out],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  // The harness prints only its own lines (never a child's output, a path or a secret).
+  let log = '';
+  child.stdout?.on('data', (b: Buffer) => {
+    log += b.toString();
+  });
+  child.stderr?.on('data', (b: Buffer) => {
+    log += b.toString();
+  });
+  const exited = new Promise<number>((done) => child.on('exit', (code, sig) => done(code ?? (sig === null ? 1 : 128))));
+
+  await waitReady(child, out, () => log);
+  loadEnvFile(out);
+  // Workers evaluate the config again; they load the same file.
+  process.env.OSC_E2E_ENV_FILE = out;
+
+  return async () => {
+    child.kill('SIGTERM');
+    const code = await exited;
+    // The file holds every test password; its server is gone.
+    rmSync(out, { force: true });
+    if (code !== 0) throw new Error(`e2e: the harness failed its checks at stop (exit ${code}):\n${log}`);
+  };
+}
+
+/** Resolves once out exists; rejects if the harness exits first or takes over 90 s. */
+async function waitReady(child: ChildProcess, out: string, log: () => string): Promise<void> {
+  const deadline = Date.now() + 90_000;
+  while (!existsSync(out)) {
+    if (child.exitCode !== null) throw new Error(`e2e: the harness stopped before it was ready:\n${log()}`);
+    if (Date.now() > deadline) {
+      child.kill('SIGTERM');
+      throw new Error('e2e: the harness was not ready within 90 s');
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}

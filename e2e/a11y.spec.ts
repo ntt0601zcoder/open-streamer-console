@@ -1,0 +1,126 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Locator, Page } from '@playwright/test';
+import { consoleUrl, creds, expect, go, mode, serverAddress, streams, test } from './fixtures';
+
+/**
+ * Accessibility (R-CN16), in projects a11y-light and a11y-dark (the theme
+ * follows the system's color scheme): axe on every page finds no serious or
+ * critical violation, and sign-in and the rail work by keyboard alone with
+ * focus visible.
+ */
+test.describe.configure({ mode: 'parallel' });
+
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+
+async function noSeriousViolation(page: Page, what: string): Promise<void> {
+  // @axe-core/playwright brings its own playwright-core; the Page is the same object.
+  const { violations } = await new AxeBuilder({ page: page as unknown as AxePage }).analyze();
+  const bad = violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+  expect(bad, `axe on ${what}`).toEqual([]);
+}
+
+/** Each page by its route, and what shows once it has loaded. */
+const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<void>; ready: (p: Page) => Locator }[] = [
+  { name: 'the rundown', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Rundown' }) },
+  { name: 'the stream list', path: () => '/streams', ready: (p) => p.getByRole('table', { name: 'Streams' }) },
+  {
+    name: 'the open stream',
+    path: () => `/streams/${streams.open()}`,
+    ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
+  },
+  {
+    name: 'the protected stream',
+    path: () => `/streams/${streams.protected()}`,
+    ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
+  },
+  {
+    name: 'new stream',
+    path: () => '/new-stream',
+    ready: (p) => p.getByRole('heading', { level: 1, name: 'New stream' }),
+  },
+  { name: 'sessions', path: () => '/sessions', ready: (p) => p.getByRole('table', { name: 'Sessions' }) },
+  {
+    name: 'the DVR',
+    path: () => `/dvr/${streams.protected()}`,
+    ready: (p) => p.getByRole('table', { name: 'Recorded ranges, newest first' }),
+  },
+  { name: 'tokens', path: () => '/tokens', ready: (p) => p.getByRole('heading', { level: 2, name: 'Mint a token' }) },
+  { name: 'assets', path: () => '/assets', ready: (p) => p.getByRole('table', { name: 'Assets' }) },
+  { name: 'the VOD library', path: () => '/vod', ready: (p) => p.getByRole('table', { name: 'VOD mounts' }) },
+  {
+    name: 'a VOD folder',
+    path: () => '/vod',
+    // The first mount, whatever the server names it.
+    open: (p) => p.getByRole('table', { name: 'VOD mounts' }).getByRole('link').first().click(),
+    ready: (p) => p.getByRole('navigation', { name: 'Folder' }),
+  },
+  { name: 'config', path: () => '/config', ready: (p) => p.getByRole('textbox', { name: 'Config YAML' }) },
+  { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
+  { name: 'webhooks', path: () => '/webhooks', ready: (p) => p.getByRole('heading', { level: 1, name: 'Webhooks' }) },
+  { name: 'metrics', path: () => '/metrics', ready: (p) => p.getByRole('heading', { level: 1, name: 'Metrics' }) },
+];
+
+for (const pg of PAGES) {
+  test(`axe: ${pg.name}`, async ({ page }, testInfo) => {
+    await go(page, pg.path());
+    // The theme follows the system's: this project's color scheme.
+    const dark = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+    expect(dark).toBe(testInfo.project.use.colorScheme === 'dark');
+    await pg.open?.(page);
+    await expect(pg.ready(page)).toBeVisible({ timeout: 20_000 });
+    await noSeriousViolation(page, pg.path());
+  });
+}
+
+test.describe('signed out', () => {
+  test.use({ who: 'none' });
+
+  test('axe: the sign-in page', async ({ page }) => {
+    await page.goto(consoleUrl());
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByLabel('Server', { exact: true })).not.toHaveValue('');
+    await noSeriousViolation(page, 'the sign-in page');
+  });
+
+  test('sign-in and the rail work by keyboard alone, with focus visible', async ({ page }) => {
+    const c = creds('editor');
+    await page.goto(consoleUrl());
+    await expect(page.getByLabel('Server', { exact: true })).not.toHaveValue('');
+    const focusVisible = () => page.evaluate(() => document.activeElement?.matches(':focus-visible'));
+    const focusedIs = (l: Locator) => l.evaluate((el) => el === document.activeElement);
+
+    // Focus starts in the form: on the address field when one must be typed, else the user or password.
+    if (mode() === 'standalone') {
+      const address = page.getByLabel('Address', { exact: true });
+      await expect.poll(() => focusedIs(address)).toBe(true);
+      expect(await focusVisible()).toBe(true);
+      await page.keyboard.type(serverAddress());
+      await page.keyboard.press('Tab'); // the address hint is text: the next stop is the user name
+    }
+    const user = page.getByLabel('User name', { exact: true });
+    if (!(await focusedIs(user))) await page.keyboard.press('Tab');
+    await expect.poll(() => focusedIs(user)).toBe(true);
+    expect(await focusVisible()).toBe(true);
+    await page.keyboard.type(c.user);
+    await page.keyboard.press('Tab');
+    const password = page.getByLabel('Password', { exact: true });
+    await expect.poll(() => focusedIs(password)).toBe(true);
+    expect(await focusVisible()).toBe(true);
+    await page.keyboard.type(c.password);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.slate-username')).toHaveText(c.user);
+
+    // Tab through the shell until the rail's Streams link has focus, then Enter.
+    const streamsLink = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Streams' });
+    await expect(async () => {
+      await page.keyboard.press('Tab');
+      expect(await focusedIs(streamsLink)).toBe(true);
+    }).toPass({ intervals: [0], timeout: 15_000 });
+    expect(await focusVisible()).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Streams' })).toBeVisible();
+    await expect(streamsLink).toHaveAttribute('aria-current', 'page');
+  });
+});

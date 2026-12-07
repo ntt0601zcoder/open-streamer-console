@@ -2,5 +2,5 @@
 # src/api/schema.ts from it; `npm run api:check` fails on any drift.
 repo: github.com/ntt0601zcoder/open-streamer
 ref: m6b/impl
-commit: 35a9b1ce59e607d13e8a96cf38656c625e7831e0
+commit: 57eb1fe7051592f16d8be8d6e06bcb47cf424290
 path: internal/api/openapi.json

@@ -21,6 +21,7 @@
     "api:types": "node scripts/api-types.mjs",
     "api:check": "node scripts/api-types.mjs && git diff --exit-code -- src/api/schema.ts",
     "e2e": "playwright test",
+    "e2e:local": "sh scripts/e2e-local.sh",
     "pack:check": "sh scripts/pack.test.sh && sh scripts/pack.sh -twice",
     "ci": "npm ci --ignore-scripts && npm run check-deps && npm run check-forbidden && npm run lint && npm run typecheck && npm run api:check && npm test && npm run build && git diff --exit-code -- site/.gitkeep && npm run budget && npm audit --omit=dev --audit-level=high && npm run pack:check"
   },

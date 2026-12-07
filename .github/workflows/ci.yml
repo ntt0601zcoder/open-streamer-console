@@ -95,3 +95,53 @@ jobs:
           fi
       - name: go test -race
         run: go test -race -count=1 ./...
+
+  # The end-to-end suite (R-CN17, Task 20) in Task 0's image as the job
+  # container (amd64; R-CN20), against a real server: the server repo at
+  # vars.OSV2_SERVER_REF (default rebuild; m6b/impl while M6b runs). It uses
+  # the site verify built, never rebuilding it (I-10). globalSetup starts
+  # e2e/harness (OSC_E2E_MODE=standalone, no OSC_E2E_SERVER_URL), which
+  # writes .e2e-bin/e2e-env.json and fails the run at stop if any process
+  # printed a sentinel. No report or trace is uploaded: they would hold the
+  # test credentials.
+  e2e:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ntt0601zcoder/open-streamer
+          ref: ${{ vars.OSV2_SERVER_REF || 'rebuild' }}
+          path: .e2e-server
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site/
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The image's own Node runs playwright test and never builds (node-role's e2e exception).
+      - name: npm ci
+        run: npm ci --ignore-scripts
+      - name: build openstreamer, osconsole and the harness
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p .e2e-bin
+          (cd .e2e-server && go build -trimpath -o ../.e2e-bin/openstreamer ./cmd/openstreamer)
+          go build -trimpath -o .e2e-bin/osconsole ./cmd/osconsole
+          go build -trimpath -o .e2e-bin/harness ./e2e/harness
+      - name: playwright test (standalone)
+        env:
+          OSC_E2E_MODE: standalone
+          OSC_E2E_HARNESS: .e2e-bin/harness
+          OSC_E2E_SERVER_BIN: .e2e-bin/openstreamer
+          OSC_E2E_OSCONSOLE_BIN: .e2e-bin/osconsole
+          OSC_E2E_FIXTURES: .e2e-server/testdata/fixtures
+        run: npx playwright test
