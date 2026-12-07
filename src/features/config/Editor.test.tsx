@@ -273,7 +273,8 @@ describe('ConfigEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Not applied. the config is invalid:');
+    expect(alert).toHaveTextContent('Not applied: the config is invalid');
+    expect(alert).not.toHaveTextContent('line numbers may be off');
     const items = within(alert).getAllByRole('listitem');
     expect(items).toHaveLength(3);
     expect(items[1]).toHaveTextContent('users: no editor');
@@ -286,6 +287,17 @@ describe('ConfigEditor', () => {
     await user.click(within(items[0] as HTMLElement).getByRole('button', { name: 'Go to streams[3]' }));
     const v = await editor();
     await waitFor(() => expect(v.state.selection.main.head).toBe(EDITED.indexOf('name: cam4')));
+
+    // More edits after the refusal: entries are found in the text as it is now, and the
+    // list says line numbers may be off; an error with both now goes to its entry.
+    const moved = `# a new first line\n# and another\n${EDITED}`;
+    setText(v, moved);
+    const after = screen.getByRole('alert');
+    expect(after).toHaveTextContent('The text has changed since, so the line numbers may be off.');
+    const now = within(after).getAllByRole('listitem');
+    expect(within(now[2] as HTMLElement).getByRole('button', { name: 'Go to templates[0]' })).toBeInTheDocument();
+    await user.click(within(now[0] as HTMLElement).getByRole('button', { name: 'Go to streams[3]' }));
+    await waitFor(() => expect(v.state.selection.main.head).toBe(moved.indexOf('name: cam4')));
   });
 
   it('400 shows the syntax error; another failure shows its message', async () => {
@@ -353,6 +365,7 @@ describe('ConfigEditor', () => {
     expect(panel).toHaveTextContent('Leave xxxxx as it is to keep the stored secret.');
     expect(panel).toHaveTextContent('server.api.cors.headers lists header names, so it shows as written.');
     expect(panel).toHaveTextContent('A comment beside it is masked');
+    expect(panel).toHaveTextContent('or copy it into another stream, and the server refuses it: retype the whole URL');
   });
 
   it('the Users and Templates tabs edit and read the same text', async () => {

@@ -80,11 +80,14 @@ function pairNamed(yaml: string, mapping: Node, key: string): Node | null {
   return pairs(mapping).find((p) => keyOf(yaml, p) === key) ?? null;
 }
 
+/** The Item nodes of a sequence. */
+function itemNodes(seq: Node): Node[] {
+  return children(seq).filter((c) => c.name === 'Item');
+}
+
 /** The content node of each item of a sequence (null for an empty item). */
 function items(seq: Node): (Node | null)[] {
-  return children(seq)
-    .filter((c) => c.name === 'Item')
-    .map((it) => children(it).find((c) => c.name !== 'Comment') ?? null);
+  return itemNodes(seq).map((it) => children(it).find((c) => c.name !== 'Comment') ?? null);
 }
 
 /** n.from moved past leading blanks, which the tree puts inside an item's mapping. */
@@ -118,13 +121,17 @@ export function outline(yaml: string): OutlineItem[] {
     const kind = ENTRY_KINDS[key];
     const v = valueNode(p);
     if (kind === undefined || v === null || !isSequence(v)) continue;
-    items(v).forEach((m, i) => {
-      if (m === null) return;
-      const name = isMapping(m) ? pairNamed(yaml, m, 'name') : null;
+    itemNodes(v).forEach((it, i) => {
+      const m = children(it).find((c) => c.name !== 'Comment') ?? null;
+      // Every entry is listed, an empty one too, so the nth of a kind is the server's [n].
+      const name = m !== null && isMapping(m) ? pairNamed(yaml, m, 'name') : null;
       const nv = name === null ? null : valueNode(name);
       const label = nv === null ? `${key}[${i}]` : scalar(yaml, nv);
-      const item: OutlineItem = { label, kind, from: start(yaml, m) };
-      if (kind === 'user' && isMapping(m)) {
+      // An empty entry starts at its dash: the tree puts its empty Item after the line.
+      const dash = it.prevSibling?.name === '-' ? it.prevSibling : null;
+      const from = m !== null ? start(yaml, m) : (dash?.from ?? it.from);
+      const item: OutlineItem = { label, kind, from };
+      if (kind === 'user' && m !== null && isMapping(m)) {
         const role = pairNamed(yaml, m, 'role');
         const rv = role === null ? null : valueNode(role);
         const streams = pairNamed(yaml, m, 'streams');
@@ -139,29 +146,43 @@ export function outline(yaml: string): OutlineItem[] {
   return out;
 }
 
-/**
- * Where a server error points: its line (`line 49`), else the entry it
- * names (`streams[3]`, `templates[0]`, `users[2]`), else null. The line
- * counts from 1 in the text that was sent.
- */
-export function errorTarget(yaml: string, message: string): number | null {
+/** A place a server error names: a line, or an entry (`streams[3]`), with its offset in a text. */
+export interface ErrorPlace {
+  /** How the error names it: `line 41` or `streams[3]`. */
+  name: string;
+  at: number;
+}
+
+/** The start of the line an error names (`line 49`, counted from 1), in yaml; null when none or past the end. */
+export function lineTarget(yaml: string, message: string): ErrorPlace | null {
   const line = /\bline (\d+)\b/.exec(message);
-  if (line !== null) {
-    const n = Number(line[1]);
-    let at = 0;
-    for (let i = 1; i < n; i++) {
-      const nl = yaml.indexOf('\n', at);
-      if (nl < 0) return null;
-      at = nl + 1;
-    }
-    return at;
+  if (line === null) return null;
+  const n = Number(line[1]);
+  let at = 0;
+  for (let i = 1; i < n; i++) {
+    const nl = yaml.indexOf('\n', at);
+    if (nl < 0) return null;
+    at = nl + 1;
   }
+  return { name: line[0], at };
+}
+
+/** The entry an error starts with (`streams[3]`, `templates[0]`, `users[2]`), in yaml; null when none or absent. */
+export function refTarget(yaml: string, message: string): ErrorPlace | null {
   const ref = /^(templates|users|streams)\[(\d+)\]/.exec(message);
   if (ref === null) return null;
   const kind = ENTRY_KINDS[ref[1] ?? ''];
-  const nth = Number(ref[2]);
-  // outline labels every entry, named or not, so the nth of a kind is entry n.
-  return outline(yaml).filter((o) => o.kind === kind)[nth]?.from ?? null;
+  // outline lists every entry, named, nameless or empty, so the nth of a kind is entry n.
+  const at = outline(yaml).filter((o) => o.kind === kind)[Number(ref[2])]?.from;
+  return at === undefined ? null : { name: ref[0], at };
+}
+
+/**
+ * Where a server error points in yaml: its line when the error names one,
+ * else its entry, else null. Lines count in the text that was sent.
+ */
+export function errorTarget(yaml: string, message: string): number | null {
+  return (lineTarget(yaml, message) ?? refTarget(yaml, message))?.at ?? null;
 }
 
 /** The column of offset at in its line. */

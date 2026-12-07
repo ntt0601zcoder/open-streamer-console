@@ -14,7 +14,7 @@ import { Icon } from '../../ui/icons';
 import { Tabs } from '../../ui/Tabs';
 import { useToast } from '../../ui/Toasts';
 import { ApplyResult, type ApplyResultDoc } from './ApplyResult';
-import { changedParts, errorTarget, type OutlineItem, outline } from './outline';
+import { changedParts, lineTarget, type OutlineItem, outline, refTarget } from './outline';
 import { TemplatesHelp } from './TemplatesHelp';
 import { UsersPanel } from './UsersPanel';
 import '../../styles/config.css';
@@ -365,7 +365,7 @@ export function ConfigEditor() {
         </div>
 
         {error !== null && <ErrorBanner error={error} />}
-        {refusal !== null && <RefusalList refusal={refusal} onJump={jump} />}
+        {refusal !== null && <RefusalList refusal={refusal} draft={draft} onJump={jump} />}
 
         {mode === 'edit' ? (
           <CodeEditor label="Config YAML" language="yaml" value={draft} onChange={setDraft} onView={onView} />
@@ -483,30 +483,37 @@ export function ConfigEditor() {
   );
 }
 
-/** The server's errors, redacted again (the server already hides secrets), each with a jump when it names a place. */
-function RefusalList({ refusal, onJump }: { refusal: Refusal; onJump(at: number): void }) {
+/**
+ * The server's errors, redacted again (the server already hides secrets),
+ * each with a jump when it names a place. Places are found in the current
+ * text: an entry (`streams[3]`) is still found after more edits, while a
+ * line number counts in the text that was sent. So once the text has
+ * changed, an entry wins over a line, and the list says lines may be off.
+ */
+function RefusalList({ refusal, draft, onJump }: { refusal: Refusal; draft: string; onJump(at: number): void }) {
+  const changed = draft !== refusal.sent;
+  const hasLine = refusal.details.some((d) => lineTarget(draft, d) !== null);
   return (
     <div className="banner cfg-refusal" data-tone="error" role="alert">
       <Icon name="warn" />
       <div className="banner-body">
         <p>
-          <strong>Not applied.</strong> {redactText(refusal.message)}
-          {refusal.details.length > 0 && ':'}
+          <strong>Not applied:</strong> {redactText(refusal.message)}
         </p>
+        {changed && hasLine && <p>The text has changed since, so the line numbers may be off.</p>}
         {refusal.details.length > 0 && (
           <ul className="cfg-errors">
             {refusal.details.map((d, i) => {
-              const text = redactText(d);
-              const at = errorTarget(refusal.sent, d);
-              // The same place errorTarget chose: the line when there is one, else the entry.
-              const place = /\bline \d+\b/.exec(d)?.[0] ?? /^(templates|users|streams)\[\d+\]/.exec(d)?.[0] ?? 'it';
+              const line = lineTarget(draft, d);
+              const ref = refTarget(draft, d);
+              const place = changed ? (ref ?? line) : (line ?? ref);
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: errors are plain lines that can repeat.
                 <li key={i}>
-                  <span className="mono">{text}</span>
-                  {at !== null && (
-                    <Button variant="quiet" className="btn--compact" onClick={() => onJump(at)}>
-                      Go to {place}
+                  <span className="mono">{redactText(d)}</span>
+                  {place !== null && (
+                    <Button variant="quiet" className="btn--compact" onClick={() => onJump(place.at)}>
+                      Go to {place.name}
                     </Button>
                   )}
                 </li>
@@ -550,6 +557,12 @@ function SecretsHelp() {
         <li>
           Leave <code className="mono">xxxxx</code> as it is to keep the stored secret. To change a secret, replace the
           whole <code className="mono">xxxxx</code> with the new value.
+        </li>
+        <li>
+          A mask stands for its secret only in the URL around it, in the same stream. Change the host, port, user, path
+          or query of a masked URL, or copy it into another stream, and the server refuses it: retype the whole URL with
+          its secret. A header value shown as <code className="mono">xxxxx</code> follows its input's URL the same way,
+          and a URL the server cannot read shows as a bare <code className="mono">xxxxx</code> and must be retyped too.
         </li>
         <li>
           A comment that held a secret shows <code className="mono">xxxxx</code>. Applying writes that mask into the
