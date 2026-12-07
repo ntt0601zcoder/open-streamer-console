@@ -146,7 +146,10 @@ export async function signIn(
     return mine === attempt ? null : superseded();
   };
   if (signal?.aborted) throw signal.reason ?? superseded();
-  if (location.protocol === 'https:' && server.url.startsWith('http:')) {
+  // An https: page's browser refuses an http: server as mixed content,
+  // except a loopback one, which it treats as potentially trustworthy:
+  // exactly the servers cleartext names.
+  if (location.protocol === 'https:' && cleartext(server.url)) {
     throw new SignInError(
       'mixed-content',
       "This console is served over HTTPS, so the browser won't connect to an http:// server.",
@@ -253,7 +256,10 @@ export function cleartext(url: string): boolean {
   } catch {
     return !url.trim().toLowerCase().startsWith('https:');
   }
-  if (u.protocol !== 'http:') return false;
-  const h = u.hostname;
-  return !(h === 'localhost' || h === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h));
+  return u.protocol === 'http:' && !loopback(u.hostname);
+}
+
+/** Whether a URL's hostname is loopback: 127.0.0.0/8, ::1 or localhost. */
+function loopback(h: string): boolean {
+  return h === 'localhost' || h === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
 }

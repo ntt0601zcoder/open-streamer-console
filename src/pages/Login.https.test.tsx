@@ -34,4 +34,20 @@ describe('Login from an https page', () => {
     expect(calls.filter((c) => c.url.includes('/api/v1/me'))).toHaveLength(0);
     expect(currentSession()).toBeNull();
   });
+
+  it('a typed loopback http:// server is let through, with no cleartext warning', async () => {
+    const { calls } = mockFetch((url) => (url.endsWith('/config.json') ? json(200, STANDALONE) : json(200, ME)));
+    const user = userEvent.setup();
+    renderUi(<Login />);
+    const picker = screen.getByRole('combobox', { name: 'Server' });
+    await waitFor(() => expect(within(picker).queryByText('Loading the server list…')).toBeNull());
+    await user.selectOptions(picker, 'Other address…');
+    await user.type(screen.getByRole('textbox', { name: 'Address' }), '127.0.0.1:8081');
+    expect(screen.queryByText('Not encrypted: your password crosses the network in clear.')).toBeNull();
+    await user.type(screen.getByLabelText('User name'), 'alice');
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(currentSession()).not.toBeNull());
+    expect(calls.map((c) => c.url)).toContain('http://127.0.0.1:8081/api/v1/me');
+  });
 });

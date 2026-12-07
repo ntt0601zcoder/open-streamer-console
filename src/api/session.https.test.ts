@@ -20,6 +20,23 @@ describe('signIn from an https page', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('lets an http loopback server through (potentially trustworthy) and refuses every other http one', async () => {
+    for (const url of ['http://127.0.0.1:8081', 'http://127.9.0.1:1', 'http://localhost:8081', 'http://[::1]:8081']) {
+      const { calls, spy } = mockFetch(() => json(200, ME));
+      await signIn({ ...SERVER, url }, 'alice', 'pw');
+      expect(calls.map((c) => c.url)).toEqual([`${url}/api/v1/me`]);
+      spy.mockRestore();
+      signOut('user');
+    }
+    for (const url of ['http://10.0.0.5:8081', 'http://128.0.0.1:1', 'http://localhost.example:1', 'http://[::2]:1']) {
+      const { calls, spy } = mockFetch(() => json(200, ME));
+      const e = await signIn({ ...SERVER, url }, 'alice', 'pw').catch((x: unknown) => x);
+      expect((e as SignInError).kind).toBe('mixed-content');
+      expect(calls).toHaveLength(0);
+      spy.mockRestore();
+    }
+  });
+
   it('signs in to an https server', async () => {
     const { calls } = mockFetch(() => json(200, ME));
     await signIn({ ...SERVER, url: 'https://h.example:8443' }, 'alice', 'pw');
