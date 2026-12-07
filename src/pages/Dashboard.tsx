@@ -15,32 +15,59 @@ import { useAnnounce } from '../ui/Toasts';
 /**
  * The most stream lines (no input, backoff, failing push) "Needs
  * attention" shows; past it, a count of the other streams links to
- * Streams. Config, certificate and webhook lines are always shown: there
- * are few, and they don't appear on Streams.
+ * Streams.
  */
 export const MAX_SHOWN = 50;
+/**
+ * The most entries that did not load (load lines) it shows; past it, a
+ * count links to Config. A broken config can hold hundreds.
+ */
+export const MAX_LOAD = 20;
 
-const capped = (a: Attention) => a.kind === 'stream' || a.kind === 'push';
+/** What bound keeps, and what it counts instead of showing. */
+export interface Bounded {
+  shown: Attention[];
+  /** Streams with a line left out and none shown. */
+  moreStreams: number;
+  /** Load lines left out. */
+  moreLoad: number;
+}
 
-/** The lines to show, in severity order, and how many streams the capped lines left out. */
-export function bound(items: Attention[], max = MAX_SHOWN): { shown: Attention[]; moreStreams: number } {
+/**
+ * The lines to show, in severity order. Stream and push lines are capped at
+ * max and load lines at maxLoad; the few certificate, stale, restart and
+ * webhook lines always show, and they don't appear on Streams.
+ */
+export function bound(items: Attention[], max = MAX_SHOWN, maxLoad = MAX_LOAD): Bounded {
   const shown: Attention[] = [];
   const hidden = new Set<string>();
   const listed = new Set<string>();
   let streamLines = 0;
+  let loadLines = 0;
+  let moreLoad = 0;
   for (const a of items) {
-    if (!capped(a)) {
-      shown.push(a);
-    } else if (streamLines < max) {
-      streamLines++;
-      shown.push(a);
-      listed.add(a.href ?? a.text);
+    if (a.kind === 'stream' || a.kind === 'push') {
+      const id = a.href ?? a.text;
+      if (streamLines < max) {
+        streamLines++;
+        shown.push(a);
+        listed.add(id);
+      } else {
+        hidden.add(id);
+      }
+    } else if (a.kind === 'load') {
+      if (loadLines < maxLoad) {
+        loadLines++;
+        shown.push(a);
+      } else {
+        moreLoad++;
+      }
     } else {
-      hidden.add(a.href ?? a.text);
+      shown.push(a);
     }
   }
   for (const h of listed) hidden.delete(h);
-  return { shown, moreStreams: hidden.size };
+  return { shown, moreStreams: hidden.size, moreLoad };
 }
 
 const LIVE = { live: true } as const;
@@ -156,6 +183,15 @@ export function Dashboard() {
                   <Link href="/streams">
                     {formatCount(view.moreStreams)} more {view.moreStreams === 1 ? 'stream' : 'streams'}: see Streams
                   </Link>
+                </p>
+              )}
+              {view.moreLoad > 0 && (
+                <p className="attn-more">
+                  {role !== undefined && allowed('/config', role) ? (
+                    <Link href="/config">{formatCount(view.moreLoad)} more: see Config</Link>
+                  ) : (
+                    `${formatCount(view.moreLoad)} more entries did not load.`
+                  )}
                 </p>
               )}
             </section>

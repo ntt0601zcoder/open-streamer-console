@@ -67,12 +67,16 @@ function streamItems(st: Status, out: [number, Attention][]) {
   for (const p of st.pushes ?? []) {
     if (!pushFailing(p)) continue;
     const err = p.last_error !== undefined && p.last_error !== '' ? `: ${redactText(p.last_error)}` : '';
-    const count = p.failures > 0 ? ` (${plural(p.failures, 'failure', 'failures')})` : '';
+    // A backoff with no failure is the pusher holding back a republish after repeated codec changes.
+    const what =
+      p.failures > 0
+        ? `is failing (${plural(p.failures, 'failure', 'failures')})`
+        : 'is waiting after repeated codec changes';
     out.push([
       TIER.push,
       {
         kind: 'push',
-        text: `${st.name}: the push to ${redactText(p.target)} is failing${count}${err}`,
+        text: `${st.name}: the push to ${redactText(p.target)} ${what}${err}`,
         href: streamHref(st.name),
       },
     ]);
@@ -80,17 +84,22 @@ function streamItems(st: Status, out: [number, Attention][]) {
 }
 
 /**
- * Whether a push is failing now, by the pusher's states (rtmppush.go:
+ * Whether a push needs attention now, by the pusher's states (rtmppush.go:
  * idle, waiting, connecting, publishing, backoff, stopped). failures only
- * grows, so it alone says nothing about now. backoff waits after a
- * failure. connecting with no connect yet and a failure behind it has
- * never reached its target; connecting after a connect is a republish (a
- * codec change), not a failure. waiting and stopped follow the stream's
- * generation, which the stream's own line reports.
+ * grows, so it alone says nothing about now.
+ * - backoff: waiting after a failure, or, with no failure, a republish
+ *   held back after repeated codec changes (3 in 60 s); either way it isn't
+ *   sending.
+ * - connecting with a failure behind it: retrying, whether or not it once
+ *   connected. A dial to a dark target can take seconds, so dropping these
+ *   would make a failing push blink in and out between polls. The cost is a
+ *   rare republish after a codec change caught mid-handshake.
+ * - waiting and stopped follow the stream's generation, which the stream's
+ *   own line reports.
  */
 export function pushFailing(p: StatusPush): boolean {
   if (p.state === 'backoff') return true;
-  return p.state === 'connecting' && p.connects === 0 && p.failures > 0;
+  return p.state === 'connecting' && p.failures > 0;
 }
 
 function configItems(c: ConfigStatus, now: Date, out: [number, Attention][]) {

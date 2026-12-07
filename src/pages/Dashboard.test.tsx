@@ -7,7 +7,7 @@ import type { Attention } from '../features/dashboard/attention';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { configStatus, status, webhooks } from '../test/streams';
-import { bound, Dashboard, MAX_SHOWN } from './Dashboard';
+import { bound, Dashboard, MAX_LOAD, MAX_SHOWN } from './Dashboard';
 
 afterEach(() => {
   signOut('user');
@@ -138,6 +138,39 @@ describe('Dashboard', () => {
     // b's push is hidden but b is listed; c is the one stream left out.
     expect(moreStreams).toBe(1);
     expect(bound(items).moreStreams).toBe(0);
+  });
+
+  it('load lines are capped at MAX_LOAD, then "N more: see Config"; a viewer gets the count without the link', async () => {
+    expect(MAX_LOAD).toBe(20);
+    const config = configStatus({
+      load_errors: Array.from({ length: MAX_LOAD + 5 }, (_, i) => `streams.s${i}: no input can be opened`),
+      restart_required: ['server.tls'],
+    });
+    await signInAs('editor');
+    serve({ statuses: [status('cam1')], config });
+    const { unmount } = renderUi(<Dashboard />);
+    expect(await screen.findByRole('heading', { name: `Needs attention (${MAX_LOAD + 6})` })).toBeInTheDocument();
+    const lines = within(screen.getByRole('list', { name: 'Needs attention' })).getAllByRole('listitem');
+    expect(lines).toHaveLength(MAX_LOAD + 1);
+    expect(lines.at(-1)).toHaveTextContent('Restart the server to apply: server.tls');
+    expect(screen.getByRole('link', { name: '5 more: see Config' })).toHaveAttribute('href', '/config');
+    unmount();
+    signOut('user');
+
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')], config });
+    renderUi(<Dashboard />);
+    expect(await screen.findByText('5 more entries did not load.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /see Config/ })).toBeNull();
+  });
+
+  it('bound caps load lines on their own', () => {
+    const load = (i: number): Attention => ({ kind: 'load', text: `e${i}`, href: '/config' });
+    const items: Attention[] = [load(1), load(2), load(3), { kind: 'stale', text: 's', href: '/config' }];
+    const { shown, moreLoad, moreStreams } = bound(items, 50, 2);
+    expect(shown.map((a) => a.text)).toEqual(['e1', 'e2', 's']);
+    expect(moreLoad).toBe(1);
+    expect(moreStreams).toBe(0);
   });
 
   it('one more stream is singular', async () => {

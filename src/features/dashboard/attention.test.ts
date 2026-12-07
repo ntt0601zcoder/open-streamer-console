@@ -114,7 +114,7 @@ describe('attention', () => {
     ]);
   });
 
-  it('a push is failing in backoff, or connecting with no connect yet after a failure', () => {
+  it('a push needs attention in backoff, or connecting after a failure', () => {
     const p = (state: string, connects: number, failures: number) => ({
       id: 'a',
       target: 'rtmp://x/y',
@@ -123,12 +123,15 @@ describe('attention', () => {
       failures,
     });
     expect(pushFailing(p('backoff', 3, 4))).toBe(true);
+    // A republish held back after repeated codec changes: not sending.
     expect(pushFailing(p('backoff', 0, 0))).toBe(true);
     expect(pushFailing(p('connecting', 0, 2))).toBe(true);
     // The first attempt, not yet failed.
     expect(pushFailing(p('connecting', 0, 0))).toBe(false);
-    // A republish after a codec change: it connected before.
-    expect(pushFailing(p('connecting', 3, 2))).toBe(false);
+    // Retrying after it connected before: still failing.
+    expect(pushFailing(p('connecting', 3, 2))).toBe(true);
+    // A republish after a codec change, with no failure.
+    expect(pushFailing(p('connecting', 3, 0))).toBe(false);
     expect(pushFailing(p('publishing', 3, 9))).toBe(false);
     // Between generations: the stream's own line says so.
     expect(pushFailing(p('waiting', 0, 5))).toBe(false);
@@ -136,21 +139,41 @@ describe('attention', () => {
     expect(pushFailing(p('idle', 0, 0))).toBe(false);
   });
 
-  it('a recovered, waiting or stopped push is not listed; a backoff with no count yet has no count', () => {
+  it('a push that connected before and is retrying stays listed while connecting', () => {
+    const push = (state: string) =>
+      attention({
+        ...quiet,
+        statuses: [
+          status('cam1', {
+            pushes: [{ id: 'a', target: 'rtmp://dark/x', state, connects: 4, failures: 3, last_error: 'timeout' }],
+          }),
+        ],
+      }).map((i) => i.text);
+    const line = 'cam1: the push to rtmp://dark/x is failing (3 failures): timeout';
+    // The pusher cycles backoff → connecting while the target is dark: the line holds through both.
+    expect(push('backoff')).toEqual([line]);
+    expect(push('connecting')).toEqual([line]);
+    expect(push('publishing')).toEqual([]);
+  });
+
+  it('a republish, waiting or stopped push is not listed; a backoff with no failure is a held-back republish', () => {
     const items = attention({
       ...quiet,
       statuses: [
         status('cam1', {
           pushes: [
-            { id: 'a', target: 'rtmp://republish/x', state: 'connecting', connects: 2, failures: 1 },
+            { id: 'a', target: 'rtmp://republish/x', state: 'connecting', connects: 2, failures: 0 },
             { id: 'b', target: 'rtmp://wait/x', state: 'waiting', connects: 0, failures: 3 },
             { id: 'c', target: 'rtmp://stop/x', state: 'stopped', connects: 1, failures: 3 },
-            { id: 'd', target: 'rtmp://wait/x', state: 'backoff', connects: 0, failures: 0 },
+            // Held back after 3 codec changes in 60 s: backoff with no failure counted.
+            { id: 'd', target: 'rtmp://codec/x', state: 'backoff', connects: 5, failures: 0 },
           ],
         }),
       ],
     });
-    expect(items.map((i) => i.text)).toEqual(['cam1: the push to rtmp://wait/x is failing']);
+    expect(items.map((i) => i.text)).toEqual([
+      'cam1: the push to rtmp://codec/x is waiting after repeated codec changes',
+    ]);
   });
 
   it('a push with one failure and no last error', () => {
