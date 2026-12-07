@@ -85,7 +85,11 @@ export function stripComments(text, path) {
   };
   // getChildren, not forEachChild: it also yields the tokens no node stands for (keywords
   // and punctuation), so a comment that trails one (new /* x */ Function) is blanked too.
+  // Never into a JSDoc node: the block is already blanked as its owner's leading comment,
+  // and trivia read from a position inside it would take a '//' there for a line comment
+  // running past the closing '*/' (`/** @param a // y */ code` would hide code).
   const visit = (node) => {
+    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
     if (node.kind === ts.SyntaxKind.JsxText) {
       jsxText.push([node.pos, node.end]);
     } else {

@@ -162,6 +162,17 @@ describe('check-forbidden', () => {
     expect(scan(tree({ 'e2e/a.spec.ts': 'await browser /* x */ .newPage();\n' }))).toHaveLength(1);
   });
 
+  it("a '//' inside a one-line JSDoc never hides the code after its '*/'", () => {
+    const cases = [
+      ['src/a.ts', "/** @param a // y */ document.body.innerHTML = '';"],
+      ['src/a.ts', '/** see {@link a} // y */ sessionStorage.clear();'],
+      ['src/a.ts', '/** @type {string} // y */ const s = sessionStorage.x;'],
+      ['src/a.js', '/** @param {x} a // y */ function f(a) {} sessionStorage.x;'],
+      ['src/a.tsx', '/** @returns {x} // y */ export const z = () => <p>{innerHTML}</p>;'],
+    ];
+    for (const [path, line] of cases) expect(scan(tree({ [path]: `${line}\n` })), line).toHaveLength(1);
+  });
+
   it('every rule has a key: an identifier its pattern spells out whole', () => {
     for (const r of [...SRC_RULES, ...E2E_RULES]) {
       expect(r.key).toMatch(/^[A-Za-z]+$/);
