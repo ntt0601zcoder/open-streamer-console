@@ -1,6 +1,7 @@
 // check-forbidden: greps src/ and e2e/ for what the console must never do
-// (R-CN7, R-CN9, R-CN14, R5-1, P-6). Comments are blanked before matching,
-// and *.test.* files are skipped: the rules guard the code that ships.
+// (R-CN7, R-CN9, R-CN14, R5-1, P-6), and for noleak's expectLeak outside its
+// own spec. Comments are blanked before matching, and *.test.* files are
+// skipped: the rules guard the code that ships.
 // Prints path:line: rule.
 // Usage: node scripts/check-forbidden.mjs (from the repo root).
 import { readdirSync, readFileSync } from 'node:fs';
@@ -37,6 +38,13 @@ export const E2E_RULES = [
     key: 'browser',
     re: /\bbrowser\s*\.\s*new(Context|Page)\s*\(/,
     msg: 'one context per test: use the page fixture, not browser.newContext( or browser.newPage(',
+  },
+  {
+    // expectLeak turns noleak's failure into a pass: it is for noleak's own self-tests only.
+    key: 'expectLeak',
+    re: /\bexpectLeak\s*\(/,
+    msg: 'expectLeak( is for e2e/noleak.spec.ts only: it lets a planted leak pass',
+    skip: (p) => p === 'e2e/noleak.spec.ts',
   },
 ];
 

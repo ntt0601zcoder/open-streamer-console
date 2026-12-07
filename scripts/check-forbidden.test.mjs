@@ -40,6 +40,7 @@ describe('check-forbidden', () => {
     ['new Function(', 'src/lib/x.ts', 'const f = new Function(s);'],
     ['browser.newContext(', 'e2e/x.spec.ts', 'const c = await browser.newContext();'],
     ['browser.newPage(', 'e2e/x.spec.ts', 'const p = await browser.newPage();'],
+    ['expectLeak( outside noleak.spec', 'e2e/play.spec.ts', "noleak.expectLeak('the document');"],
   ])('fails %s with its path and line', (_name, path, line) => {
     const found = scan(tree({ [path]: `${clean}\n${line}\n` }));
     expect(found).toHaveLength(1);
@@ -133,6 +134,13 @@ describe('check-forbidden', () => {
   it('blanks comments in a .tsx file too', () => {
     const body = '// sessionStorage\n/** console.log */\nexport const H = () => <p>ok</p>; // eval( here\n';
     expect(scan(tree({ 'src/a.tsx': body }))).toEqual([]);
+  });
+
+  it('allows expectLeak( in e2e/noleak.spec.ts only', () => {
+    const body = "noleak.expectLeak('localStorage holds a sentinel');\n";
+    expect(scan(tree({ 'e2e/noleak.spec.ts': body }))).toEqual([]);
+    expect(scan(tree({ 'e2e/deep/noleak.spec.ts': body }))).toHaveLength(1);
+    expect(scan(tree({ 'e2e/x.spec.ts': 'noleak . expectLeak /* x */ (w);\n' }))).toHaveLength(1);
   });
 
   it('checks only e2e specs for the e2e rules', () => {
