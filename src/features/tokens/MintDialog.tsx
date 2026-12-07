@@ -9,7 +9,7 @@ import { formatDateTime } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { ALL_OUTPUTS, KIND_LABEL, mediaHost, playUrls, publishUrls } from '../play/urls';
 import { checkMint, MAX_TTL_SEC, type MintAction, mintErrorText, mintToken } from './mint';
-import '../play/play.css';
+import './tokens.css';
 
 const DEFAULT_TTL_SEC = 3600;
 

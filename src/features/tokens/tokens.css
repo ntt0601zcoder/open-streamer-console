@@ -1,0 +1,98 @@
+/* Play and publish URL tables, the mint form and its one-time result, and
+   the Tokens page's panel (R-CN9). */
+
+/* URL tables: a URL is a machine literal, in mono, and wraps anywhere rather than scrolling the page. */
+.url-table {
+  max-width: 960px;
+}
+.url-table th[scope="row"] {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.url-text {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.url-blocked {
+  margin-top: var(--space-1);
+  color: var(--standby);
+  font-size: var(--fs-12);
+}
+.url-copy {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* The mint form and its one-time result. */
+.mint-form,
+.mint-result {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.mint-actions {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mint-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+}
+.mint-form .mint-ttl {
+  max-width: 14ch;
+}
+
+.mint-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.mint-warning:focus-visible {
+  outline: var(--focus-width) solid var(--signal);
+  outline-offset: var(--focus-offset);
+}
+
+/* The token itself: shown once, so it sits apart, edged like a standby lamp. */
+.mint-token {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.mint-token-text {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--standby);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-family: var(--mono);
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: all;
+}
+
+.tokens-panel {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 720px;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+@media (max-width: 640px) {
+  .tokens-panel {
+    padding: var(--space-3);
+  }
+}

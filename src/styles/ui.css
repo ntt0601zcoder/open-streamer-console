@@ -520,3 +520,12 @@ fieldset {
   font-weight: 600;
   vertical-align: 1px;
 }
+
+/* The banner's warn tone: a caution, not an error. It stays last in the
+   file, since no plainer "> .icon" rule may follow it (noDescendingSpecificity). */
+.banner[data-tone="warn"] {
+  border-left-color: var(--standby);
+}
+.banner[data-tone="warn"] > .icon {
+  color: var(--standby);
+}
