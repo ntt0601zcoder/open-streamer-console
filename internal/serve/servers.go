@@ -100,6 +100,9 @@ var addrShape = regexp.MustCompile(`^(?:([A-Za-z]+)://)?(\[[0-9A-Fa-f:.]+\]|[A-Z
 var (
 	octetRE = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,2})$`)
 	labelRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	// numericRE is a last label the WHATWG host parser takes for an IPv4
+	// number ("ends in a number"), on a lower-cased host.
+	numericRE = regexp.MustCompile(`^(?:[0-9]+|0x[0-9a-f]*)$`)
 )
 
 // ParseAddress parses a typed address, [http://|https://]host:port, and
@@ -110,7 +113,8 @@ var (
 //     defaults to http.
 //   - The host is lower-cased. It is an IPv6 literal in brackets (kept as
 //     typed, never made canonical), a dotted quad when it is only digits
-//     and dots, or a DNS name.
+//     and dots, or a DNS name whose last label is no number (all digits,
+//     or 0x and hex digits), which a browser would read as IPv4 and refuse.
 //   - The port is 1 to 65535 and loses leading zeros.
 //
 // The error is the rule broken and never holds the text.
@@ -156,12 +160,13 @@ func validHost(host string) bool {
 	if len(host) > 253 {
 		return false
 	}
-	for _, l := range strings.Split(host, ".") {
+	labels := strings.Split(host, ".")
+	for _, l := range labels {
 		if !labelRE.MatchString(l) {
 			return false
 		}
 	}
-	return true
+	return !numericRE.MatchString(labels[len(labels)-1])
 }
 
 // ParseHosts parses osconsole's -hosts: extra host names, split by ',',

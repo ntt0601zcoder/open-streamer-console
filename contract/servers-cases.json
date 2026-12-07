@@ -3,7 +3,7 @@
     "The one source of cases for osconsole's ParseServers and ParseAddress (Go) and the console's parseAddress (Vitest): R-CN6.",
     "servers: env is OPENSTREAMER_CONSOLE_SERVERS; a case has either servers (the parsed list, in order) or error (the exact message, which never holds the value).",
     "addresses: input is a typed address; a case has either url or error (the rule broken).",
-    "Typed addresses (round 1 rulings): the scheme is case-insensitive and written lower-case; the host is lower-cased; an IPv6 literal is kept as typed (lower-cased), never made canonical; the port loses leading zeros; a host of only digits and dots is a dotted quad with no leading zeros; a DNS name is labels of letters, digits and '-', 1 to 63 each, not starting or ending with '-', no empty label, no trailing dot and at most 253 characters; only ASCII white space (space, tab, LF, VT, FF, CR) is trimmed."
+    "Typed addresses (round 1 rulings): the scheme is case-insensitive and written lower-case; the host is lower-cased; an IPv6 literal is kept as typed (lower-cased), never made canonical; the port loses leading zeros; a host of only digits and dots is a dotted quad with no leading zeros; a DNS name is labels of letters, digits and '-', 1 to 63 each, not starting or ending with '-', no empty label, no trailing dot, at most 253 characters, and a last label that a browser would read as an IPv4 number (all digits, or 0x and hex digits) is refused; only ASCII white space (space, tab, LF, VT, FF, CR) is trimmed."
   ],
   "servers": [
     {
@@ -311,6 +311,11 @@
           "url": "https://[fe80::a]:443"
         }
       ]
+    },
+    {
+      "note": "a host whose last label is numeric",
+      "env": "a=cam1.10:80",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
     }
   ],
   "addresses": [
@@ -446,9 +451,9 @@
       "error": "the address is not [http:// or https://]host:port"
     },
     {
-      "note": "a name with a numeric label",
+      "note": "a name whose last label is numeric: a browser parses it as IPv4",
       "input": "cam1.10:80",
-      "url": "http://cam1.10:80"
+      "error": "the address is not [http:// or https://]host:port"
     },
     {
       "note": "empty labels",
@@ -554,6 +559,51 @@
       "note": "a non-ASCII letter",
       "input": "h\u00e9:1",
       "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label of one digit",
+      "input": "a.1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label of digits with a leading zero",
+      "input": "foo.09:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a hex last label",
+      "input": "a.0x1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a hex last label in upper case",
+      "input": "a.0X1F:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label of 0x alone",
+      "input": "a.0x:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a single hex label",
+      "input": "0xff:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label that is not a number (0x and a non-hex letter)",
+      "input": "a.0xg:80",
+      "url": "http://a.0xg:80"
+    },
+    {
+      "note": "a last label that mixes digits and letters",
+      "input": "cam.1a:80",
+      "url": "http://cam.1a:80"
+    },
+    {
+      "note": "a numeric label that is not the last",
+      "input": "10.cam:80",
+      "url": "http://10.cam:80"
     }
   ]
 }

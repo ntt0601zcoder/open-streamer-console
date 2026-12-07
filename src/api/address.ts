@@ -13,7 +13,9 @@
  *     255 with no leading zero;
  *   - a DNS name: labels of letters, digits and '-', 1 to 63 each, not
  *     starting or ending with '-', no empty label or trailing dot, at
- *     most 253 characters;
+ *     most 253 characters, and a last label that is no number (all
+ *     digits, or 0x and hex digits): a browser's URL parser reads such a
+ *     host as IPv4 and refuses it;
  * - the port is 1 to 65535, required, and loses leading zeros;
  * - there is no path, query, userinfo or trailing '/'.
  */
@@ -23,6 +25,9 @@ const SHAPE = /^(?:([A-Za-z]+):\/\/)?(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):([0-9]{
 const ASCII_SPACE = /^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g;
 const OCTET = /^(?:0|[1-9][0-9]{0,2})$/;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+// A last label the WHATWG host parser takes for an IPv4 number ("ends in a
+// number"), on a lower-cased host.
+const NUMERIC = /^(?:[0-9]+|0x[0-9a-f]*)$/;
 
 function validHost(host: string): boolean {
   if (host.startsWith('[')) {
@@ -38,7 +43,8 @@ function validHost(host: string): boolean {
     const parts = host.split('.');
     return parts.length === 4 && parts.every((p) => OCTET.test(p) && Number(p) <= 255);
   }
-  return host.length <= 253 && host.split('.').every((l) => LABEL.test(l));
+  const labels = host.split('.');
+  return host.length <= 253 && labels.every((l) => LABEL.test(l)) && !NUMERIC.test(labels[labels.length - 1] ?? '');
 }
 
 /** The address as scheme://host:port, or the rule it breaks (never the text). */
