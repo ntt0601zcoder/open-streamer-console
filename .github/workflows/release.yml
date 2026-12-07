@@ -1,0 +1,79 @@
+name: Release
+
+# R-CN17. A v2.* tag runs CI's jobs (ci.yml) on the tagged commit, then packs
+# the site verify built (never a rebuild, I-10) into
+# open-streamer-console-<tag>-site.tar.gz, builds osconsole for four
+# platforms with that site embedded, writes SHA256SUMS and publishes a
+# GitHub release, a prerelease for -rc.N. The server pins the tarball by the
+# sha256 in SHA256SUMS (R-CN2, osconsolesync). Actions are pinned as in
+# ci.yml.
+
+on:
+  push:
+    tags: ["v2.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: the tag is a release version, and package.json's
+        run: |
+          if ! printf '%s\n' "$TAG" | grep -Eqx 'v2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?'; then
+            echo "release: the tag is not v2.MINOR.PATCH or v2.MINOR.PATCH-rc.N (R-CN18)"
+            exit 1
+          fi
+          version="v$(jq -r .version package.json)"
+          if [ "$TAG" != "$version" ]; then
+            echo "release: the tag is not package.json's version ($version)"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site/
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: pack the site
+        run: |
+          mkdir dist
+          sh scripts/pack.sh "$TAG" dist
+      - name: build osconsole
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            os=${target%/*}
+            arch=${target#*/}
+            ext=
+            if [ "$os" = windows ]; then ext=.exe; fi
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$TAG" \
+              -o "dist/osconsole-$TAG-$os-$arch$ext" ./cmd/osconsole
+          done
+          test "$(./dist/osconsole-$TAG-linux-amd64 -version)" = "osconsole $TAG"
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=
+          case $TAG in *-rc.*) pre=--prerelease ;; esac
+          gh release create "$TAG" dist/* --verify-tag $pre --title "$TAG" \
+            --notes "Open Streamer console $TAG. Pin the site tarball by its line in SHA256SUMS (osconsolesync -version $TAG -sha256 <hash>)."

@@ -9,3 +9,6 @@ playwright-report/
 # line keeps one written beside it out too.
 .e2e-bin/
 e2e-env.json
+# `go build ./cmd/osconsole` writes the binary at the root.
+/osconsole
+/osconsole.exe
