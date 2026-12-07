@@ -1,0 +1,219 @@
+import { bindSession, type Credential, retryAfterOf } from './client';
+import type { components } from './schema';
+
+/**
+ * The in-memory session (R-CN7). The Basic credential is the one `let`
+ * below: never exported, never stored, never logged. It reaches the client
+ * only through the binding made at load. Closing the tab or reloading
+ * signs out.
+ */
+
+export type Role = 'viewer' | 'editor' | 'token';
+
+export interface ServerChoice {
+  name: string | null;
+  /** scheme://host:port, no trailing slash. */
+  url: string;
+  sameOrigin: boolean;
+  kind: 'this' | 'listed' | 'typed';
+}
+
+export interface Session {
+  server: ServerChoice;
+  user: string;
+  role: Role;
+  streams: string[] | null;
+  version: string;
+  endpoints: components['schemas']['Endpoints'];
+}
+
+export type SignInErrorKind = 'credentials' | 'throttled' | 'unreachable' | 'mixed-content' | 'unsupported';
+
+/** Why a sign-in failed; message is the text R-CN7 gives the user. */
+export class SignInError extends Error {
+  readonly kind: SignInErrorKind;
+  readonly retryAfter?: number;
+
+  constructor(kind: SignInErrorKind, message: string, retryAfter?: number) {
+    super(message);
+    this.name = 'SignInError';
+    this.kind = kind;
+    if (retryAfter !== undefined) this.retryAfter = retryAfter;
+  }
+}
+
+export type SignOutReason = 'user' | 'expired' | 'idle' | 'switch';
+
+export const SIGN_IN_TIMEOUT_MS = 10_000;
+
+// The one place the Basic credential lives: a new object per sign-in.
+let credential: Credential | null = null;
+let session: Session | null = null;
+const listeners = new Set<(s: Session | null, reason?: SignOutReason) => void>();
+
+bindSession({
+  current: () => credential,
+  expired: () => signOut('expired'),
+});
+
+function notify(reason?: SignOutReason) {
+  for (const cb of [...listeners]) cb(session, reason);
+}
+
+/** The Basic header value of user:password, UTF-8 encoded. */
+function basic(user: string, password: string): string {
+  const bytes = new TextEncoder().encode(`${user}:${password}`);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return `Basic ${btoa(bin)}`;
+}
+
+function serverLabel(server: ServerChoice): string {
+  return server.name ?? server.url;
+}
+
+function crossOrigin(server: ServerChoice): boolean {
+  try {
+    return new URL(server.url).origin !== location.origin;
+  } catch {
+    return true;
+  }
+}
+
+function unreachable(server: ServerChoice): SignInError {
+  let msg = `Can't reach ${serverLabel(server)}.`;
+  if (crossOrigin(server)) {
+    msg +=
+      ` If this console isn't served by that server, add ${location.origin} to server.api.cors.origins on it` +
+      ' (and keep Content-Type and the methods the console uses in server.api.cors), then restart it.';
+  }
+  return new SignInError('unreachable', msg);
+}
+
+const ROLES: readonly Role[] = ['viewer', 'editor', 'token'];
+
+/** The Session of a /me document, or null when it is not one. */
+function sessionOf(server: ServerChoice, me: unknown): Session | null {
+  if (typeof me !== 'object' || me === null) return null;
+  const m = me as Record<string, unknown>;
+  const streams = m.streams;
+  if (
+    typeof m.name !== 'string' ||
+    !ROLES.includes(m.role as Role) ||
+    typeof m.version !== 'string' ||
+    typeof m.endpoints !== 'object' ||
+    m.endpoints === null ||
+    !(streams === null || (Array.isArray(streams) && streams.every((s) => typeof s === 'string')))
+  ) {
+    return null;
+  }
+  return {
+    server,
+    user: m.name,
+    role: m.role as Role,
+    streams: streams as string[] | null,
+    version: m.version,
+    endpoints: m.endpoints as Session['endpoints'],
+  };
+}
+
+/**
+ * Signs in to server with GET /api/v1/me (R-CN7): Basic, credentials
+ * 'omit', cache 'no-store', a 10 s timeout and no X-Requested-By. On 200
+ * the credential is kept in memory and the session is published.
+ */
+export async function signIn(server: ServerChoice, user: string, password: string): Promise<Session> {
+  if (location.protocol === 'https:' && server.url.startsWith('http:')) {
+    throw new SignInError(
+      'mixed-content',
+      "This console is served over HTTPS, so the browser won't connect to an http:// server.",
+    );
+  }
+  const header = basic(user, password);
+  let res: Response;
+  try {
+    res = await fetch(`${server.url}/api/v1/me`, {
+      method: 'GET',
+      headers: { Authorization: header },
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
+    });
+  } catch {
+    throw unreachable(server);
+  }
+  switch (res.status) {
+    case 200:
+      break;
+    case 401:
+      throw new SignInError('credentials', "That user name and password don't match.");
+    case 429: {
+      const n = retryAfterOf(res.headers.get('Retry-After'));
+      throw new SignInError(
+        'throttled',
+        n === undefined ? 'Too many attempts. Try again in a few seconds.' : `Too many attempts. Try again in ${n} s.`,
+        n,
+      );
+    }
+    case 404:
+      throw unsupported();
+    default:
+      throw new SignInError('unreachable', `${serverLabel(server)} answered ${res.status}. Try again later.`);
+  }
+  let me: unknown;
+  try {
+    me = await res.json();
+  } catch {
+    // A body that is cut off or is not JSON: some other web server.
+    throw unsupported();
+  }
+  const s = sessionOf(server, me);
+  if (s === null) throw unsupported();
+  credential = { base: server.url, authorization: header };
+  session = s;
+  notify();
+  return s;
+}
+
+function unsupported(): SignInError {
+  return new SignInError(
+    'unsupported',
+    "This server doesn't support this console. Use the console it serves at /console/.",
+  );
+}
+
+/** Drops the credential and the session, and tells every listener why. Signed out already, it does nothing. */
+export function signOut(reason: SignOutReason): void {
+  if (session === null && credential === null) return;
+  credential = null;
+  session = null;
+  notify(reason);
+}
+
+export function currentSession(): Session | null {
+  return session;
+}
+
+/** Calls cb on every sign-in (with the session) and sign-out (null and the reason); returns the unsubscribe. */
+export function onSession(cb: (s: Session | null, reason?: SignOutReason) => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+/**
+ * Whether a password sent to url crosses the network in clear (R-CN7,
+ * I-5): http: and the host not loopback (127.0.0.0/8, ::1, localhost).
+ */
+export function cleartext(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return !url.trim().toLowerCase().startsWith('https:');
+  }
+  if (u.protocol !== 'http:') return false;
+  const h = u.hostname;
+  return !(h === 'localhost' || h === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h));
+}

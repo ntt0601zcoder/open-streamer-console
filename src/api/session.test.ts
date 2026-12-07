@@ -1,0 +1,176 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { hangUntilAborted, headerOf, json, ME, mockFetch, SERVER } from '../test/http';
+import { api } from './client';
+import { cleartext, currentSession, onSession, SignInError, signIn, signOut } from './session';
+
+const PASSWORD = 'correct horse';
+const B64 = btoa(`alice:${PASSWORD}`);
+
+afterEach(() => {
+  signOut('user');
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+async function failure(p: Promise<unknown>): Promise<SignInError> {
+  try {
+    await p;
+  } catch (e) {
+    expect(e).toBeInstanceOf(SignInError);
+    return e as SignInError;
+  }
+  throw new Error('signIn did not fail');
+}
+
+describe('signIn', () => {
+  it('sends Basic, credentials omit, no-store and no X-Requested-By', async () => {
+    const { calls } = mockFetch(() => json(200, ME));
+    const s = await signIn(SERVER, 'alice', PASSWORD);
+    expect(calls).toHaveLength(1);
+    const [c] = calls;
+    expect(c?.url).toBe('http://10.0.0.5:8081/api/v1/me');
+    expect(c?.init.method).toBe('GET');
+    expect(headerOf(c?.init ?? {}, 'Authorization')).toBe(`Basic ${B64}`);
+    expect(headerOf(c?.init ?? {}, 'X-Requested-By')).toBeNull();
+    expect(c?.init.credentials).toBe('omit');
+    expect(c?.init.cache).toBe('no-store');
+    expect(c?.init.signal).toBeInstanceOf(AbortSignal);
+    expect(s).toEqual({
+      server: SERVER,
+      user: 'alice',
+      role: 'editor',
+      streams: ['cam1'],
+      version: '2.0.0',
+      endpoints: ME.endpoints,
+    });
+    expect(currentSession()).toBe(s);
+  });
+
+  it('encodes a non-ASCII password as UTF-8', async () => {
+    const { calls } = mockFetch(() => json(200, ME));
+    await signIn(SERVER, 'ålice', 'pässwörd');
+    const bytes = new TextEncoder().encode('ålice:pässwörd');
+    expect(headerOf(calls[0]?.init ?? {}, 'Authorization')).toBe(`Basic ${btoa(String.fromCharCode(...bytes))}`);
+  });
+
+  it('never stores the credential', async () => {
+    mockFetch(() => json(200, ME));
+    await signIn(SERVER, 'alice', PASSWORD);
+    const stores = [localStorage, sessionStorage];
+    for (const st of stores) {
+      for (let i = 0; i < st.length; i++) {
+        const v = `${st.key(i)}=${st.getItem(st.key(i) ?? '')}`;
+        expect(v).not.toContain(PASSWORD);
+        expect(v).not.toContain(B64);
+      }
+    }
+    const doc = JSON.stringify(currentSession());
+    expect(doc).not.toContain(PASSWORD);
+    expect(doc).not.toContain(B64);
+    expect(document.cookie).toBe('');
+  });
+
+  it('maps 401 to credentials, 429 to throttled, TypeError to unreachable and 404 to unsupported', async () => {
+    mockFetch(() => json(401, { error: { code: 'unauthorized', message: 'x' } }));
+    let e = await failure(signIn(SERVER, 'alice', 'bad'));
+    expect(e.kind).toBe('credentials');
+    expect(e.message).toBe("That user name and password don't match.");
+
+    mockFetch(() => json(429, {}, { 'Retry-After': '7' }));
+    e = await failure(signIn(SERVER, 'alice', 'bad'));
+    expect(e.kind).toBe('throttled');
+    expect(e.retryAfter).toBe(7);
+    expect(e.message).toBe('Too many attempts. Try again in 7 s.');
+
+    mockFetch(() => json(429, {}));
+    e = await failure(signIn(SERVER, 'alice', 'bad'));
+    expect(e.retryAfter).toBeUndefined();
+    expect(e.message).toBe('Too many attempts. Try again in a few seconds.');
+
+    mockFetch(() => json(429, {}, { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' }));
+    e = await failure(signIn(SERVER, 'alice', 'bad'));
+    expect(e.retryAfter).toBeUndefined();
+
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    e = await failure(signIn(SERVER, 'alice', PASSWORD));
+    expect(e.kind).toBe('unreachable');
+    expect(e.message).toBe(
+      "Can't reach Lab. If this console isn't served by that server, add http://localhost:3000 to " +
+        'server.api.cors.origins on it (and keep Content-Type and the methods the console uses in ' +
+        'server.api.cors), then restart it.',
+    );
+    expect(e.message).not.toContain(PASSWORD);
+
+    mockFetch(() => json(404, { error: { code: 'not_found', message: 'not found' } }));
+    e = await failure(signIn(SERVER, 'alice', PASSWORD));
+    expect(e.kind).toBe('unsupported');
+    expect(e.message).toBe("This server doesn't support this console. Use the console it serves at /console/.");
+    expect(currentSession()).toBeNull();
+  });
+
+  it('gives a same-origin server no CORS advice, and other statuses and bodies their kinds', async () => {
+    const here = { name: null, url: location.origin, sameOrigin: true, kind: 'this' as const };
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    let e = await failure(signIn(here, 'alice', PASSWORD));
+    expect(e.message).toBe("Can't reach http://localhost:3000.");
+
+    mockFetch(() => json(500, {}));
+    e = await failure(signIn(SERVER, 'alice', PASSWORD));
+    expect(e.kind).toBe('unreachable');
+    expect(e.message).toBe('Lab answered 500. Try again later.');
+
+    mockFetch(() => new Response('<html>', { status: 200 }));
+    expect((await failure(signIn(SERVER, 'alice', PASSWORD))).kind).toBe('unsupported');
+
+    mockFetch(() => json(200, { name: 'alice', role: 'root', streams: null, version: '1', endpoints: {} }));
+    expect((await failure(signIn(SERVER, 'alice', PASSWORD))).kind).toBe('unsupported');
+    expect(currentSession()).toBeNull();
+  });
+
+  it('a sign-in that gets no answer in 10 s is unreachable', async () => {
+    const timeouts = new AbortController();
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeouts.signal);
+    mockFetch((_url, init) => hangUntilAborted(init));
+    const p = failure(signIn(SERVER, 'alice', PASSWORD));
+    await Promise.resolve();
+    expect(spy).toHaveBeenCalledWith(10_000);
+    timeouts.abort(new DOMException('timed out', 'TimeoutError'));
+    expect((await p).kind).toBe('unreachable');
+  });
+});
+
+describe('signOut', () => {
+  it('clears and notifies with the reason', async () => {
+    mockFetch(() => json(200, ME));
+    const seen: [unknown, unknown][] = [];
+    const off = onSession((s, r) => seen.push([s, r]));
+    const s = await signIn(SERVER, 'alice', PASSWORD);
+    signOut('idle');
+    expect(currentSession()).toBeNull();
+    expect(seen).toEqual([
+      [s, undefined],
+      [null, 'idle'],
+    ]);
+    signOut('user');
+    expect(seen).toHaveLength(2);
+    off();
+    await signIn(SERVER, 'alice', PASSWORD);
+    expect(seen).toHaveLength(2);
+    await expect(api('/api/v1/streams')).resolves.toMatchObject({ status: 200 });
+    signOut('user');
+    // The credential is gone with the session.
+    await expect(api('/api/v1/streams')).rejects.toMatchObject({ code: 'signed-out' });
+  });
+});
+
+describe('cleartext', () => {
+  it('is http: to a host that is not loopback', () => {
+    expect(cleartext('http://10.0.0.5:1')).toBe(true);
+    expect(cleartext('http://h.example:8080')).toBe(true);
+    for (const u of ['http://127.0.0.2:1', 'http://[::1]:1', 'http://localhost:1', 'https://10.0.0.5:1']) {
+      expect(cleartext(u)).toBe(false);
+    }
+    expect(cleartext('not a url')).toBe(true);
+    expect(cleartext('https:// broken')).toBe(false);
+  });
+});
