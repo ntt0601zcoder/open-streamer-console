@@ -19,9 +19,10 @@
 //  4. starts osconsole B with OPENSTREAMER_CONSOLE_SERVERS=smoke=<api>, an
 //     origin the server does not list;
 //  5. writes the env contract (mode 0600);
-//  6. on SIGTERM or SIGINT stops every process group, then fails (exit 1)
-//     if any process's output holds a sentinel, or if the edit stream's
-//     header value left the config file (the secret round trip).
+//  6. on SIGTERM or SIGINT stops every process group (SIGKILL after 10 s),
+//     then fails (exit 1) if any process's output holds a sentinel or the
+//     work directory's path, or if the edit stream's header value, template
+//     prot's passphrase or the token secret left the config file.
 //
 // The temporary directory is made under $TMPDIR and removed at exit. No
 // message names a host path or a secret.
@@ -146,6 +147,7 @@ type harness struct {
 	sentinels map[string]string // value -> what it is, for messages
 	config    string
 	header    string
+	kept      []string // secrets that must still be in the config file at stop
 }
 
 // proc is a started child: its process group and everything it printed.
@@ -207,6 +209,7 @@ func (h *harness) start(ctx context.Context, serverBin, consoleBin, fixtures, ou
 	h.sentinels[tokenSecret] = "sessions.token_secret"
 	h.sentinels[h.header] = "the edit stream's header value"
 	h.sentinels[passphrase] = "template prot's srt_passphrase"
+	h.kept = []string{h.header, passphrase, tokenSecret}
 
 	dirs := map[string]string{}
 	for _, d := range []string{"conf", "media", "dvr", "assets"} {
@@ -403,24 +406,44 @@ func (h *harness) spawn(name, bin string, argv, env []string, fromStdout bool) (
 	return p, lines, nil
 }
 
-// stopAll sends SIGTERM to every process group, waits, then kills what is left.
+// stopAll sends SIGTERM to every process group and, after stopLimit, SIGKILL
+// to every group still running.
 func (h *harness) stopAll() {
-	for _, p := range h.procs {
+	stopProcs(h.procs, stopLimit)
+}
+
+// stopProcs sends SIGTERM to each process group, then waits for each process.
+// When limit runs out, every group gets SIGKILL at once, so a process that
+// ignores SIGTERM can never hold the stop past limit plus the time a killed
+// process takes to go.
+func stopProcs(procs []*proc, limit time.Duration) {
+	for _, p := range procs {
 		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGTERM)
 	}
-	deadline := time.After(stopLimit)
-	for _, p := range h.procs {
-		select {
-		case <-p.done:
-		case <-deadline:
-			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-			<-p.done
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	fired := false
+	for _, p := range procs {
+		if !fired {
+			select {
+			case <-p.done:
+				continue
+			case <-timer.C:
+				fired = true
+				for _, q := range procs {
+					_ = syscall.Kill(-q.cmd.Process.Pid, syscall.SIGKILL)
+				}
+			}
 		}
+		<-p.done
 	}
 }
 
-// check fails when a process printed a sentinel, or when the edit stream's
-// header value is gone from the config file.
+// check fails when a process printed a sentinel or the work directory (a
+// host path), or when a secret the specs keep is gone from the config file:
+// the edit stream's header value (the secret round trip), template prot's
+// passphrase and sessions.token_secret (masks written back by the config
+// and stream editors).
 func (h *harness) check() int {
 	code := 0
 	for _, p := range h.procs {
@@ -431,16 +454,22 @@ func (h *harness) check() int {
 				code = 1
 			}
 		}
+		if h.work != "" && strings.Contains(text, h.work) {
+			fmt.Fprintf(os.Stderr, "harness: %s printed a host path (the work directory)\n", p.name)
+			code = 1
+		}
 	}
 	if h.config != "" {
 		b, err := os.ReadFile(h.config)
-		switch {
-		case err != nil:
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "harness: cannot read the server config back")
-			code = 1
-		case !bytes.Contains(b, []byte(h.header)):
-			fmt.Fprintln(os.Stderr, "harness: the edit stream's header value is no longer in the config file: a save dropped a secret")
-			code = 1
+			return 1
+		}
+		for _, v := range h.kept {
+			if !bytes.Contains(b, []byte(v)) {
+				fmt.Fprintf(os.Stderr, "harness: %s is no longer in the config file: a save dropped a secret\n", h.sentinels[v])
+				code = 1
+			}
 		}
 	}
 	return code

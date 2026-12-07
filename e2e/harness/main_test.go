@@ -4,8 +4,11 @@ import (
 	"crypto/pbkdf2"
 	"crypto/sha256"
 	"encoding/base64"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // TestHashPassword checks the server's format: pbkdf2-sha256$600000$<salt>$<key>,
@@ -67,5 +70,82 @@ func TestConfigTextQuotes(t *testing.T) {
 	}
 	if strings.Contains(text, "pw-0123456789") {
 		t.Error("the config holds a password, not its hash")
+	}
+}
+
+// TestStopProcsKillsWhatIgnoresTerm starts two processes that ignore
+// SIGTERM: stopProcs must SIGKILL both once the limit runs out, not wait on
+// the second forever.
+func TestStopProcsKillsWhatIgnoresTerm(t *testing.T) {
+	h := &harness{work: t.TempDir()}
+	script := `trap '' TERM; echo ready; while :; do sleep 0.1; done`
+	for range 2 {
+		_, lines, err := h.spawn("stubborn", "/bin/sh", []string{"-c", script}, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-lines:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the child never said ready")
+		}
+	}
+	// A failing run leaves no stubborn child behind.
+	t.Cleanup(func() {
+		for _, p := range h.procs {
+			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+		}
+	})
+	const limit = 500 * time.Millisecond
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		stopProcs(h.procs, limit)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit + 5*time.Second):
+		t.Fatal("stopProcs did not return within the limit plus 5 s")
+	}
+	if took := time.Since(start); took < limit {
+		t.Errorf("stopProcs returned after %v, before the limit: SIGTERM should not have stopped them", took)
+	}
+	for _, p := range h.procs {
+		select {
+		case <-p.done:
+		default:
+			t.Error("a process is still running")
+		}
+	}
+}
+
+// TestCheckFlagsHostPathsAndDroppedSecrets checks the stop-time checks.
+func TestCheckFlagsHostPathsAndDroppedSecrets(t *testing.T) {
+	dir := t.TempDir()
+	cfg := dir + "/c.yaml"
+	if err := os.WriteFile(cfg, []byte("token_secret: \"s3cret-token\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{
+		work:      dir,
+		config:    cfg,
+		sentinels: map[string]string{"s3cret-token": "sessions.token_secret", "pass-x": "the passphrase"},
+		kept:      []string{"s3cret-token"},
+	}
+	p := &proc{name: "openstreamer"}
+	p.write([]byte("level=INFO msg=started\n"))
+	h.procs = []*proc{p}
+	if h.check() != 0 {
+		t.Fatal("a clean run failed the check")
+	}
+	h.kept = append(h.kept, "pass-x")
+	if h.check() == 0 {
+		t.Error("a passphrase missing from the config passed the check")
+	}
+	h.kept = h.kept[:1]
+	p.write([]byte("msg=opened file=" + dir + "/x\n"))
+	if h.check() == 0 {
+		t.Error("a host path in the output passed the check")
 	}
 }
