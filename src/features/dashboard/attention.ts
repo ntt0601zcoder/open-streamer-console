@@ -55,9 +55,14 @@ function withSince(a: Attention, since: string | null | undefined): Attention {
 
 function streamItems(st: Status, out: [number, Attention][]) {
   if (st.state === 'no_input' || st.state === 'backoff') {
-    const err = st.last_error !== undefined && st.last_error !== '' ? `: ${redactText(st.last_error)}` : '';
+    // An error older than the running generation is not why it is down now:
+    // the line then gives no error and counts from the generation's start.
+    const stale =
+      st.last_error_at !== undefined && st.since !== null && Date.parse(st.last_error_at) < Date.parse(st.since);
+    const err = !stale && st.last_error !== undefined && st.last_error !== '' ? `: ${redactText(st.last_error)}` : '';
     const a: Attention = { kind: 'stream', state: st.state, text: `${st.name}${err}`, href: streamHref(st.name) };
-    out.push([st.state === 'no_input' ? TIER.noInput : TIER.backoff, withSince(a, st.last_error_at ?? st.since)]);
+    const since = stale ? st.since : (st.last_error_at ?? st.since);
+    out.push([st.state === 'no_input' ? TIER.noInput : TIER.backoff, withSince(a, since)]);
   }
   for (const p of st.pushes ?? []) {
     if (!pushFailing(p)) continue;

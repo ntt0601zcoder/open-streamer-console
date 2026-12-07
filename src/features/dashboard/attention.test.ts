@@ -44,6 +44,37 @@ describe('attention', () => {
     ]);
   });
 
+  it('an error older than the generation is left out, and the age counts from the generation', () => {
+    const items = attention({
+      ...quiet,
+      statuses: [
+        status('cam7', {
+          state: 'no_input',
+          since: '2026-12-07T11:59:00Z',
+          last_error: 'input 1: timeout',
+          last_error_at: '2026-12-06T14:00:00Z',
+        }),
+        status('cam8', {
+          state: 'backoff',
+          since: null,
+          last_error: 'transcoder: exit 1',
+          last_error_at: '2026-12-06T14:00:00Z',
+        }),
+      ],
+    });
+    expect(items).toEqual([
+      { kind: 'stream', state: 'no_input', text: 'cam7', href: '/streams/cam7', since: '2026-12-07T11:59:00Z' },
+      // Between generations there is nothing newer to compare with: the error stands.
+      {
+        kind: 'stream',
+        state: 'backoff',
+        text: 'cam8: transcoder: exit 1',
+        href: '/streams/cam8',
+        since: '2026-12-06T14:00:00Z',
+      },
+    ]);
+  });
+
   it('a stream name is encoded in its link, and a last error is redacted', () => {
     const [item] = attention({
       ...quiet,
