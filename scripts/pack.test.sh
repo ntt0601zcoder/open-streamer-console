@@ -42,6 +42,8 @@ fixture() {
 	printf '{}\n' >"$r/site/.vite/manifest.json"
 	printf 'hidden\n' >"$r/site/assets/.hidden.js"
 	printf 'dot\n' >"$r/site/assets/.dot/x.js"
+	printf '#!/bin/sh\n' >"$r/site/assets/run.sh"
+	chmod 755 "$r/site/assets/run.sh"
 	ln "$r/site/a.txt" "$r/site/assets/hard-link.txt"
 	chmod 600 "$r/site/assets/app-1.js"
 	chmod 664 "$r/site/a/b"
@@ -80,6 +82,7 @@ site/a/b
 site/assets/
 site/assets/app-1.js
 site/assets/hard-link.txt
+site/assets/run.sh
 site/assets/sub/
 site/assets/sub/b.css
 site/fonts/
@@ -102,6 +105,9 @@ if awk '$1 ~ /^d/ && $1 != "drwxr-xr-x" { exit 1 } $1 ~ /^-/ && $1 != "-rw-r--r-
 	ok "modes 0755 and 0644"
 else bad "modes:
 $(cat "$tmp/listing")"; fi
+if [ "$(awk '$6 == "site/assets/run.sh" { print $1 }' "$tmp/listing")" = "-rw-r--r--" ]; then
+	ok "an executable file is packed as 0644"
+else bad "an executable file is not packed as 0644"; fi
 if awk '$2 != "0/0" || $4 != "1970-01-01" || $5 != "00:00" { exit 1 }' "$tmp/listing"; then
 	ok "owner 0/0 and mtime 0"
 else bad "owners or mtimes:
@@ -118,7 +124,7 @@ blocks=$(($(wc -c <"$tmp/site.tar") / 512))
 i=0
 flags=""
 while [ "$i" -lt "$blocks" ]; do
-	m=$(dd if="$tmp/site.tar" bs=512 skip="$i" count=1 2>/dev/null | dd bs=1 skip=257 count=5 2>/dev/null)
+	m=$(dd if="$tmp/site.tar" bs=512 skip="$i" count=1 2>/dev/null | dd bs=1 skip=257 count=5 2>/dev/null | tr -d '\000')
 	if [ "$m" = "ustar" ]; then
 		f=$(dd if="$tmp/site.tar" bs=512 skip="$i" count=1 2>/dev/null | dd bs=1 skip=156 count=1 2>/dev/null)
 		flags="$flags$f"
@@ -129,7 +135,7 @@ while [ "$i" -lt "$blocks" ]; do
 		i=$((i + 1))
 	fi
 done
-if [ "$(printf '%s' "$flags" | tr -d '05')" = "" ] && [ ${#flags} -eq 14 ]; then
+if [ "$(printf '%s' "$flags" | tr -d '05')" = "" ] && [ ${#flags} -eq 15 ]; then
 	ok "typeflags are 0 and 5 only ($flags)"
 else bad "typeflags $flags"; fi
 

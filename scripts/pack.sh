@@ -9,7 +9,9 @@
 #     are left out, as osconsolesync -from-dir leaves them out;
 #   - ustar format, so no PAX header, global or not;
 #   - reproducible: names sorted bytewise, mtime 0, owner and group 0,
-#     modes 0644 and 0755, and gzip -n (M-12).
+#     every file 0644 and every directory 0755 (an execute bit is dropped),
+#     and gzip -n (M-12). tar's --mode cannot tell a file from a directory,
+#     so the tree is copied into a work directory and its modes set there.
 #
 # usage: sh scripts/pack.sh VERSION OUTDIR [ROOT]
 #          write OUTDIR/open-streamer-console-VERSION-site.tar.gz from
@@ -77,11 +79,22 @@ name="open-streamer-console-$version-site.tar.gz"
 # status is checked on its own.
 work=$(mktemp -d "$out/.pack-XXXXXX") || fail "OUTDIR: not writable"
 trap 'rm -rf "$work"' EXIT
-find site -name '.*' -prune -o -print0 >"$work/names" || fail "site/ cannot be read"
-LC_ALL=C sort -z "$work/names" >"$work/sorted" || fail "the names cannot be sorted"
-LC_ALL=C tar --format=ustar --null --no-recursion --verbatim-files-from -T "$work/sorted" \
+find site -name '.*' -prune -o -print >"$work/names" || fail "site/ cannot be read"
+mkdir "$work/stage" || fail "OUTDIR: not writable"
+while IFS= read -r n; do
+	if [ -d "$n" ]; then
+		mkdir -p "$work/stage/$n" || fail "the work directory cannot be written"
+	else
+		cp "$n" "$work/stage/$n" || fail "site/ cannot be copied"
+	fi
+done <"$work/names"
+find "$work/stage/site" -type d -exec chmod 0755 {} + || fail "the work directory cannot be written"
+find "$work/stage/site" -type f -exec chmod 0644 {} + || fail "the work directory cannot be written"
+# Names hold no newline (refused above), so the list converts to NULs as is.
+tr '\n' '\0' <"$work/names" | LC_ALL=C sort -z >"$work/sorted" || fail "the names cannot be sorted"
+LC_ALL=C tar -C "$work/stage" --format=ustar --null --no-recursion --verbatim-files-from -T "$work/sorted" \
 	--sort=name --hard-dereference --mtime=@0 --owner=0 --group=0 --numeric-owner \
-	--mode='u=rwX,go=rX' -cf "$work/site.tar" || fail "tar failed"
+	-cf "$work/site.tar" || fail "tar failed"
 gzip -n -9 <"$work/site.tar" >"$work/site.tar.gz" || fail "gzip failed"
 mv -f "$work/site.tar.gz" "$out/$name" || fail "OUTDIR: the tarball cannot be written"
 echo "$out/$name"
