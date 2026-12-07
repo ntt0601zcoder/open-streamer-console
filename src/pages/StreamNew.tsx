@@ -54,7 +54,7 @@ export function StreamNew() {
   // The prefill is read once; the query leaves the address so it does not follow to other pages.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on mount only.
   useEffect(() => {
-    if (new URLSearchParams(search).has('input')) navigate('/new-stream?', { replace: true });
+    if (new URLSearchParams(search).has('input')) navigate('/new-stream', { replace: true });
   }, []);
 
   const change = (d: Stream) => {

@@ -91,6 +91,9 @@ describe('useHashRoute', () => {
     navigateHash('/sessions?direction=publish', { replace: true });
     expect(history.length).toBe(before + 1);
     expect(location.hash).toBe('#/sessions?direction=publish');
+    // An emptied query drops its '?'.
+    navigateHash('/new-stream?', { replace: true });
+    expect(location.hash).toBe('#/new-stream');
   });
 
   it('the app opens a page whose hash carries a query', async () => {

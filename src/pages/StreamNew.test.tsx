@@ -79,8 +79,8 @@ describe('StreamNew', () => {
     const { calls } = server();
     const { history } = renderUi(<StreamNew />, { path: '/new-stream?input=movies%3A%2F%2Fclips%2Fa.mp4' });
     expect(screen.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue('movies://clips/a.mp4');
-    // The query leaves the address once read.
-    expect(history.at(-1)).toBe('/new-stream?');
+    // The query leaves the address once read, with no '?' left behind.
+    expect(history.at(-1)).toBe('/new-stream');
     await nameIt('cam1');
     await waitFor(() => expect(history.at(-1)).toBe('/streams/cam1'));
     const put = calls.find((c) => c.init.method === 'PUT');

@@ -48,7 +48,8 @@ export function navigateHash(
 ) {
   const oldURL = location.href;
   const url = new URL(oldURL);
-  url.hash = `/${to.replace(PREFIX, '')}`;
+  // An empty query leaves no bare '?' behind: "/new-stream?" is "/new-stream".
+  url.hash = `/${to.replace(PREFIX, '').replace(/\?$/, '')}`;
   history[replace ? 'replaceState' : 'pushState'](state, '', url.href);
   dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: url.href }));
 }
