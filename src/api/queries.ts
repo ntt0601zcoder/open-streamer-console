@@ -79,12 +79,22 @@ function query(params: Record<string, string | number | undefined>): string {
   return s === '' ? '' : `?${s}`;
 }
 
-function useApi<T>(tail: QueryKeyTail, path: string): UseQueryResult<T> {
+/** How often a live view (the rundown, Streams) reads again while its tab is visible. */
+export const POLL_MS = 5_000;
+
+/** A read's options: live reads again every POLL_MS while the tab is visible, never while hidden. */
+export interface ReadOptions {
+  live?: boolean;
+}
+
+function useApi<T>(tail: QueryKeyTail, path: string, o: ReadOptions = {}): UseQueryResult<T> {
   const s = useSession();
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
     queryFn: async ({ signal }) => (await api<T>(path, { signal })).data,
     enabled: s !== null,
+    refetchInterval: o.live === true ? POLL_MS : false,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -114,16 +124,17 @@ export type ConfigStatus = Got<'/api/v1/config/status'>;
 export type Webhooks = Got<'/api/v1/webhooks'>;
 
 export const useMe = () => useApi<Me>(['me'], '/api/v1/me');
-export const useStreams = () => useApi<StreamList>(['streams'], '/api/v1/streams');
-export const useStatuses = () => useApi<StatusList>(['status'], '/api/v1/status');
+export const useStreams = (o?: ReadOptions) => useApi<StreamList>(['streams'], '/api/v1/streams', o);
+export const useStatuses = (o?: ReadOptions) => useApi<StatusList>(['status'], '/api/v1/status', o);
 export const useStream = (name: string) => useVersioned<Stream>(['stream', name], `/api/v1/streams/${seg(name)}`);
 export const useResolved = (name: string) =>
   useApi<Stream>(['resolved', name], `/api/v1/streams/${seg(name)}/resolved`);
 export const useStatus = (name: string) => useApi<Status>(['status', name], `/api/v1/streams/${seg(name)}/status`);
-export const useSessions = (filter: SessionsFilter = {}) =>
+export const useSessions = (filter: SessionsFilter = {}, o?: ReadOptions) =>
   useApi<SessionList>(
     ['sessions', filter],
     `/api/v1/sessions${query({ stream: filter.stream, output: filter.output, direction: filter.direction, limit: filter.limit })}`,
+    o,
   );
 export const useDvr = (name: string, range: DvrRange = {}) =>
   useApi<DvrInfo>(
@@ -138,5 +149,5 @@ export const useVodDir = (mount: string, dir = '') =>
     `/api/v1/vod/${seg(mount)}/files${query({ dir: dir === '' ? undefined : dir })}`,
   );
 export const useConfig = () => useVersioned<string>(['config'], '/api/v1/config');
-export const useConfigStatus = () => useApi<ConfigStatus>(['config-status'], '/api/v1/config/status');
-export const useWebhooks = () => useApi<Webhooks>(['webhooks'], '/api/v1/webhooks');
+export const useConfigStatus = (o?: ReadOptions) => useApi<ConfigStatus>(['config-status'], '/api/v1/config/status', o);
+export const useWebhooks = (o?: ReadOptions) => useApi<Webhooks>(['webhooks'], '/api/v1/webhooks', o);

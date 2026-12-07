@@ -8,6 +8,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/ui.css';
 import './styles/shell.css';
+import './styles/streams.css';
 
 export function mount(el: Element): Root {
   applyTheme(readPrefs().theme);

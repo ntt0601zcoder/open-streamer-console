@@ -1,0 +1,259 @@
+/* The Streams list and the rundown (R-CN15). Plain CSS on the tokens. */
+
+.mono {
+  font-family: var(--mono);
+  font-size: 0.95em;
+}
+
+/* Streams: the filter bar over a full-width table. */
+.streams {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.toolbar-search {
+  flex: 1 1 22ch;
+  max-width: 40ch;
+}
+
+.toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.toolbar-field .input {
+  width: auto;
+  font-weight: 400;
+}
+
+.toolbar-count {
+  color: var(--muted);
+}
+
+.toolbar-end {
+  margin-left: auto;
+  text-decoration: none;
+}
+
+.stream-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.stream-table td {
+  vertical-align: middle;
+}
+
+.st-name {
+  white-space: nowrap;
+}
+
+.st-name a {
+  margin-right: var(--space-2);
+  font-weight: 600;
+}
+
+.st-input {
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-served {
+  max-width: 24ch;
+  overflow-wrap: anywhere;
+}
+
+.st-error {
+  max-width: 48ch;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.st-actions {
+  width: 1%;
+  text-align: right;
+}
+
+.btn--compact {
+  min-height: var(--target);
+  padding: 0 var(--space-2);
+}
+
+/* A runtime stream: made by a publish, held in memory, no record. */
+.badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px dashed var(--off);
+  border-radius: 2px;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.table-empty-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Narrow screens drop the input and alias columns rather than scroll the page sideways. */
+@media (max-width: 1100px) {
+  .stream-table .st-input,
+  .stream-table .st-served {
+    display: none;
+  }
+}
+
+/* A phone keeps state, name, viewers and Delete; the table may scroll inside its box, never the page. */
+@media (max-width: 720px) {
+  .stream-table .st-template,
+  .stream-table .st-error {
+    display: none;
+  }
+
+  .streams .table-wrap {
+    overflow-x: auto;
+  }
+
+  .stream-table th,
+  .stream-table td {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+  }
+
+  .stream-table .st-name {
+    white-space: normal;
+  }
+}
+
+/* The rundown: a running order of trouble, then one line of what is on air. */
+.rundown {
+  gap: var(--space-5);
+}
+
+.attn {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.rundown-title {
+  font-size: var(--fs-21);
+}
+
+.attn-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--off);
+}
+
+.attn-line {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, max-content) 1fr auto;
+  align-items: baseline;
+  gap: var(--space-4);
+  max-width: none;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  font-size: var(--fs-16);
+}
+
+.attn-mark {
+  min-width: 7.5rem;
+}
+
+.attn-icon {
+  display: inline-flex;
+  vertical-align: -2px;
+}
+
+.attn-icon[data-tone="tally"] {
+  color: var(--tally);
+}
+
+.attn-icon[data-tone="standby"] {
+  color: var(--standby);
+}
+
+.attn-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.attn-since {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.attn-more {
+  padding-left: var(--space-3);
+}
+
+.rundown-clear {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-21);
+  font-weight: 700;
+}
+
+.onair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--off);
+  border-bottom: 1px solid var(--off);
+  font-size: var(--fs-16);
+}
+
+.onair-title {
+  font-size: var(--fs-16);
+}
+
+.onair-counts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A drawn dot between counts: empty content, so a screen reader says nothing. */
+.onair-counts li + li::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin: 0 var(--space-3);
+  border-radius: 50%;
+  background: var(--muted);
+  vertical-align: middle;
+}
+
+@media (max-width: 640px) {
+  .attn-line {
+    grid-template-columns: auto 1fr auto;
+    gap: var(--space-3);
+  }
+
+  .attn-mark {
+    min-width: 0;
+  }
+}

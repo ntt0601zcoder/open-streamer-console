@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { status, streamList } from '../../test/streams';
+import { buildRows, STATE_ORDER, stateRank } from './rows';
+
+describe('buildRows', () => {
+  it('a runtime row has kind runtime and its template', () => {
+    const rows = buildRows(streamList([{ name: 'cam1' }], [{ name: 'live-a', template: 'pub' }]), [
+      status('cam1'),
+      status('live-a', { runtime: true, template: 'pub' }),
+    ]);
+    expect(rows.map((r) => [r.name, r.kind, r.template])).toEqual([
+      ['cam1', 'configured', undefined],
+      ['live-a', 'runtime', 'pub'],
+    ]);
+    expect(rows[1]?.disabled).toBe(false);
+  });
+
+  it('a runtime stream the status knows before /streams does is still a runtime row', () => {
+    const rows = buildRows(streamList([]), [status('live-b', { runtime: true, template: 'pub' })]);
+    expect(rows).toMatchObject([{ name: 'live-b', kind: 'runtime', template: 'pub' }]);
+  });
+
+  it('a status for a configured name that /streams no longer lists is dropped', () => {
+    expect(buildRows(streamList([]), [status('gone')])).toEqual([]);
+  });
+
+  it('a disabled stream is state disabled', () => {
+    const rows = buildRows(streamList([{ name: 'cam1', disabled: true, template: 't' }]), [
+      status('cam1', { state: 'stopped' }),
+    ]);
+    expect(rows[0]).toMatchObject({ state: 'disabled', disabled: true, template: 't' });
+  });
+
+  it('viewers sums status.sessions', () => {
+    const rows = buildRows(streamList([{ name: 'cam1' }]), [
+      status('cam1', { sessions: { hls: 3, dash: 0, rtmp: 2 } }),
+    ]);
+    expect(rows[0]?.viewers).toBe(5);
+  });
+
+  it('no status yet is stopped', () => {
+    const rows = buildRows(streamList([{ name: 'cam1' }]), []);
+    expect(rows[0]).toEqual({
+      name: 'cam1',
+      kind: 'configured',
+      disabled: false,
+      state: 'stopped',
+      served: [],
+      viewers: 0,
+    });
+  });
+
+  it('the active input, the served names and the last error, redacted', () => {
+    const rows = buildRows(streamList([{ name: 'cam1' }]), [
+      status('cam1', {
+        active_input: 1,
+        inputs: ['rtmp://a/x', 'rtsp://u:pw@b/y?token=t'],
+        served: ['cam1', 'cam1-alias'],
+        last_error: 'input 2: dial rtsp://u:pw@b/y: timeout',
+      }),
+    ]);
+    expect(rows[0]?.activeInput).toBe('rtsp://xxxxx@b/y?token=xxxxx');
+    expect(rows[0]?.served).toEqual(['cam1', 'cam1-alias']);
+    expect(rows[0]?.lastError).toBe('input 2: dial rtsp://xxxxx@b/y: timeout');
+  });
+
+  it('no active input is none', () => {
+    const rows = buildRows(streamList([{ name: 'cam1' }]), [status('cam1', { active_input: -1 })]);
+    expect(rows[0]?.activeInput).toBeUndefined();
+  });
+
+  it('rows are by name, in natural order, across both kinds', () => {
+    const rows = buildRows(streamList([{ name: 'cam10' }, { name: 'cam2' }], [{ name: 'a', template: 't' }]), []);
+    expect(rows.map((r) => r.name)).toEqual(['a', 'cam2', 'cam10']);
+  });
+
+  it('state rank puts trouble first', () => {
+    expect([...STATE_ORDER].sort((x, y) => stateRank(x) - stateRank(y))).toEqual([
+      'no_input',
+      'backoff',
+      'starting',
+      'running',
+      'stopped',
+      'disabled',
+    ]);
+  });
+});

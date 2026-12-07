@@ -1,0 +1,157 @@
+import type { ConfigStatus, Status, Webhooks } from '../../api/queries';
+import { redactText } from '../../lib/redact';
+
+export type WebhooksStatus = Webhooks;
+
+/**
+ * One line of the rundown's "Needs attention" (R-CN15). text says what is
+ * wrong on its own; href is the page that shows more; since is when it
+ * began, when the server says. A stream line also carries its state, for
+ * its tally lamp.
+ */
+export interface Attention {
+  kind: 'stream' | 'push' | 'load' | 'stale' | 'restart' | 'cert' | 'webhook';
+  text: string;
+  href?: string;
+  since?: string;
+  state?: 'no_input' | 'backoff';
+}
+
+/** A certificate this close to its end, or closer, needs attention. */
+export const CERT_WARN_DAYS = 14;
+/** How many restart keys a line names before it counts the rest. */
+const RESTART_NAMED = 5;
+const DAY_MS = 86_400_000;
+
+/**
+ * The severity tiers, most severe first. A stream with no input is off
+ * air; an expired certificate refuses every TLS client; backoff is still
+ * trying; then what can't run, what isn't delivered, what blocks an edit,
+ * what will expire, and what waits for a restart.
+ */
+const TIER = {
+  noInput: 0,
+  certExpired: 1,
+  backoff: 2,
+  load: 3,
+  push: 4,
+  stale: 5,
+  cert: 6,
+  webhook: 7,
+  restart: 8,
+} as const;
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const streamHref = (name: string) => `/streams/${encodeURIComponent(name)}`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function withSince(a: Attention, since: string | null | undefined): Attention {
+  if (since !== null && since !== undefined && since !== '') a.since = since;
+  return a;
+}
+
+function streamItems(st: Status, out: [number, Attention][]) {
+  if (st.state === 'no_input' || st.state === 'backoff') {
+    const err = st.last_error !== undefined && st.last_error !== '' ? `: ${redactText(st.last_error)}` : '';
+    const a: Attention = { kind: 'stream', state: st.state, text: `${st.name}${err}`, href: streamHref(st.name) };
+    out.push([st.state === 'no_input' ? TIER.noInput : TIER.backoff, withSince(a, st.last_error_at ?? st.since)]);
+  }
+  for (const p of st.pushes ?? []) {
+    // Failures count since the start; a push publishing again has recovered.
+    if (p.failures === 0 || p.state === 'publishing') continue;
+    const err = p.last_error !== undefined && p.last_error !== '' ? `: ${redactText(p.last_error)}` : '';
+    out.push([
+      TIER.push,
+      {
+        kind: 'push',
+        text: `${st.name}: the push to ${redactText(p.target)} is failing (${plural(p.failures, 'failure', 'failures')})${err}`,
+        href: streamHref(st.name),
+      },
+    ]);
+  }
+}
+
+function configItems(c: ConfigStatus, now: Date, out: [number, Attention][]) {
+  for (const e of c.load_errors) {
+    out.push([TIER.load, { kind: 'load', text: `Not loaded: ${redactText(e)}`, href: '/config' }]);
+  }
+  if (c.last_reload_error !== undefined && c.last_reload_error !== '') {
+    const a: Attention = {
+      kind: 'load',
+      text: `The last reload failed: ${redactText(c.last_reload_error)}`,
+      href: '/config',
+    };
+    out.push([TIER.load, withSince(a, c.last_reload_at)]);
+  }
+  if (c.stale) {
+    out.push([
+      TIER.stale,
+      { kind: 'stale', text: 'The config file changed on disk: reload it before the next edit.', href: '/config' },
+    ]);
+  }
+  if (c.restart_required.length > 0) {
+    const named = c.restart_required.slice(0, RESTART_NAMED).join(', ');
+    const rest = c.restart_required.length - RESTART_NAMED;
+    out.push([
+      TIER.restart,
+      {
+        kind: 'restart',
+        text: `Restart the server to apply: ${named}${rest > 0 ? ` and ${rest} more` : ''}`,
+        href: '/config',
+      },
+    ]);
+  }
+  const cert = c.certificate;
+  if (cert !== undefined) {
+    const end = new Date(cert.not_after);
+    const left = end.getTime() - now.getTime();
+    if (left <= 0) {
+      out.push([TIER.certExpired, { kind: 'cert', text: `The TLS certificate expired ${day(end)}` }]);
+    } else if (left <= CERT_WARN_DAYS * DAY_MS) {
+      out.push([TIER.cert, { kind: 'cert', text: `The TLS certificate expires ${day(end)}` }]);
+    }
+    if (cert.last_error !== undefined && cert.last_error !== '') {
+      out.push([
+        TIER.cert,
+        { kind: 'cert', text: `The TLS certificate failed to reload: ${redactText(cert.last_error)}` },
+      ]);
+    }
+  }
+}
+
+function webhookItems(w: WebhooksStatus, out: [number, Attention][]) {
+  for (const t of w.targets) {
+    if (t.disabled || t.last_error_at === undefined) continue;
+    // Failing: its latest attempt failed, so no delivery has ended since.
+    if (t.last_delivered_at !== undefined && Date.parse(t.last_delivered_at) >= Date.parse(t.last_error_at)) continue;
+    const err = t.last_error !== undefined && t.last_error !== '' ? `: ${redactText(t.last_error)}` : '';
+    out.push([
+      TIER.webhook,
+      { kind: 'webhook', text: `Webhook ${t.name} is failing${err}`, href: '/webhooks', since: t.last_error_at },
+    ]);
+  }
+}
+
+/**
+ * What needs an operator, most severe first (R-CN15): streams with no
+ * input or in backoff, failing pushes, entries that did not load and a
+ * failed reload, a stale config file, a certificate within
+ * CERT_WARN_DAYS of its end (or past it, or failing to reload), failing
+ * webhook targets, and keys waiting for a restart. Within a tier the
+ * order is the input's (statuses come sorted by name). Every server text
+ * is redacted again (R-CN9).
+ */
+export function attention(s: {
+  statuses: Status[];
+  config: ConfigStatus;
+  webhooks: WebhooksStatus;
+  now: Date;
+}): Attention[] {
+  const out: [number, Attention][] = [];
+  for (const st of s.statuses) streamItems(st, out);
+  configItems(s.config, s.now, out);
+  webhookItems(s.webhooks, out);
+  // Array.prototype.sort is stable, so each tier keeps the input's order.
+  return out.sort((a, b) => a[0] - b[0]).map(([, a]) => a);
+}

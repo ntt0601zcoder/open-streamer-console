@@ -162,6 +162,10 @@ fieldset {
   white-space: nowrap;
 }
 
+.lamp svg {
+  flex: none;
+}
+
 .lamp[data-tone="program"] svg {
   color: var(--program);
 }

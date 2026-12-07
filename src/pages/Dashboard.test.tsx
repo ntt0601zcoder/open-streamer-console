@@ -1,0 +1,158 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { queryClient } from '../api/queries';
+import { signOut } from '../api/session';
+import { json, mockFetch } from '../test/http';
+import { renderUi, signInAs } from '../test/render';
+import { configStatus, status, webhooks } from '../test/streams';
+import { Dashboard, MAX_SHOWN } from './Dashboard';
+
+afterEach(() => {
+  signOut('user');
+  queryClient.clear();
+});
+
+type Answers = {
+  statuses?: ReturnType<typeof status>[];
+  config?: ReturnType<typeof configStatus>;
+  hooks?: ReturnType<typeof webhooks>;
+  publishers?: number;
+};
+
+const counts = () =>
+  within(screen.getByRole('region', { name: 'On air' }))
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+
+function serve(a: Answers | (() => Answers)) {
+  return mockFetch((url) => {
+    const x = typeof a === 'function' ? a() : a;
+    const path = new URL(url).pathname + new URL(url).search;
+    if (path === '/api/v1/status') return json(200, { streams: x.statuses ?? [] });
+    if (path === '/api/v1/config/status') return json(200, x.config ?? configStatus());
+    if (path === '/api/v1/webhooks') return json(200, x.hooks ?? webhooks());
+    if (path === '/api/v1/sessions?direction=publish&limit=1')
+      return json(200, { sessions: [], total: x.publishers ?? 0 });
+    return json(404, { error: { code: 'not_found', message: 'no' } });
+  });
+}
+
+describe('Dashboard', () => {
+  it('Needs attention (n) then the On air line', async () => {
+    await signInAs('editor');
+    const { calls } = serve({
+      statuses: [
+        status('cam1', { sessions: { hls: 1000, dash: 204 } }),
+        status('cam2', { state: 'starting' }),
+        status('cam7', { state: 'no_input', last_error: 'input 1: timeout' }),
+        status('off', { state: 'stopped' }),
+      ],
+      config: configStatus({ stale: true }),
+      publishers: 3,
+    });
+    renderUi(<Dashboard />);
+    const heading = await screen.findByRole('heading', { name: 'Needs attention (2)' });
+    const list = screen.getByRole('list', { name: 'Needs attention' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('no input');
+    expect(within(items[0] as HTMLElement).getByRole('link', { name: 'cam7: input 1: timeout' })).toHaveAttribute(
+      'href',
+      '/streams/cam7',
+    );
+    expect(within(items[1] as HTMLElement).getByRole('link', { name: /config file changed/ })).toHaveAttribute(
+      'href',
+      '/config',
+    );
+    const onAir = screen.getByRole('region', { name: 'On air' });
+    await waitFor(() => expect(counts()).toEqual(['1 running', '1 starting', '1,204 viewers', '3 publishers']));
+    expect(heading.compareDocumentPosition(onAir) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // One status read for every stream, never one per stream.
+    expect(calls.filter((c) => c.url.includes('/streams/'))).toHaveLength(0);
+    expect(calls.filter((c) => c.url.endsWith('/api/v1/status'))).toHaveLength(1);
+  });
+
+  it('nothing to attend: "All streams are on air."', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')], publishers: 1 });
+    renderUi(<Dashboard />);
+    expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Needs attention/ })).toBeNull();
+    await waitFor(() => expect(counts()).toEqual(['1 running', '0 starting', '0 viewers', '1 publisher']));
+  });
+
+  it('no streams at all says so, with New stream for an editor', async () => {
+    await signInAs('editor');
+    serve({});
+    renderUi(<Dashboard />);
+    expect(await screen.findByText('No streams yet.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New stream' })).toHaveAttribute('href', '/new-stream');
+  });
+
+  it('a viewer sees config items without a link to the editor-only Config page', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')], config: configStatus({ restart_required: ['server.tls'] }) });
+    renderUi(<Dashboard />);
+    const item = await screen.findByText('Restart the server to apply: server.tls');
+    expect(item.closest('a')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Restart/ })).toBeNull();
+  });
+
+  it('the list is bounded: past MAX_SHOWN it counts the rest', async () => {
+    await signInAs('viewer');
+    const many = Array.from({ length: MAX_SHOWN + 7 }, (_, i) =>
+      status(`s${String(i).padStart(3, '0')}`, { state: 'no_input' }),
+    );
+    serve({ statuses: many });
+    renderUi(<Dashboard />);
+    expect(await screen.findByRole('heading', { name: `Needs attention (${MAX_SHOWN + 7})` })).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Needs attention' })).getAllByRole('listitem')).toHaveLength(
+      MAX_SHOWN,
+    );
+    expect(screen.getByRole('link', { name: '7 more: see Streams' })).toHaveAttribute('href', '/streams');
+  });
+
+  it('a failed read keeps the last rundown and says the server is unreachable', async () => {
+    await signInAs('viewer');
+    let up = true;
+    const real = serve(() => ({ statuses: [status('cam1')] }));
+    real.spy.mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!up) throw new TypeError('Failed to fetch');
+      const path = new URL(url).pathname;
+      if (path === '/api/v1/status') return json(200, { streams: [status('cam1')] });
+      if (path === '/api/v1/config/status') return json(200, configStatus());
+      if (path === '/api/v1/webhooks') return json(200, webhooks());
+      return json(200, { sessions: [], total: 0 });
+    });
+    const { client } = renderUi(<Dashboard />);
+    expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
+    up = false;
+    await client.refetchQueries();
+    expect(await screen.findByRole('alert')).toHaveTextContent("Can't reach the server.");
+    expect(screen.getByText('All streams are on air.')).toBeInTheDocument();
+  });
+
+  it('a first read that fails shows the error with Retry', async () => {
+    await signInAs('viewer');
+    const { calls } = mockFetch(() => json(500, { error: { code: 'internal', message: 'the server failed' } }));
+    renderUi(<Dashboard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('the server failed');
+    const before = calls.length;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+  });
+
+  it('a change in the count is announced, politely', async () => {
+    await signInAs('viewer');
+    let broken = false;
+    serve(() => ({ statuses: [status('cam1', broken ? { state: 'no_input' } : {})] }));
+    const { client } = renderUi(<Dashboard />);
+    expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
+    broken = true;
+    await client.refetchQueries();
+    await screen.findByRole('heading', { name: 'Needs attention (1)' });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Needs attention: 1'));
+  });
+});
