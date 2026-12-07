@@ -203,17 +203,28 @@ describe('PlayPanel', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('no MSE + open: native HLS plays, and DASH says it cannot', async () => {
+  it('no MSE + open: DASH is not offered, and HLS plays natively', async () => {
     vi.stubGlobal('MediaSource', undefined);
     vi.stubGlobal('ManagedMediaSource', undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
     const user = userEvent.setup();
     renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, dash: true })} status={status()} />);
+    expect(screen.queryByRole('radio', { name: 'DASH' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'HLS (fMP4)' })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: 'HLS (TS)' }));
     await user.click(screen.getByRole('button', { name: 'Play' }));
-    expect(lastPlayer()?.src.type).toBe('hls');
-    await user.click(screen.getByRole('button', { name: 'Stop' }));
-    await user.click(screen.getByRole('radio', { name: 'DASH' }));
+    expect(lastPlayer()?.src).toEqual({ type: 'hls', url: 'http://10.0.0.5:8080/live/cam1/hls/index.m3u8' });
+    // The DASH URL is still listed, for an external player.
+    expect(screen.getByText('http://10.0.0.5:8080/live/cam1/cmaf/index.mpd')).toBeInTheDocument();
+  });
+
+  it('no MSE + a DASH-only open stream: the reason, and no Play', async () => {
+    vi.stubGlobal('MediaSource', undefined);
+    vi.stubGlobal('ManagedMediaSource', undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    renderUi(<PlayPanel name="cam1" resolved={stream({ dash: true })} status={status()} />);
     expect(screen.getByText(/can't play DASH in the page/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
   });

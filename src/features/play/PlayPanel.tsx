@@ -41,13 +41,16 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   const names = status.served !== undefined && status.served.length > 0 ? status.served : [name];
   const [chosenName, setChosenName] = useState(names[0] ?? name);
   const as = names.includes(chosenName) ? chosenName : (names[0] ?? name);
-  const offered = IN_PAGE.filter((k) => outputs.includes(k.output));
+  const support = useMemo(detectSupport, []);
+  // The formats the stream serves, then those this browser can play: a format with no
+  // engine is never offered, so a choice can't strand the panel on it, and it never mints.
+  const served = IN_PAGE.filter((k) => outputs.includes(k.output));
+  const offered = served.filter((k) => chooseEngine({ type: k.type, needsToken, ...support }) !== 'none');
   const [chosenKind, setChosenKind] = useState<InPage | undefined>(offered[0]?.kind);
   const current = offered.find((k) => k.kind === chosenKind) ?? offered[0];
   // 0 while stopped; each Play takes the next number, so Play again remounts (and mints anew).
   const [run, setRun] = useState(0);
   const [mintOpen, setMintOpen] = useState(false);
-  const support = useMemo(detectSupport, []);
 
   if (session === null) return <section className="play" aria-labelledby={headingId} />;
 
@@ -66,13 +69,13 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
 
   let blocked: string | null = null;
   if (outputs.length === 0) blocked = "Every output of this stream is off, so it doesn't play anywhere.";
-  else if (current === undefined)
+  else if (served.length === 0)
     blocked =
       "HLS and DASH are off for this stream, so it can't play in the page. Use a URL below in an external player.";
   else if (needsToken && !editor) blocked = NEEDS_TOKEN;
-  // Before Play: a browser that can't run this player gets no preview token minted for nothing.
-  else if (chooseEngine({ type: current.type, needsToken, ...support }) === 'none')
-    blocked = noEngineText(current.type, needsToken);
+  // No format this browser can play: say why before any Play, so no token is minted for nothing.
+  else if (current === undefined)
+    blocked = noEngineText(served.some((k) => k.type === 'hls') ? 'hls' : 'dash', needsToken);
   else if (currentUrl === undefined) blocked = NO_HTTP;
   else if (currentUrl.blockedReason !== undefined) blocked = currentUrl.blockedReason;
 

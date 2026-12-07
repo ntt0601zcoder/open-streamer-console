@@ -131,6 +131,9 @@ describe('MintDialog', () => {
     expect(calls).toHaveLength(0);
     await user.selectOptions(select, 'cam2');
     expect(within(select).queryByRole('option', { name: 'Choose a stream' })).toBeNull();
+    // Once a stream of the list is chosen, the hint about cam9 is gone.
+    expect(screen.queryByText(/You can't mint for cam9/)).toBeNull();
+    expect(select).not.toHaveAccessibleDescription(/cam9/);
     await user.click(screen.getByRole('button', { name: 'Mint' }));
     await screen.findByText(TOKEN);
     expect(calls[0]?.url).toBe('http://10.0.0.5:8081/api/v1/streams/cam2/token');

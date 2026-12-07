@@ -9,7 +9,7 @@ import { formatDateTime } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { ALL_OUTPUTS, KIND_LABEL, mediaHost, playUrls, publishUrls } from '../play/urls';
 import { checkMint, MAX_TTL_SEC, type MintAction, mintErrorText, mintToken, TEXT } from './mint';
-import './tokens.css';
+import './mint.css';
 
 const DEFAULT_TTL_SEC = 3600;
 
@@ -155,7 +155,7 @@ export function MintPanel({
       {list !== null && list.length > 0 ? (
         <Field
           label="Stream"
-          {...(outside
+          {...(outside && stream === ''
             ? { hint: `You can't mint for ${initial}: it isn't one of your streams. Choose one of yours.` }
             : {})}
           {...(errors.stream === undefined ? {} : { error: errors.stream })}
