@@ -119,6 +119,16 @@ describe('StreamTable', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 of 5 streams'));
   });
 
+  it('under StrictMode, mounting says nothing; a filter change says the count once', async () => {
+    await signInAs('viewer');
+    const user = userEvent.setup();
+    renderUi(<StreamTable rows={ROWS} />, { strict: true });
+    await act(async () => {});
+    expect(screen.getByRole('status').textContent).toBe('');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'State' }), 'no_input');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 of 5 streams'));
+  });
+
   it('sort by name and state', async () => {
     await signInAs('viewer');
     const user = userEvent.setup();

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { queryClient } from '../api/queries';
@@ -194,6 +194,15 @@ describe('Dashboard', () => {
     const before = calls.length;
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+  });
+
+  it('under StrictMode, the first rundown is not announced', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1', { state: 'no_input' })] });
+    renderUi(<Dashboard />, { strict: true });
+    await screen.findByRole('heading', { name: 'Needs attention (1)' });
+    await act(async () => {});
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('a change in the count is announced, politely', async () => {

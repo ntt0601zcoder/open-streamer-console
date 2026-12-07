@@ -182,15 +182,16 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
   const count = countText(shown.length, rows.length);
   const countRef = useRef(count);
   countRef.current = count;
-  const first = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: says the count when the filter changes, not on each refresh.
+  // The count is said when the filter changes, not on a refresh and not on
+  // mount: the effect compares the filter with the one last said, so
+  // StrictMode's second run of the mount effect says nothing either.
+  const filterKey = `${q}\n${state}\n${kind}`;
+  const saidFor = useRef(filterKey);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (saidFor.current === filterKey) return;
+    saidFor.current = filterKey;
     announce(countRef.current);
-  }, [q, state, kind, announce]);
+  }, [filterKey, announce]);
 
   const onSort = useCallback(
     (key: SortKey) =>
