@@ -90,6 +90,12 @@ export function Slate({ session, page, feed }: { session: Session; page: string;
               {notice}
             </p>
           )}
+          {feed === 'paused-full' && !sharedFeed() && (
+            <p className="slate-notice" data-tone="info">
+              <Icon name="info" />
+              {PER_TAB_FEED_WARNING}
+            </p>
+          )}
         </div>
       )}
     </header>

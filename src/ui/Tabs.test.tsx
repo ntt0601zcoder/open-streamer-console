@@ -19,6 +19,9 @@ describe('Tabs', () => {
     expect(a).toHaveAttribute('aria-selected', 'true');
     expect(a).toHaveAttribute('tabindex', '0');
     expect(b).toHaveAttribute('tabindex', '-1');
+    // Only the rendered panel is pointed at.
+    expect(a).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
+    expect(b).not.toHaveAttribute('aria-controls');
     expect(screen.getByRole('tabpanel', { name: 'Overview' })).toHaveTextContent('Overview panel');
     expect(screen.queryByText('Document panel')).toBeNull();
 

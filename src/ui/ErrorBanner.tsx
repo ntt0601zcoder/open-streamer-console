@@ -1,14 +1,9 @@
 import { ApiError } from '../api/client';
 import { useSession } from '../api/queries';
 import type { Role } from '../api/session';
-import { redactUrl } from '../lib/redact';
+import { redactText } from '../lib/redact';
 import { Button } from './Button';
 import { Icon } from './icons';
-
-/** Masks every URL secret in free text (R-CN9: every error shown passes through redactUrl). */
-function redactText(s: string): string {
-  return s.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, (u) => redactUrl(u));
-}
 
 /** The text to show for err: R-CN7's 403 wording, else its message, redacted. */
 export function messageOf(err: unknown, role: Role | undefined): string {

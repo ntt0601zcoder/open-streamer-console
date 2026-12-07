@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MASK, redactUrl, SECRET_NAMES, SECRET_PARTS, secretName } from './redact';
+import { MASK, redactText, redactUrl, SECRET_NAMES, SECRET_PARTS, secretName } from './redact';
 
 describe('redactUrl', () => {
   it('masks token= in a query', () => {
@@ -121,5 +121,14 @@ describe('secretName', () => {
   it('follows the server words', () => {
     for (const n of ['token', 'TOKEN', 'passphrase', 'api_key', 'sig', 'jwt']) expect(secretName(n)).toBe(true);
     for (const n of ['name', 'dur', 'm', 'r', 'from', 'streamid']) expect(secretName(n)).toBe(false);
+  });
+});
+
+describe('redactText', () => {
+  it('masks every URL inside free text and leaves the rest', () => {
+    expect(redactText('input 1: rtmp://h/live?token=abc timed out; see http://u:p@h:1/x')).toBe(
+      'input 1: rtmp://h/live?token=xxxxx timed out; see http://xxxxx@h:1/x',
+    );
+    expect(redactText('no url here, token=abc')).toBe('no url here, token=abc');
   });
 });

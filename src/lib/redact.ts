@@ -117,3 +117,8 @@ export function redactUrl(u: string): string {
   }
   return out + s.slice(at);
 }
+
+/** Every URL in free text, passed through redactUrl (R-CN9: every message shown is redacted). */
+export function redactText(s: string): string {
+  return s.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, (u) => redactUrl(u));
+}

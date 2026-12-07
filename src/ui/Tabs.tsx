@@ -63,7 +63,8 @@ export function Tabs({
               role="tab"
               id={`${base}-tab-${t.id}`}
               aria-selected={on}
-              aria-controls={`${base}-panel-${t.id}`}
+              // Only the selected panel exists, so only its tab points at one.
+              aria-controls={on ? `${base}-panel-${t.id}` : undefined}
               tabIndex={on ? 0 : -1}
               className="tab"
               onClick={() => choose(t.id, false)}

@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { redactText } from '../lib/redact';
 import { Icon } from './icons';
 
 export type ToastTone = 'ok' | 'warn' | 'error';
@@ -36,7 +37,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toast = useCallback(
-    ({ text, tone = 'ok' }: ToastInput) => {
+    ({ text: raw, tone = 'ok' }: ToastInput) => {
+      // A message may quote a URL from an error; its secrets never reach the page (R-CN9).
+      const text = redactText(raw);
       const id = ++next.current;
       setToasts((ts) => [...ts, { id, text, tone }]);
       if (tone !== 'error')
@@ -49,7 +52,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   // A repeated announcement must still change the region's text to be read.
-  const announce = useCallback((text: string) => setSaid((s) => (s === text ? `${text} ` : text)), []);
+  const announce = useCallback((raw: string) => {
+    const text = redactText(raw);
+    setSaid((s) => (s === text ? `${text}\u00a0` : text));
+  }, []);
 
   useEffect(() => {
     const t = timers.current;

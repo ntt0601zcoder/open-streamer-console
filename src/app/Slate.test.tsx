@@ -176,6 +176,10 @@ describe('Slate', () => {
     const s = await signInAs('editor', LISTED);
     const { rerender } = renderUi(<Slate session={s} page="Streams" feed="paused-full" />);
     expect(screen.getByText('Live updates paused: too many open feeds')).toBeInTheDocument();
+    // jsdom has no Web Locks: the per-tab feed is why the cap bites, so the slate says so (P-9).
+    expect(screen.getByText(PER_TAB_FEED_WARNING)).toBeInTheDocument();
+    rerender(<Slate session={s} page="Streams" feed="unavailable" />);
+    expect(screen.queryByText(PER_TAB_FEED_WARNING)).toBeNull();
     rerender(<Slate session={s} page="Streams" feed="open" />);
     expect(screen.queryByText('Live updates paused: too many open feeds')).toBeNull();
   });

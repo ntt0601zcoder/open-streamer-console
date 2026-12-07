@@ -17,6 +17,12 @@ function Pusher() {
       <button type="button" onClick={() => announce('Upload 50 % done')}>
         say
       </button>
+      <button type="button" onClick={() => toast({ text: 'Failed: srt://h:9999?passphrase=hunter22', tone: 'error' })}>
+        secret
+      </button>
+      <button type="button" onClick={() => announce('Copied http://h/x?token=t0k')}>
+        saysecret
+      </button>
     </>
   );
 }
@@ -48,6 +54,22 @@ describe('Toasts', () => {
     expect(region).toHaveTextContent('Upload 50 % done');
     expect(document.querySelectorAll('[aria-live]')).toHaveLength(1);
     expect(document.querySelectorAll('[role="alert"]')).toHaveLength(0);
+  });
+
+  it('toast and announcement text is redacted (R-CN9)', async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <Pusher />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'secret' }));
+    await user.click(screen.getByRole('button', { name: 'saysecret' }));
+    const region = document.querySelector('[aria-live]') as HTMLElement;
+    expect(region).toHaveTextContent('passphrase=xxxxx');
+    expect(region).toHaveTextContent('token=xxxxx');
+    expect(document.body).not.toHaveTextContent('hunter22');
+    expect(document.body).not.toHaveTextContent('t0k');
   });
 
   it('ok toasts leave on their own; errors stay until dismissed', () => {
