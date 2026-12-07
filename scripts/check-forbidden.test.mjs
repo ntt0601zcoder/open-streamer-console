@@ -100,6 +100,21 @@ describe('check-forbidden', () => {
     expect(found.map((f) => f.line)).toEqual(lines);
   });
 
+  // Plain JavaScript may hold JSX, so .js, .mjs, .cjs and .jsx parse as
+  // JSX; .ts keeps TS, where <T> is a type assertion, not an element.
+  it.each([['src/a.js'], ['src/a.mjs'], ['src/a.cjs'], ['src/a.jsx']])(
+    "parses %s as JSX, so a '/*' in JSX text hides nothing",
+    (path) => {
+      const body = 'export const H = () => <p>Matches src/*.ts files</p>;\nel.innerHTML = s;\n';
+      expect(scan(tree({ [path]: body })).map((f) => f.line)).toEqual([2]);
+    },
+  );
+
+  it('parses .ts as TS, where <T> is a type assertion', () => {
+    const body = 'const n = <number>x; // innerHTML\nconst m = <string>y; /* eval( */ el.innerHTML = s;\n';
+    expect(scan(tree({ 'src/a.ts': body })).map((f) => f.line)).toEqual([2]);
+  });
+
   it('keeps a comment alone in JSX braces visible, erring toward a false positive', () => {
     const found = scan(tree({ 'src/a.tsx': 'export const H = () => <p>{/* innerHTML */}ok</p>;\n' }));
     expect(found.map((f) => f.line)).toEqual([1]);

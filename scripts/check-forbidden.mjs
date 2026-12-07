@@ -46,6 +46,17 @@ function walk(dir, out) {
 }
 
 /**
+ * The parser's mode for a file: TSX for .tsx, TS for .ts (where <T> is a
+ * type assertion, not an element), and JSX for plain JavaScript (.js,
+ * .jsx, .mjs, .cjs), which may hold JSX text that TS mode would misread.
+ */
+export function scriptKind(path) {
+  if (path.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (path.endsWith('.ts')) return ts.ScriptKind.TS;
+  return ts.ScriptKind.JSX;
+}
+
+/**
  * Blanks every comment, keeping line breaks so line numbers hold. The
  * TypeScript parser finds the comments, so a '/*', '//' or quote inside a
  * string, a template, a regular expression or JSX text is never read as
@@ -55,7 +66,7 @@ function walk(dir, out) {
  * visible too: the check errs toward a false positive, never a miss.
  */
 export function stripComments(text, path) {
-  const kind = /\.(tsx|jsx)$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const kind = scriptKind(path);
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
   const jsxText = [];
   const ranges = [];
