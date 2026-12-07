@@ -1,3 +1,5 @@
+import { parseAddress } from '../api/address';
+
 /**
  * The console's only browser storage (R-CN7): the localStorage key
  * osc.prefs, touched by this file alone (check-forbidden). It holds
@@ -20,12 +22,21 @@ export const IDLE_CHOICES: readonly Prefs['idleMinutes'][] = [0, 15, 30, 60, 120
 const str = (v: unknown, max = 512): string | undefined =>
   typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined;
 
+/**
+ * Whether r is a typed address exactly as parseAddress writes it. A recent
+ * address is offered and fetched as stored, so anything else (userinfo, a
+ * path or query, another scheme) is dropped when read.
+ */
+function canonicalAddress(r: unknown): r is string {
+  if (typeof r !== 'string') return false;
+  const p = parseAddress(r);
+  return 'url' in p && p.url === r;
+}
+
 /** p reduced to the known fields, each checked; anything else is dropped. */
 function clean(p: Partial<Record<keyof Prefs, unknown>>): Prefs {
   const out: Prefs = {
-    recent: Array.isArray(p.recent)
-      ? [...new Set(p.recent.map((r) => str(r)).filter((r): r is string => r !== undefined))].slice(0, MAX_RECENT)
-      : [],
+    recent: Array.isArray(p.recent) ? [...new Set(p.recent.filter(canonicalAddress))].slice(0, MAX_RECENT) : [],
     idleMinutes: IDLE_CHOICES.includes(p.idleMinutes as Prefs['idleMinutes'])
       ? (p.idleMinutes as Prefs['idleMinutes'])
       : 0,

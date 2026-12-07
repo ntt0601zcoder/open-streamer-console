@@ -58,4 +58,26 @@ describe('prefs', () => {
     expect(readPrefs()).toEqual({ recent: [], idleMinutes: 0 });
     expect(() => writePrefs({ recent: [], idleMinutes: 15 })).not.toThrow();
   });
+
+  it('keeps only recent addresses exactly as parseAddress writes them', () => {
+    localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({
+        recent: [
+          'http://alice:secret@h:1',
+          'javascript:alert(1)',
+          'http://h:1/?token=abc',
+          'HTTP://H:1',
+          ' http://h:1',
+          'h:1',
+          42,
+          'http://ok:1',
+          'https://[::1]:8443',
+        ],
+      }),
+    );
+    expect(readPrefs().recent).toEqual(['http://ok:1', 'https://[::1]:8443']);
+    writePrefs({ recent: ['http://u:p@h:1', 'http://ok:2'], idleMinutes: 0 });
+    expect(readPrefs().recent).toEqual(['http://ok:2']);
+  });
 });
