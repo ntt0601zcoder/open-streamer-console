@@ -1,9 +1,14 @@
-/** Play and publish sessions. This page is a stub until its task builds it. */
+import { SessionTable } from '../features/sessions/SessionTable';
+
+/**
+ * Play and publish sessions (R-CN13): /sessions with the hash query's
+ * filters, and an editor's kick.
+ */
 export function Sessions() {
   return (
     <section className="page">
       <h1>Sessions</h1>
-      <p className="page-note">This page isn't built yet.</p>
+      <SessionTable />
     </section>
   );
 }

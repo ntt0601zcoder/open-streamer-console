@@ -1,11 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type MouseEvent, useEffect, useRef } from 'react';
 import { Link, Router, useLocation } from 'wouter';
-import { useHashLocation } from 'wouter/use-hash-location';
 import { queryClient, useSession } from '../api/queries';
 import type { Session } from '../api/session';
 import { Login } from '../pages/Login';
 import { ToastProvider } from '../ui/Toasts';
+import { useHashRoute } from './hashLocation';
 import { restartIdle, stopIdle } from './idleControl';
 import { clearKeptRoute } from './kept';
 import { Nav } from './Nav';
@@ -20,7 +20,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <Router hook={useHashLocation}>
+        <Router hook={useHashRoute}>
           <Root />
         </Router>
       </ToastProvider>

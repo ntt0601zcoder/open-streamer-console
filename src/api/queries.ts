@@ -137,10 +137,11 @@ export const useSessions = (filter: SessionsFilter = {}, o?: ReadOptions) =>
     `/api/v1/sessions${query({ stream: filter.stream, output: filter.output, direction: filter.direction, limit: filter.limit })}`,
     o,
   );
-export const useDvr = (name: string, range: DvrRange = {}) =>
+export const useDvr = (name: string, range: DvrRange = {}, o?: ReadOptions) =>
   useApi<DvrInfo>(
     ['dvr', name, range],
     `/api/v1/streams/${seg(name)}/dvr${query({ from: range.from, to: range.to, limit: range.limit })}`,
+    o,
   );
 export const useAssets = () => useApi<AssetList>(['assets'], '/api/v1/assets');
 export const useVodMounts = () => useApi<VodMounts>(['vod'], '/api/v1/vod');

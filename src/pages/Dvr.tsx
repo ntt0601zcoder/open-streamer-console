@@ -1,9 +1,17 @@
-/** A stream's DVR timeline. This page is a stub until its task builds it. */
+import { Link } from 'wouter';
+import { Timeline } from '../features/dvr/Timeline';
+
+/** A stream's DVR timeline and playback (R-CN13). */
 export function Dvr({ name }: { name: string }) {
   return (
     <section className="page">
-      <h1>{name} DVR</h1>
-      <p className="page-note">This page isn't built yet.</p>
+      <div className="dvr-title">
+        <h1>
+          <span className="mono">{name}</span> DVR
+        </h1>
+        <Link href={`/streams/${encodeURIComponent(name)}`}>Back to the stream</Link>
+      </div>
+      <Timeline name={name} />
     </section>
   );
 }

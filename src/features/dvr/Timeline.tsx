@@ -1,0 +1,721 @@
+import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
+import { type DvrInfo, type DvrRange, type Stream, useDvr, useResolved, useSession } from '../../api/queries';
+import { redactText, redactUrl } from '../../lib/redact';
+import { Button } from '../../ui/Button';
+import { ErrorBanner } from '../../ui/ErrorBanner';
+import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
+import { Icon } from '../../ui/icons';
+import { useAnnounce } from '../../ui/Toasts';
+import { chooseEngine, detectSupport, noEngineText, type Support } from '../play/choose';
+import { Player } from '../play/Player';
+import { dvrUrl, type Endpoints, mediaHost, playUrls } from '../play/urls';
+import { NEEDS_TOKEN, PREVIEW_ENDED, usePreviewToken } from '../play/usePreviewToken';
+import { type DvrRangeDoc, RangeTable } from './RangeTable';
+import { scale } from './scale';
+import '../play/play.css';
+import './dvr.css';
+
+export { NEEDS_TOKEN };
+
+/** The longest range /dvr/ plays: dur is 1 to 21600 s. */
+export const MAX_DUR_SEC = 21_600;
+/** At most this many ranges per read (the route's default); truncated says when more matched. */
+export const DVR_LIMIT = 1000;
+
+export type Preset = '1h' | '6h' | '24h' | 'all';
+const PRESETS: readonly { id: Preset; label: string; sec?: number }[] = [
+  { id: '1h', label: '1 h', sec: 3600 },
+  { id: '6h', label: '6 h', sec: 6 * 3600 },
+  { id: '24h', label: '24 h', sec: 24 * 3600 },
+  { id: 'all', label: 'All' },
+];
+
+export const TEXT = {
+  noMedia: 'No media is arriving',
+  off: "DVR is off for this stream, so its recordings don't play. What is on disk ages out by its own retention.",
+  noHls: "HLS is off for this stream, so its recordings don't play in the page.",
+  noHttp: 'This server has no HTTP media listener (server.http.listen), so nothing plays in the page.',
+  cut: 'A range plays at most 6 h, so the selection is cut to its first 6 h.',
+  empty: 'Nothing is recorded in this span.',
+  noResolved: "This stream's settings couldn't be read, so its recordings can't play here.",
+} as const;
+
+/** The query's bounds move once a minute: a key per minute, and a live read every 5 s within it. */
+const ANCHOR_MS = 60_000;
+const NOW_MS = 5_000;
+const DEFAULT_WIDTH = 960;
+/** A press that moves less than this is a click, not a drag. */
+const CLICK_PX = 4;
+
+export interface Selection {
+  /** Unix seconds. */
+  from: number;
+  /** Seconds, 1 to MAX_DUR_SEC. */
+  dur: number;
+  /** The span asked for was longer than MAX_DUR_SEC. */
+  cut: boolean;
+}
+
+/** A selection of [from, to] in milliseconds: whole seconds, at most 6 h, at least 1 s. */
+export function selectionOf(fromMs: number, toMs: number): Selection {
+  const from = Math.floor(Math.min(fromMs, toMs) / 1000);
+  const want = Math.ceil(Math.max(fromMs, toMs) / 1000) - from;
+  return { from, dur: Math.max(1, Math.min(MAX_DUR_SEC, want)), cut: want > MAX_DUR_SEC };
+}
+
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/** The track's width in pixels, for the tick density; a fixed width where nothing measures (tests). */
+function useWidth(el: HTMLElement | null): number {
+  const [w, setW] = useState(DEFAULT_WIDTH);
+  useEffect(() => {
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const cw = entries[0]?.contentRect.width;
+      if (cw !== undefined && cw > 0) setW(cw);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return w;
+}
+
+/** A local date-time field's value, to the second: "2026-12-07T10:05:00". */
+function localValue(sec: number): string {
+  return formatDateTime(new Date(sec * 1000)).replace(' ', 'T');
+}
+
+/** A datetime-local value as Unix seconds; NaN when unreadable. */
+function parseLocal(v: string): number {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d))?/.exec(v);
+  if (m === null) return Number.NaN;
+  const [, y, mo, d, h, mi, s] = m;
+  return Math.floor(new Date(+(y ?? 0), +(mo ?? 1) - 1, +(d ?? 1), +(h ?? 0), +(mi ?? 0), +(s ?? 0)).getTime() / 1000);
+}
+
+type RecState = 'off' | 'idle' | 'stalled' | 'recording';
+
+function recState(info: DvrInfo): RecState {
+  if (!info.enabled) return 'off';
+  if (!info.attached) return 'idle';
+  return info.recording ? 'recording' : 'stalled';
+}
+
+/** The recording's lamp (R-CN15): a shape, a colour and a word. */
+function RecLamp({ state }: { state: RecState }) {
+  const lamp: Record<RecState, { tone: string; word: string; draw: ReactNode }> = {
+    recording: { tone: 'program', word: 'Recording', draw: <circle cx="6" cy="6" r="5" fill="currentColor" /> },
+    stalled: {
+      tone: 'tally',
+      word: TEXT.noMedia,
+      draw: (
+        <>
+          <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="2" />
+          <path d="M4 4l4 4M8 4l-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      ),
+    },
+    idle: {
+      tone: 'off',
+      word: "Not recording: the stream isn't running",
+      draw: <rect x="1.5" y="1.5" width="9" height="9" rx="1" fill="currentColor" />,
+    },
+    off: {
+      tone: 'muted',
+      word: 'DVR is off',
+      draw: <rect x="1" y="5" width="10" height="2" rx="1" fill="currentColor" />,
+    },
+  };
+  const l = lamp[state];
+  return (
+    <span className="lamp dvr-lamp" data-tone={l.tone} data-state={state}>
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+        {l.draw}
+      </svg>
+      <span className="lamp-word">{l.word}</span>
+    </span>
+  );
+}
+
+/** What the archive holds and how it is kept. */
+function Facts({ info }: { info: DvrInfo }) {
+  const dropped = info.dropped.queue + info.dropped.write + info.dropped.empty;
+  return (
+    <dl className="dvr-facts">
+      <div>
+        <dt>On disk</dt>
+        <dd>
+          {formatBytes(info.size_bytes)}
+          {info.max_size_mb > 0 && ` of ${formatBytes(info.max_size_mb * 1024 * 1024)}`}
+        </dd>
+      </div>
+      <div>
+        <dt>Kept for</dt>
+        <dd>{info.retention_hours > 0 ? `${formatCount(info.retention_hours)} h` : '—'}</dd>
+      </div>
+      <div>
+        <dt>Segments</dt>
+        <dd>{formatCount(info.segments)}</dd>
+      </div>
+      {dropped > 0 && (
+        <div>
+          <dt>Dropped segments</dt>
+          <dd>
+            {[
+              info.dropped.queue > 0 && `${formatCount(info.dropped.queue)} behind`,
+              info.dropped.write > 0 && `${formatCount(info.dropped.write)} write failed`,
+              info.dropped.empty > 0 && `${formatCount(info.dropped.empty)} empty`,
+            ]
+              .filter(Boolean)
+              .join(', ')}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+interface Axis {
+  from: number;
+  to: number;
+}
+
+/**
+ * The track: recorded ranges as solid bars, the holes between them
+ * hatched, and, while the stream is attached and no media arrives, a
+ * hollow tail from the newest media to now. A drag selects a span; a
+ * click on a bar selects from there to the bar's end. It is pointer-only
+ * and hidden from assistive tech: the range table and the selection
+ * fields below do the same by keyboard (R-CN16).
+ */
+function Track({
+  info,
+  axis,
+  now,
+  selection,
+  onSelect,
+}: {
+  info: DvrInfo;
+  axis: Axis;
+  now: number;
+  selection: Selection | null;
+  onSelect(s: Selection): void;
+}) {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const width = useWidth(el);
+  const sc = useMemo(() => scale(new Date(axis.from), new Date(axis.to), width), [axis.from, axis.to, width]);
+  const pct = (ms: number) => Math.max(0, Math.min(100, (sc.x(new Date(ms)) / width) * 100));
+  const span = (a: number, b: number) => {
+    const l = pct(a);
+    return { left: `${l}%`, width: `${Math.max(0, pct(b) - l)}%` };
+  };
+  const inView = (a: number, b: number) => b > axis.from && a < axis.to;
+  const drag = useRef<{ x: number; t: number; id: number } | null>(null);
+  const [live, setLive] = useState<{ a: number; b: number } | null>(null);
+
+  const timeAt = (e: PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const f = r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0;
+    return { x: e.clientX, t: axis.from + f * (axis.to - axis.from) };
+  };
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const p = timeAt(e);
+    drag.current = { ...p, id: e.pointerId };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (d === null || d.id !== e.pointerId) return;
+    const p = timeAt(e);
+    if (Math.abs(p.x - d.x) >= CLICK_PX) setLive({ a: d.t, b: p.t });
+  };
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (d === null || d.id !== e.pointerId) return;
+    drag.current = null;
+    setLive(null);
+    const p = timeAt(e);
+    if (Math.abs(p.x - d.x) >= CLICK_PX) {
+      onSelect(selectionOf(d.t, p.t));
+      return;
+    }
+    const hit = info.ranges.find((r) => Date.parse(r.from) <= p.t && p.t < Date.parse(r.to));
+    if (hit !== undefined) onSelect(selectionOf(p.t, Date.parse(hit.to)));
+  };
+  const cancel = () => {
+    drag.current = null;
+    setLive(null);
+  };
+
+  const state = recState(info);
+  const newest = info.newest === undefined ? axis.from : Math.max(axis.from, Date.parse(info.newest));
+  const tailTo = Math.min(now, axis.to);
+  const tail = state === 'stalled' && tailTo > newest;
+  const sel =
+    live !== null
+      ? { a: Math.min(live.a, live.b), b: Math.max(live.a, live.b) }
+      : selection !== null
+        ? { a: selection.from * 1000, b: (selection.from + selection.dur) * 1000 }
+        : null;
+
+  return (
+    <div className="dvr-track-wrap" aria-hidden="true">
+      <div
+        ref={setEl}
+        className="dvr-track"
+        data-testid="dvr-track"
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+      >
+        {info.gaps.map(
+          (g) =>
+            inView(Date.parse(g.start), Date.parse(g.end)) && (
+              <span
+                key={`g${g.start}`}
+                className="dvr-gap"
+                data-kind="gap"
+                style={span(Date.parse(g.start), Date.parse(g.end))}
+              />
+            ),
+        )}
+        {info.ranges.map(
+          (r) =>
+            inView(Date.parse(r.from), Date.parse(r.to)) && (
+              <span
+                key={`r${r.from}`}
+                className="dvr-range"
+                data-kind="range"
+                style={span(Date.parse(r.from), Date.parse(r.to))}
+              />
+            ),
+        )}
+        {tail && <span className="dvr-tail" data-kind="tail" style={span(newest, tailTo)} />}
+        {sel !== null && inView(sel.a, sel.b) && (
+          <span className="dvr-selection" data-kind="selection" style={span(sel.a, sel.b)} />
+        )}
+        {now >= axis.from && now <= axis.to && (
+          <span className="dvr-now" data-kind="now" style={{ left: `${pct(now)}%` }} />
+        )}
+      </div>
+      <div className="dvr-ticks">
+        {sc.ticks.map((t) => (
+          <span key={t.at.getTime()} className="dvr-tick" style={{ left: `${pct(t.at.getTime())}%` }}>
+            {t.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Why a selection cannot play in the page, or null when it can. */
+function blockedOf(o: {
+  info: DvrInfo;
+  resolved: Stream | undefined;
+  resolvedFailed: boolean;
+  support: Support;
+  editor: boolean;
+  host: string;
+  endpoints: Endpoints;
+  name: string;
+  pageHttps: boolean;
+}): string | null {
+  if (!o.info.enabled) return TEXT.off;
+  if (o.resolved === undefined) return o.resolvedFailed ? TEXT.noResolved : 'Reading the stream…';
+  if (o.resolved.outputs?.hls !== true) return TEXT.noHls;
+  const needsToken = o.resolved.outputs.play_auth === true;
+  if (needsToken && !o.editor) return NEEDS_TOKEN;
+  if (chooseEngine({ type: 'hls', needsToken, ...o.support }) === 'none') return noEngineText('hls', needsToken);
+  const http = playUrls({
+    host: o.host,
+    endpoints: o.endpoints,
+    name: o.name,
+    served: ['hls'],
+    pageHttps: o.pageHttps,
+  });
+  const first = http[0];
+  if (first === undefined) return TEXT.noHttp;
+  return first.blockedReason ?? null;
+}
+
+/**
+ * One playback of a selection. A protected stream gets its own 15-minute
+ * preview token (usePreviewToken), held by this component and its Player
+ * only; the page shows the URL redacted.
+ */
+function DvrPreview(p: {
+  name: string;
+  sel: Selection;
+  needsToken: boolean;
+  host: string;
+  endpoints: Endpoints;
+  pageHttps: boolean;
+  onReplay(): void;
+}) {
+  const t = usePreviewToken(p.name, p.needsToken);
+  const [failed, setFailed] = useState(false);
+  if (p.needsToken && t.error !== undefined) {
+    return (
+      <p className="player-error" role="alert">
+        <Icon name="warn" />
+        <span>{t.error}</span>
+      </p>
+    );
+  }
+  if (p.needsToken && t.expired) {
+    return (
+      <div className="play-ended" role="status">
+        <p>{PREVIEW_ENDED}</p>
+        <Button variant="primary" onClick={p.onReplay}>
+          Play again
+        </Button>
+      </div>
+    );
+  }
+  if (p.needsToken && t.token === undefined) {
+    return (
+      <p className="page-note" role="status">
+        Minting a preview token…
+      </p>
+    );
+  }
+  const url = dvrUrl({
+    host: p.host,
+    endpoints: p.endpoints,
+    name: p.name,
+    from: p.sel.from,
+    dur: p.sel.dur,
+    pageHttps: p.pageHttps,
+    ...(t.token === undefined ? {} : { token: t.token }),
+  });
+  return (
+    <div className="play-preview">
+      <Player
+        src={{ type: 'hls', url }}
+        needsToken={p.needsToken}
+        label={`Recording of ${p.name} from ${formatDateTime(new Date(p.sel.from * 1000))}`}
+        onError={() => setFailed(true)}
+      />
+      <p className="play-now">
+        <span>{failed ? 'Stopped:' : 'Playing'}</span> <code className="dvr-url">{redactUrl(url)}</code>
+      </p>
+      {p.needsToken && <p className="field-hint">The preview's token lasts 15 minutes and is shown nowhere.</p>}
+      {failed && <Button onClick={p.onReplay}>Play again</Button>}
+    </div>
+  );
+}
+
+/** The From and Length fields: the keyboard's way to choose any span (R-CN16). */
+function SelectionFields({ sel, onChange }: { sel: Selection | null; onChange(s: Selection): void }) {
+  const fromId = useId();
+  const lenId = useId();
+  const [from, setFrom] = useState('');
+  const [len, setLen] = useState('');
+  // A selection the fields made leaves the fields as typed ("1." stays "1.").
+  const own = useRef<Selection | null>(null);
+  useEffect(() => {
+    if (sel === null || sel === own.current) return;
+    setFrom(localValue(sel.from));
+    setLen(String(Math.round((sel.dur / 60) * 10) / 10));
+  }, [sel]);
+  const apply = (f: string, l: string) => {
+    const at = parseLocal(f);
+    const min = Number(l);
+    if (!Number.isFinite(at) || !Number.isFinite(min) || min <= 0) return;
+    const s = selectionOf(at * 1000, (at + min * 60) * 1000);
+    own.current = s;
+    onChange(s);
+  };
+  return (
+    <div className="dvr-fields">
+      <div className="field">
+        <label className="field-label" htmlFor={fromId}>
+          From
+        </label>
+        <input
+          id={fromId}
+          type="datetime-local"
+          step={1}
+          className="input"
+          value={from}
+          onChange={(e) => {
+            setFrom(e.target.value);
+            apply(e.target.value, len);
+          }}
+        />
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor={lenId}>
+          Length in minutes
+        </label>
+        <input
+          id={lenId}
+          type="number"
+          inputMode="decimal"
+          min={1}
+          max={MAX_DUR_SEC / 60}
+          step="any"
+          className="input dvr-len"
+          value={len}
+          onChange={(e) => {
+            setLen(e.target.value);
+            apply(from, e.target.value);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A stream's DVR (R-CN13, M6.2's hand-over): the recording's state, its
+ * timeline in a 1 h, 6 h or 24 h view, or all of it, and playback of a
+ * chosen span over /dvr/<name>/index.m3u8?from=&dur= (dur at most 6 h).
+ * Each read asks for the view's from and to and at most 1000 ranges, and
+ * is read again every 5 s while the tab is visible. Recordings age out by
+ * retention: there is no delete.
+ */
+export function Timeline({ name }: { name: string }) {
+  const session = useSession();
+  const announce = useAnnounce();
+  const now = useNow(NOW_MS);
+  const [preset, setPreset] = useState<Preset>('6h');
+  const sec = PRESETS.find((p) => p.id === preset)?.sec;
+  const anchor = Math.ceil(now / ANCHOR_MS) * ANCHOR_MS;
+  const range = useMemo<DvrRange>(
+    () =>
+      sec === undefined ? { limit: DVR_LIMIT } : { from: anchor / 1000 - sec, to: anchor / 1000, limit: DVR_LIMIT },
+    [sec, anchor],
+  );
+  const dvr = useDvr(name, range, { live: true });
+  const resolved = useResolved(name);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  // 0 while stopped; each Play takes the next number, so Play again remounts (and mints anew).
+  const [run, setRun] = useState(0);
+  const stageId = useId();
+
+  const select = useCallback((s: Selection) => {
+    setSelection(s);
+    setRun(0);
+  }, []);
+  const playRange = useCallback((r: DvrRangeDoc) => {
+    setSelection(selectionOf(Date.parse(r.from), Date.parse(r.to)));
+    setRun((n) => n + 1);
+  }, []);
+
+  // A new span or minute is a new key: until its read lands, the last one stays drawn.
+  const last = useRef<DvrInfo | undefined>(undefined);
+  if (dvr.data !== undefined) last.current = dvr.data;
+  const info = dvr.data ?? last.current;
+  const axis = useMemo<Axis | null>(() => {
+    if (info === undefined) return null;
+    if (sec !== undefined) return { from: anchor - sec * 1000, to: anchor };
+    const first = info.ranges[0]?.from ?? info.oldest;
+    const last = info.newest === undefined ? now : Math.max(now, Date.parse(info.newest));
+    const from = first === undefined ? last - 3600_000 : Date.parse(first);
+    return { from, to: Math.max(last, from + 60_000) };
+  }, [info, sec, anchor, now]);
+
+  const choose = (p: Preset) => {
+    setPreset(p);
+    announce(`Showing ${p === 'all' ? 'all of the recording' : `the last ${PRESETS.find((x) => x.id === p)?.label}`}`);
+  };
+
+  if (session === null) return null;
+  const notFound = dvr.error instanceof ApiError && dvr.error.status === 404;
+  const host = mediaHost(session.server);
+  const pageHttps = location.protocol === 'https:';
+  const editor = session.role === 'editor';
+
+  return (
+    <div className="dvr">
+      {dvr.error !== null &&
+        (notFound ? (
+          <ErrorBanner
+            error={`No stream named ${name} is configured or running. A runtime stream's recordings are served only while it runs.`}
+          />
+        ) : (
+          <ErrorBanner error={dvr.error} onRetry={() => void dvr.refetch()} />
+        ))}
+      {info === undefined || axis === null ? (
+        dvr.error === null && (
+          <p className="page-note" aria-busy="true">
+            Reading the recording…
+          </p>
+        )
+      ) : (
+        <>
+          <div className="dvr-head">
+            <RecLamp state={recState(info)} />
+            <Facts info={info} />
+          </div>
+          {info.last_error !== undefined && (
+            <p className="dvr-error">
+              <Icon name="warn" />
+              <span>
+                Last error
+                {info.last_error_at !== undefined && ` at ${formatDateTime(info.last_error_at)}`}:{' '}
+                {redactText(info.last_error)}
+              </span>
+            </p>
+          )}
+
+          <div className="toolbar">
+            {/* biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, not a form fieldset. */}
+            <div className="dvr-presets" role="group" aria-label="Time span">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="btn btn--compact dvr-preset"
+                  aria-pressed={preset === p.id}
+                  onClick={() => choose(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <p className="toolbar-count">
+              {`${formatCount(info.ranges.length)} ${info.ranges.length === 1 ? 'range' : 'ranges'}, ${formatCount(info.gaps.length)} ${info.gaps.length === 1 ? 'gap' : 'gaps'}`}
+            </p>
+          </div>
+
+          <figure className="dvr-figure">
+            <Track info={info} axis={axis} now={now} selection={selection} onSelect={select} />
+            <figcaption className="dvr-legend">
+              <span className="visually-hidden">
+                {`The recording from ${formatDateTime(new Date(axis.from))} to ${formatDateTime(new Date(axis.to))}. The table below lists its ranges. `}
+              </span>
+              <span className="dvr-key">
+                <span className="dvr-swatch dvr-range" aria-hidden="true" /> Recorded
+              </span>
+              <span className="dvr-key">
+                <span className="dvr-swatch dvr-gap" aria-hidden="true" /> Nothing recorded
+              </span>
+              {recState(info) === 'stalled' && (
+                <span className="dvr-key">
+                  <span className="dvr-swatch dvr-tail" aria-hidden="true" />{' '}
+                  {info.newest === undefined ? TEXT.noMedia : `${TEXT.noMedia} since ${formatDateTime(info.newest)}`}
+                </span>
+              )}
+              <span className="dvr-key dvr-key-hint">Drag across the timeline to choose a span, or click a bar.</span>
+            </figcaption>
+          </figure>
+          {info.ranges.length === 0 && <p className="page-note">{TEXT.empty}</p>}
+          {info.truncated && (
+            <p className="banner" data-tone="warn">
+              <Icon name="info" />
+              <span>
+                {`More than ${DVR_LIMIT} ranges match, so only the newest ${DVR_LIMIT} are shown. Choose a shorter span to see the older ones.`}
+              </span>
+            </p>
+          )}
+
+          <section className="play-stage dvr-stage" aria-labelledby={stageId}>
+            <h2 id={stageId} className="dvr-stage-title">
+              Play a span
+            </h2>
+            <SelectionFields sel={selection} onChange={select} />
+            {selection?.cut === true && <p className="field-hint">{TEXT.cut}</p>}
+            <Stage
+              name={name}
+              info={info}
+              resolved={resolved.data}
+              resolvedFailed={resolved.error !== null}
+              editor={editor}
+              host={host}
+              endpoints={session.endpoints}
+              pageHttps={pageHttps}
+              selection={selection}
+              run={run}
+              onRun={() => setRun((n) => n + 1)}
+              onStop={() => setRun(0)}
+            />
+          </section>
+
+          <RangeTable ranges={info.ranges} canPlay={info.enabled} onPlay={playRange} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Stage(p: {
+  name: string;
+  info: DvrInfo;
+  resolved: Stream | undefined;
+  resolvedFailed: boolean;
+  editor: boolean;
+  host: string;
+  endpoints: Endpoints;
+  pageHttps: boolean;
+  selection: Selection | null;
+  run: number;
+  onRun(): void;
+  onStop(): void;
+}) {
+  const support = useMemo(detectSupport, []);
+  const blocked = blockedOf({
+    info: p.info,
+    resolved: p.resolved,
+    resolvedFailed: p.resolvedFailed,
+    support,
+    editor: p.editor,
+    host: p.host,
+    endpoints: p.endpoints,
+    name: p.name,
+    pageHttps: p.pageHttps,
+  });
+  if (blocked !== null) {
+    return (
+      <p className="player-note">
+        <Icon name="info" />
+        <span>{blocked}</span>
+      </p>
+    );
+  }
+  const sel = p.selection;
+  if (sel === null) {
+    return <p className="page-note">Choose a span on the timeline, in the fields above, or in the table below.</p>;
+  }
+  const needsToken = p.resolved?.outputs?.play_auth === true;
+  return (
+    <>
+      <div className="play-controls">
+        <p>
+          {`${formatDateTime(new Date(sel.from * 1000))} to ${formatDateTime(new Date((sel.from + sel.dur) * 1000))}, ${formatDuration(sel.dur)}`}
+        </p>
+        {p.run === 0 ? (
+          <Button variant="primary" onClick={p.onRun}>
+            Play
+          </Button>
+        ) : (
+          <Button onClick={p.onStop}>Stop</Button>
+        )}
+      </div>
+      {p.run > 0 && (
+        <DvrPreview
+          key={p.run}
+          name={p.name}
+          sel={sel}
+          needsToken={needsToken}
+          host={p.host}
+          endpoints={p.endpoints}
+          pageHttps={p.pageHttps}
+          onReplay={p.onRun}
+        />
+      )}
+    </>
+  );
+}
