@@ -8,6 +8,9 @@ import type { OutlineItem } from './outline';
  * help: each unit a stream inherits whole and the value that turns it off.
  * The units come from X13_UNITS (P-14), never written out again here.
  */
+/** X13_UNITS writes a unit with no off value (inputs) as 'none'; '' is read the same way. */
+const noOff = (off: string) => off === '' || off === 'none';
+
 export function TemplatesHelp({ templates, onJump }: { templates: OutlineItem[]; onJump(from: number): void }) {
   return (
     <div className="cfg-help">
@@ -56,7 +59,7 @@ export function TemplatesHelp({ templates, onJump }: { templates: OutlineItem[];
                 {u.unit}
               </th>
               <td>
-                {u.off === '' ? <span>No off value</span> : <code className="mono">{u.off}</code>}
+                {noOff(u.off) ? <span>No off value</span> : <code className="mono">{u.off}</code>}
                 {u.note !== undefined && <p className="cfg-unit-note">{u.note}</p>}
               </td>
             </tr>

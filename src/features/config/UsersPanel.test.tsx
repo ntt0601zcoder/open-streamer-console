@@ -151,6 +151,16 @@ describe('UsersPanel', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it('a Windows device name is no stream name (spec.ValidName)', async () => {
+    const user = userEvent.setup();
+    renderUi(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    await user.click(screen.getByRole('radio', { name: /Token/ }));
+    await user.type(screen.getByLabelText('Streams it may mint for'), 'cam1 lpt3');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add user' }));
+    expect(screen.getByText('lpt3 is not a stream name.')).toBeInTheDocument();
+  });
+
   it("Change password replaces only that user's hash", async () => {
     const user = userEvent.setup();
     const seen = vi.fn();

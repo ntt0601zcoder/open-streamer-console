@@ -6,16 +6,11 @@ import { Dialog } from '../../ui/Dialog';
 import { Field } from '../../ui/Field';
 import { Icon } from '../../ui/icons';
 import { useAnnounce } from '../../ui/Toasts';
+import { validName } from '../streams/actions';
 import { insertUser, type OutlineItem, replaceHash } from './outline';
 
 /** The server's users[].name rule (config.userNameRE). */
 const USER_NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
-/**
- * The pattern of spec.ValidName, for a users[].streams entry. It also keeps
- * what insertUser writes plain YAML; the device names (con, lpt1…) are left
- * to the server's 422.
- */
-const STREAM_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 const ROLES: readonly { value: Role; label: string; hint: string }[] = [
   { value: 'viewer', label: 'Viewer', hint: 'reads everything, changes nothing' },
@@ -249,7 +244,9 @@ function AddUserDialog({
     : taken.includes(name)
       ? `A user named ${name} exists.`
       : undefined;
-  const bad = list.find((s) => !STREAM_NAME.test(s));
+  // spec.ValidName (Task 13's validName) for each users[].streams entry; its pattern also keeps
+  // what insertUser writes plain YAML.
+  const bad = list.find((s) => !validName(s));
   const twice = list.find((s, i) => list.indexOf(s) !== i);
   const streamsError =
     bad !== undefined ? `${bad} is not a stream name.` : twice !== undefined ? `${twice} is listed twice.` : undefined;

@@ -15,11 +15,15 @@ describe('TemplatesHelp', () => {
       const row = rows[i] as HTMLElement;
       expect(within(row).getByRole('rowheader')).toHaveTextContent(u.unit);
       const cell = within(row).getByRole('cell');
-      if (u.off === '') expect(cell).toHaveTextContent('No off value');
+      if (u.off === '' || u.off === 'none') expect(cell).toHaveTextContent('No off value');
       else expect(cell).toHaveTextContent(u.off);
       if (u.note !== undefined) expect(cell).toHaveTextContent(u.note);
     });
     expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toContain('outputs');
+    // inputs has no off value, and says so in words rather than as a literal.
+    const inputs = rows.find((r) => within(r).getByRole('rowheader').textContent === 'inputs') as HTMLElement;
+    expect(within(inputs).getByRole('cell')).toHaveTextContent('No off value');
+    expect(within(inputs).queryByText('none', { selector: 'code' })).toBeNull();
     const warn = screen.getByRole('note');
     expect(warn).toHaveTextContent('outputs is one unit.');
     expect(warn).toHaveTextContent('play_auth and srt_passphrase');
