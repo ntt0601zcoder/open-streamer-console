@@ -130,8 +130,12 @@ jobs:
       - name: npm ci
         run: npm ci --ignore-scripts
       - name: build openstreamer, osconsole and the harness
+        # The job container runs as root over a checkout owned by the
+        # runner's user, so git refuses it and VCS stamping fails. The
+        # e2e binaries need no VCS stamp.
         env:
           CGO_ENABLED: "0"
+          GOFLAGS: -buildvcs=false
         run: |
           mkdir -p .e2e-bin
           (cd .e2e-server && go build -trimpath -o ../.e2e-bin/openstreamer ./cmd/openstreamer)
