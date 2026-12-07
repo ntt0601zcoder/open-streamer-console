@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -46,10 +46,41 @@ export function nodeRole() {
   } satisfies Plugin;
 }
 
+/**
+ * The fonts are under the SIL Open Font License, which asks that the licence
+ * travel with them. Vite emits each woff2 under assets/ with a hashed name;
+ * this plugin emits each family's OFL.txt beside the build as
+ * fonts/<family>/OFL.txt, so the site, the release tarball and the server's
+ * embed all carry it (Task 3's Minor 3).
+ */
+export function fontLicenses(fontsDir = 'src/assets/fonts') {
+  let dir = '';
+  return {
+    name: 'osc-font-licenses',
+    apply: 'build',
+    configResolved(config: { root: string }) {
+      dir = resolve(config.root, fontsDir);
+    },
+    generateBundle(this: { emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string }) {
+      const families = readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name)
+        .sort();
+      for (const family of families) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `fonts/${family}/OFL.txt`,
+          source: readFileSync(join(dir, family, 'OFL.txt'), 'utf8'),
+        });
+      }
+    },
+  } satisfies Plugin;
+}
+
 export default defineConfig({
   // The same files work at /console/ (embedded) and at / (osconsole).
   base: './',
-  plugins: [nodeRole(), react(), keepGitkeep()],
+  plugins: [nodeRole(), react(), fontLicenses(), keepGitkeep()],
   build: {
     outDir: 'site',
     emptyOutDir: true,
