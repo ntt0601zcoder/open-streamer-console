@@ -94,6 +94,21 @@ describe('UsersPanel', () => {
     expect(screen.getByLabelText('Repeat the password')).toHaveValue('');
   });
 
+  it('while a dialog is open the typed password is in no markup and no attribute', async () => {
+    const user = userEvent.setup();
+    renderUi(<Harness />);
+    for (const open of ['Add user', 'Change password of ops']) {
+      await user.click(screen.getAllByRole('button', { name: open })[0] as HTMLElement);
+      await user.type(screen.getByLabelText('Password'), PASSWORD);
+      await user.type(screen.getByLabelText('Repeat the password'), PASSWORD);
+      expect(screen.getByLabelText('Password')).toHaveValue(PASSWORD);
+      expect(document.body.innerHTML).not.toContain(PASSWORD);
+      const attrs = [...document.querySelectorAll('*')].flatMap((el) => [...el.attributes].map((a) => a.value));
+      expect(attrs.some((v) => v.includes(PASSWORD))).toBe(false);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    }
+  });
+
   it('streams offered for token and editor users', async () => {
     const user = userEvent.setup();
     renderUi(<Harness />);
@@ -178,6 +193,9 @@ describe('UsersPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(NO_SECURE_CONTEXT);
     expect(seen).not.toHaveBeenCalled();
+    // Refused, and the inputs no longer hold it.
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByLabelText('Repeat the password')).toHaveValue('');
   });
 
   it('a config with no users says so', () => {

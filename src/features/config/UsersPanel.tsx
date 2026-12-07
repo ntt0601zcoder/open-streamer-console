@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import type { Role } from '../../api/session';
 import { canHash, HashError, hashPassword, NO_SECURE_CONTEXT, passwordBytes, TOO_SHORT } from '../../lib/pbkdf2';
 import { Button } from '../../ui/Button';
@@ -138,8 +138,10 @@ export function UsersPanel({
   );
 }
 
-/** The two password fields' error, or undefined when they are good. */
-function passwordError(pw: string, again: string): { field: 'pw' | 'again'; text: string } | undefined {
+type PasswordProblem = { field: 'pw' | 'again'; text: string } | undefined;
+
+/** The two password fields' problem, or undefined when they are good. */
+function passwordError(pw: string, again: string): PasswordProblem {
   if (passwordBytes(pw) < 12) return { field: 'pw', text: TOO_SHORT };
   if (pw !== again) return { field: 'again', text: "The two passwords don't match." };
   return undefined;
@@ -150,42 +152,64 @@ function hashFailure(err: unknown): string {
   return err instanceof HashError ? err.message : 'The password could not be hashed.';
 }
 
-function PasswordFields({
-  pw,
-  again,
-  setPw,
-  setAgain,
-  error,
-}: {
-  pw: string;
-  again: string;
-  setPw(v: string): void;
-  setAgain(v: string): void;
-  error: ReturnType<typeof passwordError>;
-}) {
+/**
+ * The password and its repeat as uncontrolled inputs: React never holds
+ * the text, so it is never mirrored into a value attribute of the markup.
+ * It is read from the inputs at submit, and the inputs are emptied once it
+ * is hashed or refused.
+ */
+function usePasswords() {
+  const pw = useRef<HTMLInputElement>(null);
+  const again = useRef<HTMLInputElement>(null);
+  const [tried, setTried] = useState(false);
+  const [problem, setProblem] = useState<PasswordProblem>(undefined);
+  const judge = () => passwordError(pw.current?.value ?? '', again.current?.value ?? '');
+  return {
+    pw,
+    again,
+    problem: tried ? problem : undefined,
+    /** After a first submit, the problem follows typing. */
+    onInput: () => {
+      if (tried) setProblem(judge());
+    },
+    /** Marks the fields tried; the password when it is good, else null. */
+    take(): string | null {
+      setTried(true);
+      const p = judge();
+      setProblem(p);
+      return p === undefined ? (pw.current?.value ?? '') : null;
+    },
+    clear() {
+      for (const r of [pw, again]) if (r.current !== null) r.current.value = '';
+    },
+  };
+}
+
+function PasswordFields({ fields }: { fields: ReturnType<typeof usePasswords> }) {
+  const { problem } = fields;
   return (
     <>
-      <Field label="Password" hint="At least 12 bytes." {...(error?.field === 'pw' ? { error: error.text } : {})}>
+      <Field label="Password" hint="At least 12 bytes." {...(problem?.field === 'pw' ? { error: problem.text } : {})}>
         {(p) => (
           <input
             {...p}
+            ref={fields.pw}
             className="input"
             type="password"
             autoComplete="new-password"
-            value={pw}
-            onChange={(e) => setPw(e.target.value)}
+            onInput={fields.onInput}
           />
         )}
       </Field>
-      <Field label="Repeat the password" {...(error?.field === 'again' ? { error: error.text } : {})}>
+      <Field label="Repeat the password" {...(problem?.field === 'again' ? { error: problem.text } : {})}>
         {(p) => (
           <input
             {...p}
+            ref={fields.again}
             className="input"
             type="password"
             autoComplete="new-password"
-            value={again}
-            onChange={(e) => setAgain(e.target.value)}
+            onInput={fields.onInput}
           />
         )}
       </Field>
@@ -214,8 +238,7 @@ function AddUserDialog({
   const [name, setName] = useState('');
   const [role, setRole] = useState<Role>('viewer');
   const [streams, setStreams] = useState('');
-  const [pw, setPw] = useState('');
-  const [again, setAgain] = useState('');
+  const fields = usePasswords();
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -230,20 +253,21 @@ function AddUserDialog({
   const twice = list.find((s, i) => list.indexOf(s) !== i);
   const streamsError =
     bad !== undefined ? `${bad} is not a stream name.` : twice !== undefined ? `${twice} is listed twice.` : undefined;
-  const pwError = passwordError(pw, again);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setTried(true);
-    if (busy || nameError !== undefined || streamsError !== undefined || pwError !== undefined) return;
+    const pw = fields.take();
+    if (nameError !== undefined || streamsError !== undefined || pw === null) return;
     setBusy(true);
     setFailed(null);
     try {
       const hash = await hashPassword(pw);
-      setPw('');
-      setAgain('');
+      fields.clear();
       onDone(name, hash, role, list);
     } catch (err) {
+      fields.clear();
       setFailed(hashFailure(err));
       setBusy(false);
     }
@@ -317,7 +341,7 @@ function AddUserDialog({
             )}
           </Field>
         )}
-        <PasswordFields pw={pw} again={again} setPw={setPw} setAgain={setAgain} error={tried ? pwError : undefined} />
+        <PasswordFields fields={fields} />
         <p className="page-note">The password is hashed in this page. Only the hash goes into the text.</p>
         {failed !== null && (
           <p className="field-error" role="alert">
@@ -331,25 +355,23 @@ function AddUserDialog({
 
 function PasswordDialog({ user, onClose, onDone }: { user: string; onClose(): void; onDone(hash: string): void }) {
   const formId = useId();
-  const [pw, setPw] = useState('');
-  const [again, setAgain] = useState('');
-  const [tried, setTried] = useState(false);
+  const fields = usePasswords();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const pwError = passwordError(pw, again);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setTried(true);
-    if (busy || pwError !== undefined) return;
+    if (busy) return;
+    const pw = fields.take();
+    if (pw === null) return;
     setBusy(true);
     setFailed(null);
     try {
       const hash = await hashPassword(pw);
-      setPw('');
-      setAgain('');
+      fields.clear();
       onDone(hash);
     } catch (err) {
+      fields.clear();
       setFailed(hashFailure(err));
       setBusy(false);
     }
@@ -372,7 +394,7 @@ function PasswordDialog({ user, onClose, onDone }: { user: string; onClose(): vo
       }
     >
       <form id={formId} className="cfg-form" onSubmit={submit} noValidate>
-        <PasswordFields pw={pw} again={again} setPw={setPw} setAgain={setAgain} error={tried ? pwError : undefined} />
+        <PasswordFields fields={fields} />
         <p className="page-note">The password is hashed in this page. Only the hash goes into the text.</p>
         {failed !== null && (
           <p className="field-error" role="alert">
