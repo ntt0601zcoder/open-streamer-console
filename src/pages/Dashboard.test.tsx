@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { queryClient } from '../api/queries';
 import { signOut } from '../api/session';
+import type { Attention } from '../features/dashboard/attention';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { configStatus, status, webhooks } from '../test/streams';
-import { Dashboard, MAX_SHOWN } from './Dashboard';
+import { bound, Dashboard, MAX_SHOWN } from './Dashboard';
 
 afterEach(() => {
   signOut('user');
@@ -99,18 +100,69 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('link', { name: /Restart/ })).toBeNull();
   });
 
-  it('the list is bounded: past MAX_SHOWN it counts the rest', async () => {
+  it('the list is bounded: past MAX_SHOWN stream lines it counts the other streams; config lines always show', async () => {
     await signInAs('viewer');
     const many = Array.from({ length: MAX_SHOWN + 7 }, (_, i) =>
       status(`s${String(i).padStart(3, '0')}`, { state: 'no_input' }),
     );
-    serve({ statuses: many });
+    serve({ statuses: many, config: configStatus({ restart_required: ['server.tls'], stale: true }) });
     renderUi(<Dashboard />);
-    expect(await screen.findByRole('heading', { name: `Needs attention (${MAX_SHOWN + 7})` })).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Needs attention' })).getAllByRole('listitem')).toHaveLength(
-      MAX_SHOWN,
-    );
-    expect(screen.getByRole('link', { name: '7 more: see Streams' })).toHaveAttribute('href', '/streams');
+    expect(await screen.findByRole('heading', { name: `Needs attention (${MAX_SHOWN + 9})` })).toBeInTheDocument();
+    const lines = within(screen.getByRole('list', { name: 'Needs attention' })).getAllByRole('listitem');
+    expect(lines).toHaveLength(MAX_SHOWN + 2);
+    expect(lines.at(-2)).toHaveTextContent('The config file changed on disk');
+    expect(lines.at(-1)).toHaveTextContent('Restart the server to apply: server.tls');
+    expect(screen.getByRole('link', { name: '7 more streams: see Streams' })).toHaveAttribute('href', '/streams');
+  });
+
+  it('bound counts streams, not lines, and never caps config, certificate or webhook lines', () => {
+    const line = (kind: Attention['kind'], name: string): Attention => ({ kind, text: name, href: `/streams/${name}` });
+    const items: Attention[] = [
+      line('stream', 'a'),
+      line('stream', 'b'),
+      line('load', 'cfg'),
+      line('push', 'b'),
+      line('push', 'c'),
+      line('push', 'c'),
+      { kind: 'cert', text: 'The TLS certificate expires 2026-12-19' },
+      { kind: 'webhook', text: 'Webhook w is failing', href: '/webhooks' },
+    ];
+    const { shown, moreStreams } = bound(items, 2);
+    expect(shown.map((a) => `${a.kind}:${a.text}`)).toEqual([
+      'stream:a',
+      'stream:b',
+      'load:cfg',
+      'cert:The TLS certificate expires 2026-12-19',
+      'webhook:Webhook w is failing',
+    ]);
+    // b's push is hidden but b is listed; c is the one stream left out.
+    expect(moreStreams).toBe(1);
+    expect(bound(items).moreStreams).toBe(0);
+  });
+
+  it('one more stream is singular', async () => {
+    await signInAs('viewer');
+    serve({
+      statuses: Array.from({ length: MAX_SHOWN + 1 }, (_, i) =>
+        status(`s${String(i).padStart(3, '0')}`, { state: 'backoff' }),
+      ),
+    });
+    renderUi(<Dashboard />);
+    expect(await screen.findByRole('link', { name: '1 more stream: see Streams' })).toBeInTheDocument();
+  });
+
+  it('a failed publishers read is shown, and the count says unknown', async () => {
+    await signInAs('viewer');
+    mockFetch((url) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/v1/status') return json(200, { streams: [status('cam1')] });
+      if (path === '/api/v1/config/status') return json(200, configStatus());
+      if (path === '/api/v1/webhooks') return json(200, webhooks());
+      return json(500, { error: { code: 'internal', message: 'sessions failed' } });
+    });
+    renderUi(<Dashboard />);
+    await waitFor(() => expect(counts()).toEqual(['1 running', '0 starting', '0 viewers', 'publishers unknown']));
+    expect(screen.getByRole('alert')).toHaveTextContent('sessions failed');
   });
 
   it('a failed read keeps the last rundown and says the server is unreachable', async () => {

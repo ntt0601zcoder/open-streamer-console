@@ -12,8 +12,36 @@ import { Icon } from '../ui/icons';
 import { StatusLamp } from '../ui/StatusLamp';
 import { useAnnounce } from '../ui/Toasts';
 
-/** The most lines "Needs attention" shows; past it, a count links to Streams. */
+/**
+ * The most stream lines (no input, backoff, failing push) "Needs
+ * attention" shows; past it, a count of the other streams links to
+ * Streams. Config, certificate and webhook lines are always shown: there
+ * are few, and they don't appear on Streams.
+ */
 export const MAX_SHOWN = 50;
+
+const capped = (a: Attention) => a.kind === 'stream' || a.kind === 'push';
+
+/** The lines to show, in severity order, and how many streams the capped lines left out. */
+export function bound(items: Attention[], max = MAX_SHOWN): { shown: Attention[]; moreStreams: number } {
+  const shown: Attention[] = [];
+  const hidden = new Set<string>();
+  const listed = new Set<string>();
+  let streamLines = 0;
+  for (const a of items) {
+    if (!capped(a)) {
+      shown.push(a);
+    } else if (streamLines < max) {
+      streamLines++;
+      shown.push(a);
+      listed.add(a.href ?? a.text);
+    } else {
+      hidden.add(a.href ?? a.text);
+    }
+  }
+  for (const h of listed) hidden.delete(h);
+  return { shown, moreStreams: hidden.size };
+}
 
 const LIVE = { live: true } as const;
 const PUBLISHERS = { direction: 'publish', limit: 1 } as const;
@@ -35,7 +63,7 @@ const TONE: Record<Attention['kind'], 'tally' | 'standby'> = {
  * The rundown (R-CN15): what needs attention, most severe first, then one
  * "On air" line of counts. It is made for a wall display left open for a
  * day: every read is replaced, never appended, every 5 s while the tab is
- * visible; the list shows at most MAX_SHOWN lines; and a change in the
+ * visible; the list shows at most MAX_SHOWN stream lines; and a change in the
  * attention count is said through the console's polite region.
  */
 export function Dashboard() {
@@ -77,6 +105,7 @@ export function Dashboard() {
   }, [statuses.data]);
 
   const n = items.length;
+  const view = useMemo(() => bound(items), [items]);
   const said = useRef<number | null>(null);
   useEffect(() => {
     if (!ready) return;
@@ -84,7 +113,7 @@ export function Dashboard() {
     said.current = n;
   }, [ready, n, announce]);
 
-  const error = statuses.error ?? config.error ?? hooks.error;
+  const error = statuses.error ?? config.error ?? hooks.error ?? publishers.error;
   const retry = () => {
     void statuses.refetch();
     void config.refetch();
@@ -113,7 +142,7 @@ export function Dashboard() {
                 Needs attention ({formatCount(n)})
               </h2>
               <ul className="attn-list" aria-label="Needs attention">
-                {keyed(items.slice(0, MAX_SHOWN)).map(([key, a]) => (
+                {keyed(view.shown).map(([key, a]) => (
                   <AttentionLine
                     key={key}
                     a={a}
@@ -122,9 +151,11 @@ export function Dashboard() {
                   />
                 ))}
               </ul>
-              {n > MAX_SHOWN && (
+              {view.moreStreams > 0 && (
                 <p className="attn-more">
-                  <Link href="/streams">{formatCount(n - MAX_SHOWN)} more: see Streams</Link>
+                  <Link href="/streams">
+                    {formatCount(view.moreStreams)} more {view.moreStreams === 1 ? 'stream' : 'streams'}: see Streams
+                  </Link>
                 </p>
               )}
             </section>
@@ -161,7 +192,11 @@ export function Dashboard() {
               <li>{formatCount(counts.running)} running</li>
               <li>{formatCount(counts.starting)} starting</li>
               <li>{plural(counts.viewers, 'viewer', 'viewers')}</li>
-              {publishers.data !== undefined && <li>{plural(publishers.data.total, 'publisher', 'publishers')}</li>}
+              {publishers.data !== undefined ? (
+                <li>{plural(publishers.data.total, 'publisher', 'publishers')}</li>
+              ) : (
+                publishers.error !== null && <li>publishers unknown</li>
+              )}
             </ul>
           </section>
         </>
