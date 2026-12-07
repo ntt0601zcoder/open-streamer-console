@@ -2,7 +2,7 @@ import { type ReactNode, useLayoutEffect } from 'react';
 import { useLocation } from 'wouter';
 import { useSession } from '../api/queries';
 import type { Role } from '../api/session';
-import { keepRoute, takeKeptRoute } from './kept';
+import { keepRoute, keptRouteFor } from './kept';
 import { allowed, landingFor } from './routes';
 
 /** Replaces the location with to (no history entry). */
@@ -24,13 +24,18 @@ export function ToLogin() {
   return null;
 }
 
-/** After sign-in: the kept route if this role may open it, else the role's landing page. */
-export function GoAfterSignIn({ role }: { role: Role }) {
+/**
+ * After sign-in: the route kept on this server if this role may open it,
+ * else the role's landing page. It only reads the kept route, so a second
+ * run of the effect (StrictMode) goes to the same place; the shell clears
+ * it when it mounts.
+ */
+export function GoAfterSignIn({ role, server }: { role: Role; server: string }) {
   const [, navigate] = useLocation();
   useLayoutEffect(() => {
-    const kept = takeKeptRoute();
+    const kept = keptRouteFor(server);
     navigate(kept !== null && allowed(kept, role) ? kept : landingFor(role), { replace: true });
-  }, [role, navigate]);
+  }, [role, server, navigate]);
   return null;
 }
 

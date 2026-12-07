@@ -1,10 +1,11 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { signOut } from '../api/session';
 import { signInAs } from '../test/render';
 import { App } from './App';
-import { peekKeptRoute, takeKeptRoute } from './kept';
+import { clearKeptRoute, peekKeptRoute } from './kept';
 import { allowed, landingFor, ROUTES } from './routes';
 
 /** One concrete path per route of the table, plus an unknown one. */
@@ -36,7 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   signOut('user');
-  takeKeptRoute();
+  clearKeptRoute();
   go('/');
 });
 
@@ -131,6 +132,21 @@ describe('role routing', () => {
     expect(peekKeptRoute()).toBeNull();
   });
 
+  it('under StrictMode, signing in still returns to the kept route', async () => {
+    go('/streams/cam1');
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(hashPath()).toBe('/login'));
+    await act(async () => {
+      await signInAs('editor');
+    });
+    await screen.findByRole('heading', { level: 1, name: 'cam1' });
+    expect(hashPath()).toBe('/streams/cam1');
+  });
+
   it('a kept route the new role may not open falls back to its landing page', async () => {
     go('/config');
     render(<App />);
@@ -149,6 +165,22 @@ describe('role routing', () => {
     act(() => signOut('expired'));
     await waitFor(() => expect(hashPath()).toBe('/login'));
     expect(peekKeptRoute()).toBe('/sessions');
+  });
+
+  it('a route kept on one server is not reopened on another', async () => {
+    await signInAs('editor');
+    go('/sessions');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Sessions' });
+    act(() => signOut('expired'));
+    await waitFor(() => expect(hashPath()).toBe('/login'));
+    await act(async () => {
+      await signInAs('editor', { name: 'Other', url: 'http://10.0.0.6:8081', sameOrigin: false, kind: 'listed' });
+    });
+    await waitFor(() => expect(hashPath()).toBe('/'));
+    await screen.findByRole('heading', { level: 1, name: 'Rundown' });
+    // The shell, once mounted, drops the route.
+    expect(peekKeptRoute()).toBeNull();
   });
 
   it('an unknown path inside the shell says so and links to the landing page', async () => {

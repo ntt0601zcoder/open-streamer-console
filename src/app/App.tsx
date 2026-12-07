@@ -7,6 +7,7 @@ import type { Session } from '../api/session';
 import { Login } from '../pages/Login';
 import { ToastProvider } from '../ui/Toasts';
 import { restartIdle, stopIdle } from './idleControl';
+import { clearKeptRoute } from './kept';
 import { Nav } from './Nav';
 import { Go, GoAfterSignIn, RequireRole, ToLogin } from './RequireRole';
 import { landingFor, matchPath } from './routes';
@@ -42,7 +43,7 @@ function Root() {
     if (onLogin && session === null) document.title = `Sign in · ${APP_NAME}`;
   }, [onLogin, session]);
 
-  if (onLogin) return session === null ? <Login /> : <GoAfterSignIn role={session.role} />;
+  if (onLogin) return session === null ? <Login /> : <GoAfterSignIn role={session.role} server={session.server.url} />;
   if (session === null) return <ToLogin />;
   return <Shell session={session} />;
 }
@@ -53,6 +54,12 @@ function Shell({ session }: { session: Session }) {
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const m = matchPath(location);
+
+  // Signed in and past GoAfterSignIn: the kept route has served its purpose.
+  useEffect(() => {
+    clearKeptRoute();
+  }, []);
+
   const title = m === null ? 'No page here' : m.route.title(m.params);
 
   // After a navigation, focus moves to the new page so a screen reader starts there (R-CN16).
