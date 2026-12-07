@@ -82,21 +82,35 @@ export function StreamDetail({ name }: { name: string }) {
   return <section className="page sd">{body}</section>;
 }
 
-/** The heading: name, lamp, the Runtime badge and the template, with the role's actions at the end. */
+/**
+ * Whether the stream records: its resolved dvr.retention_hours is above 0,
+ * which is what the server's DVR read calls enabled. A template's dvr
+ * counts, so resolved is the document the stream runs.
+ */
+export const recordsDvr = (resolved: Stream) => (resolved.dvr?.retention_hours ?? 0) > 0;
+
+/**
+ * The heading: name, lamp, the Runtime badge, the template, and a link to
+ * the stream's DVR page when it records and the role may open that page,
+ * with the role's actions at the end.
+ */
 function Head({
   name,
   state,
   template,
   runtime,
+  dvr,
   children,
 }: {
   name: string;
   state: LampState;
   template: string;
   runtime: boolean;
+  dvr: boolean;
   children?: ReactNode;
 }) {
   const role = useSession()?.role;
+  const dvrHref = `/dvr/${encodeURIComponent(name)}`;
   return (
     <header className="sd-head">
       <div className="sd-title">
@@ -114,6 +128,11 @@ function Head({
               <span className="mono">{template}</span>
             )}
           </span>
+        )}
+        {dvr && role !== undefined && allowed(dvrHref, role) && (
+          <Link href={dvrHref} className="sd-dvr">
+            DVR
+          </Link>
         )}
       </div>
       {children !== undefined && <div className="sd-actions">{children}</div>}
@@ -165,7 +184,13 @@ function ConfiguredDetail({
 
   return (
     <>
-      <Head name={name} state={stateOf(status, raw.disabled === true)} template={raw.template ?? ''} runtime={false}>
+      <Head
+        name={name}
+        state={stateOf(status, raw.disabled === true)}
+        template={raw.template ?? ''}
+        runtime={false}
+        dvr={recordsDvr(resolved)}
+      >
         {can.write && readsPublish(resolved) && <KickPublisher name={name} />}
         {can.write && (
           <Button variant="quiet" onClick={() => setDeleting(true)}>
@@ -305,7 +330,7 @@ function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Str
 
   return (
     <>
-      <Head name={name} state={stateOf(status, false)} template={template} runtime>
+      <Head name={name} state={stateOf(status, false)} template={template} runtime dvr={recordsDvr(resolved)}>
         {can.write && (
           <>
             <KickPublisher name={name} runtime />

@@ -14,7 +14,8 @@ interface Item {
 const under = (base: string) => (l: string) => l === base || l.startsWith(`${base}/`);
 
 // A stream's DVR and New stream belong to Streams. The DVR has no page of
-// its own without a stream, so it is reached from a stream, not from here.
+// its own without a stream, so it is reached from the DVR link on a
+// stream's page, not from here.
 const ITEMS: readonly Item[] = [
   { href: '/', label: 'Rundown', icon: 'rundown', here: (l) => l === '/' },
   {

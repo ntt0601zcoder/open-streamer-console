@@ -9,7 +9,7 @@ import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { fakeServer, RESOLVED } from '../test/streamServer';
 import { status } from '../test/streams';
-import { StreamDetail } from './StreamDetail';
+import { recordsDvr, StreamDetail } from './StreamDetail';
 
 afterEach(() => signOut('user'));
 
@@ -168,6 +168,40 @@ describe('StreamDetail', () => {
     expect(document.body.textContent).not.toContain('secret');
     // The thumbnail is read because the resolved stream makes one.
     expect(await screen.findByText('No thumbnail yet.')).toBeInTheDocument();
+  });
+
+  it('recordsDvr: a resolved dvr.retention_hours above 0', () => {
+    expect(recordsDvr({ name: 'a', dvr: { retention_hours: 24 } })).toBe(true);
+    expect(recordsDvr({ name: 'a', dvr: { retention_hours: 0 } })).toBe(false);
+    expect(recordsDvr({ name: 'a', dvr: {} })).toBe(false);
+    expect(recordsDvr({ name: 'a' })).toBe(false);
+  });
+
+  it.each(['viewer', 'editor'] as const)(
+    'a %s gets a DVR link when the stream records through its template',
+    async (role) => {
+      await signInAs(role);
+      // RAW writes no dvr; its template cams gives the resolved stream 24 h.
+      fakeServer();
+      renderUi(<StreamDetail name="cam1" />);
+      expect(await screen.findByRole('link', { name: 'DVR' })).toHaveAttribute('href', '/dvr/cam1');
+    },
+  );
+
+  it('a stream that does not record has no DVR link', async () => {
+    await signInAs('editor');
+    const off = { ...RESOLVED, dvr: { retention_hours: 0 } };
+    fakeServer({ resolved: off });
+    renderUi(<StreamDetail name="cam1" />);
+    expect(await screen.findByRole('tab', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'DVR' })).toBeNull();
+  });
+
+  it('a runtime stream that records gets a DVR link too (viewer)', async () => {
+    await signInAs('viewer');
+    runtimeServer();
+    renderUi(<StreamDetail name="cams-c1" />);
+    expect(await screen.findByRole('link', { name: 'DVR' })).toHaveAttribute('href', '/dvr/cams-c1');
   });
 
   it('a name with no stream and no runtime stream says so', async () => {

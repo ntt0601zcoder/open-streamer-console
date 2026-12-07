@@ -16,3 +16,17 @@ test('a range shows within 30 s, and Play from start plays', async ({ page }) =>
     .toBeGreaterThan(1);
   expect(await video.evaluate((v: HTMLVideoElement) => v.currentSrc)).toMatch(/^blob:/);
 });
+
+/** The stream page links to its DVR page when the stream records, for any role that may see it. */
+test.describe('as a viewer', () => {
+  test.use({ who: 'viewer' });
+
+  test("the stream page's DVR link opens the DVR page", async ({ page }) => {
+    const name = streams.protected();
+    await go(page, `/streams/${name}`);
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await page.getByRole('link', { name: 'DVR', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/dvr/${name}$`));
+    await expect(page.getByRole('heading', { level: 1, name: `${name} DVR` })).toBeVisible();
+  });
+});

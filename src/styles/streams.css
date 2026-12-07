@@ -249,6 +249,13 @@
   color: var(--signal);
 }
 
+/* The link to the stream's DVR page: a 24 px target (R-CN16). */
+.sd-dvr {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
 .sd-actions,
 .editor-actions {
   display: flex;
