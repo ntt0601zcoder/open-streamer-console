@@ -127,9 +127,10 @@ export const useMe = () => useApi<Me>(['me'], '/api/v1/me');
 export const useStreams = (o?: ReadOptions) => useApi<StreamList>(['streams'], '/api/v1/streams', o);
 export const useStatuses = (o?: ReadOptions) => useApi<StatusList>(['status'], '/api/v1/status', o);
 export const useStream = (name: string) => useVersioned<Stream>(['stream', name], `/api/v1/streams/${seg(name)}`);
-export const useResolved = (name: string) =>
-  useApi<Stream>(['resolved', name], `/api/v1/streams/${seg(name)}/resolved`);
-export const useStatus = (name: string) => useApi<Status>(['status', name], `/api/v1/streams/${seg(name)}/status`);
+export const useResolved = (name: string, o?: ReadOptions) =>
+  useApi<Stream>(['resolved', name], `/api/v1/streams/${seg(name)}/resolved`, o);
+export const useStatus = (name: string, o?: ReadOptions) =>
+  useApi<Status>(['status', name], `/api/v1/streams/${seg(name)}/status`, o);
 export const useSessions = (filter: SessionsFilter = {}, o?: ReadOptions) =>
   useApi<SessionList>(
     ['sessions', filter],

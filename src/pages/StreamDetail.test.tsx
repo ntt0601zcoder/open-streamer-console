@@ -1,0 +1,128 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { POLL_MS } from '../api/queries';
+import { signOut } from '../api/session';
+import { json, mockFetch } from '../test/http';
+import { renderUi, signInAs } from '../test/render';
+import { fakeServer, RESOLVED } from '../test/streamServer';
+import { status } from '../test/streams';
+import { StreamDetail } from './StreamDetail';
+
+afterEach(() => signOut('user'));
+
+const runtimeResolved = { ...RESOLVED, name: 'cams-c1' };
+const runtimeServer = (o: Parameters<typeof fakeServer>[0] = {}) =>
+  fakeServer({
+    raw: null,
+    resolved: runtimeResolved,
+    status: status('cams-c1', { runtime: true, template: 'cams' }),
+    ...o,
+  });
+
+describe('StreamDetail', () => {
+  it("a runtime stream's detail has no Edit and no Delete, but has Make permanent and Kick publisher (editor)", async () => {
+    await signInAs('editor');
+    const srv = runtimeServer({ publishers: ['p1'] });
+    renderUi(<StreamDetail name="cams-c1" />);
+    expect(await screen.findByRole('button', { name: 'Make permanent' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kick publisher' })).toBeInTheDocument();
+    expect(screen.getByText('Runtime', { selector: '.badge' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'JSON' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: 'Kick publisher' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kick publisher' }));
+    expect(await screen.findByText('Kicked the publisher of cams-c1')).toBeInTheDocument();
+    expect(srv.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/v1/sessions/p1']);
+
+    await u.click(screen.getByRole('button', { name: 'Make permanent' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Make cams-c1 permanent?' });
+    expect(dlg).toHaveTextContent('its publishers need a publish token');
+    await u.click(within(dlg).getByRole('button', { name: 'Make permanent' }));
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]).toEqual({ path: '/api/v1/streams/cams-c1', body: runtimeResolved, ifMatch: null });
+    expect(await screen.findByText('Made cams-c1 permanent: it is in the config now')).toBeInTheDocument();
+    // Its record now exists, so the page turns into a configured stream's.
+    expect(await screen.findByRole('tab', { name: 'Edit' })).toBeInTheDocument();
+  });
+
+  it('a runtime stream with no publisher says so', async () => {
+    await signInAs('editor');
+    runtimeServer();
+    renderUi(<StreamDetail name="cams-c1" />);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Kick publisher' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kick publisher' }));
+    expect(await screen.findByText('No publisher was connected to cams-c1')).toBeInTheDocument();
+  });
+
+  it('a viewer sees Overview and Document, and no write control', async () => {
+    await signInAs('viewer');
+    fakeServer();
+    const { client } = renderUi(<StreamDetail name="cam1" />);
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((t) => t.textContent)).toEqual(['Overview', 'Document']);
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    // The template is plain text: a viewer can't open Config.
+    expect(screen.queryByRole('link', { name: 'cams' })).toBeNull();
+    expect(screen.getByText('cams', { selector: '.sd-template .mono' })).toBeInTheDocument();
+    // The status is the live read.
+    const st = client
+      .getQueryCache()
+      .findAll()
+      .find((q) => q.queryKey.at(-2) === 'status');
+    expect(st?.options).toMatchObject({ refetchInterval: POLL_MS });
+    expect(await screen.findByText('Input in use')).toBeInTheDocument();
+  });
+
+  it('a viewer of a runtime stream gets no action', async () => {
+    await signInAs('viewer');
+    runtimeServer();
+    renderUi(<StreamDetail name="cams-c1" />);
+    expect(await screen.findByText('Runtime', { selector: '.badge' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make permanent' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Kick publisher' })).toBeNull();
+  });
+
+  it('an editor gets a link to the template in Config, and the Overview facts', async () => {
+    await signInAs('editor');
+    fakeServer({
+      status: status('cam1', {
+        template: 'cams',
+        sessions: { hls: 3, dash: 1 },
+        last_error: 'input 1: rtmp://u:secret@src.example/live failed',
+        last_error_at: '2026-12-07T08:00:00Z',
+        tracks: [{ track: 0, kind: 'video', codec: 'h264' }],
+        transcoder: { pid: 7, spawns: 1, exits: 0, encoder_fallbacks: 0, encoder_refusals: 0, thumbnails: 2 },
+      }),
+    });
+    renderUi(<StreamDetail name="cam1" />);
+    expect(await screen.findByRole('link', { name: 'cams' })).toHaveAttribute('href', '/config');
+    expect(await screen.findByText('HLS 3, DASH 1')).toBeInTheDocument();
+    expect(screen.getByText('video h264')).toBeInTheDocument();
+    expect(screen.getByText(/rtmp:\/\/xxxxx@src.example/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('secret');
+    // The thumbnail is read because the resolved stream makes one.
+    expect(await screen.findByText('No thumbnail yet.')).toBeInTheDocument();
+  });
+
+  it('a name with no stream and no runtime stream says so', async () => {
+    await signInAs('viewer');
+    fakeServer({ raw: null, resolved: null, status: null });
+    renderUi(<StreamDetail name="gone" />);
+    expect(await screen.findByRole('heading', { name: 'No stream named gone' })).toBeInTheDocument();
+  });
+
+  it('a failed read shows the error with Retry', async () => {
+    await signInAs('viewer');
+    const { calls } = mockFetch(() => json(500, { error: { code: 'internal', message: 'internal error' } }));
+    renderUi(<StreamDetail name="cam1" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('internal error');
+    const before = calls.length;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+  });
+});

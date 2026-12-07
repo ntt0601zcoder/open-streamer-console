@@ -90,5 +90,10 @@ export default defineConfig({
     // font-src is 'self' (R-CN19): never inline an asset as a data: URL.
     assetsInlineLimit: 0,
     sourcemap: false,
+    // Vite's 500 kB warning measures raw size; the real limit is the gzip
+    // budget scripts/budget.mjs enforces (450 KiB a lazy chunk, R-CN14).
+    // The lazy hls.js and dash.js chunks are about 820 and 580 kB raw,
+    // far under that once gzipped, so the warning sits above them.
+    chunkSizeWarningLimit: 1600,
   },
 });
