@@ -133,9 +133,12 @@ describe('LiveFeed', () => {
     expect(types(b)).toEqual(['stream.failed', 'webhook.test']);
     expect(types(a)).toEqual(['stream.failed', 'webhook.test']);
     await vi.advanceTimersByTimeAsync(COALESCE_MS);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([[URL0, 'alice', 'status']]);
+    // The webhook state, which every event moves, waits POLL_MS (I4).
+    await vi.advanceTimersByTimeAsync(POLL_MS - COALESCE_MS);
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([
-      [URL0, 'alice', 'webhooks'],
       [URL0, 'alice', 'status'],
+      [URL0, 'alice', 'webhooks'],
     ]);
     // A reset the leader hears reaches the follower: everything.
     spy.mockClear();
@@ -276,7 +279,7 @@ describe('useLiveFeed', () => {
     unmount();
   });
 
-  it('a burst of 50 session events refetches each key once', async () => {
+  it('a burst of 50 session events refetches each key once, after POLL_MS (I4)', async () => {
     setLiveFeedEnv(makeTab(world).env);
     const { unmount } = renderUi(<Harness s={session} />);
     await waitFor(() => expect(feedState()).toBe('open'));
@@ -290,14 +293,14 @@ describe('useLiveFeed', () => {
     for (let i = 1; i <= 50; i++) text += frame(`b-${i}`, i % 2 === 0 ? 'session.started' : 'session.ended', 'cam1');
     act(() => conns[0]?.push(text));
     await settle();
-    // Nothing before the window ends.
-    await act(() => vi.advanceTimersByTimeAsync(COALESCE_MS - 1));
+    // Nothing before the window ends: session reads wait POLL_MS, not COALESCE_MS.
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS - 1));
     expect(count('/api/v1/sessions')).toBe(before.sessions);
     await act(() => vi.advanceTimersByTimeAsync(1));
     await act(() => settle(60));
     expect(count('/api/v1/sessions')).toBe(before.sessions + 1);
     // A second window passes with nothing pending: still one refetch.
-    await act(() => vi.advanceTimersByTimeAsync(COALESCE_MS * 3));
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 3));
     await act(() => settle(60));
     expect(count('/api/v1/sessions')).toBe(before.sessions + 1);
     // /streams is not a session read.
@@ -317,7 +320,38 @@ describe('useLiveFeed', () => {
     await settle();
     await act(() => vi.advanceTimersByTimeAsync(COALESCE_MS));
     await act(() => settle(60));
+    // The webhook state waits POLL_MS (I4).
+    expect(count()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS - COALESCE_MS));
+    await act(() => settle(60));
     expect(count()).toBe(2);
+    unmount();
+  });
+
+  it('a hidden tab refetches nothing on events; showing it reads what went stale (I4)', async () => {
+    const t = makeTab(world);
+    setLiveFeedEnv(t.env);
+    const { unmount } = renderUi(<Harness s={session} />);
+    await waitFor(() => expect(feedState()).toBe('open'));
+    const count = (path: string) => fetched.filter((p) => p === path).length;
+    await waitFor(() => expect(count('/api/v1/streams')).toBe(1));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    act(() => conns[0]?.push(frame('b-1', 'stream.created', 'cam9') + frame('b-2', 'session.started', 'cam9')));
+    await settle();
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+    await act(() => settle(60));
+    expect(count('/api/v1/streams')).toBe(1);
+    expect(count('/api/v1/sessions')).toBe(1);
+    // Shown again: the focus refetch reads the stale ones.
+    hidden.mockReturnValue(false);
+    vi.useRealTimers();
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(count('/api/v1/streams')).toBe(2));
+    await waitFor(() => expect(count('/api/v1/sessions')).toBe(2));
+    hidden.mockRestore();
     unmount();
   });
 

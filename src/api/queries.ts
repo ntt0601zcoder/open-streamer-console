@@ -68,11 +68,11 @@ export function keyOf(
   return [s.server.url, s.user, ...tail];
 }
 
-/** Marks every query under tail stale for the current session. */
-export function invalidate(tail: QueryKeyTail): Promise<void> {
+/** Marks every query under tail stale for the current session, in client (the app's by default). */
+export function invalidate(tail: QueryKeyTail, client: QueryClient = queryClient): Promise<void> {
   const s = currentSession();
   if (s === null) return Promise.resolve();
-  return queryClient.invalidateQueries({ queryKey: keyOf(s, tail) });
+  return client.invalidateQueries({ queryKey: keyOf(s, tail) });
 }
 
 const seg = encodeURIComponent;

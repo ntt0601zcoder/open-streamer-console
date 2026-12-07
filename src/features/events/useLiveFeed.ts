@@ -13,7 +13,7 @@ import {
 import { setFeedState } from '../../api/freshness';
 import { useSession } from '../../api/queries';
 import { refreshSession } from '../../api/session';
-import { type Invalidator, invalidationsFor, makeInvalidator } from './invalidate';
+import { type Invalidator, makeInvalidator } from './invalidate';
 
 /** The most events a tab keeps to show, newest first. */
 export const RECENT_MAX = 500;
@@ -36,7 +36,8 @@ const IDLE: LiveFeedSnapshot = { state: 'closed', recent: [], total: 0, filter: 
 /**
  * One tab's live feed for one (server, user): it joins the shared feed
  * (joinFeed) taking every family, LEADER_TYPES, so that each event
- * invalidates the reads it changes (invalidationsFor, coalesced) whatever
+ * invalidates the reads it changes (invalidationsFor, coalesced, and only
+ * marked stale while the tab is hidden) whatever
  * this tab shows. The filter applies only to what it keeps to show
  * (recent), so changing it opens no connection and changes no other tab.
  *
@@ -134,7 +135,7 @@ export class LiveFeed {
 
   private onEvent(e: FeedEvent) {
     if (e.type === 'config.applied' || e.type === 'server.started') this.refresh();
-    this.inv.add(invalidationsFor(e));
+    this.inv.event(e);
     if (!matches(this.snap.filter, e.type)) return;
     // Events of one chunk land in one update.
     this.queue.push(e);
