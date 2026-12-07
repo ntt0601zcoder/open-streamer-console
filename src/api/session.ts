@@ -142,7 +142,7 @@ function superseded(): DOMException {
 
 /**
  * Signs in to server with GET /api/v1/me (R-CN7): Basic, credentials
- * 'omit', cache 'no-store', a 10 s timeout and no X-Requested-By. On 200
+ * 'omit', cache 'no-store', redirect 'error', a 10 s timeout and no X-Requested-By. On 200
  * the credential is kept in memory and the session is published, unless a
  * later signIn or a signOut began meanwhile: then nothing changes and it
  * rejects with an AbortError. signal cancels it the same way, with its
@@ -178,6 +178,8 @@ export async function signIn(
       headers: { Authorization: header },
       credentials: 'omit',
       cache: 'no-store',
+      // The API never redirects: a 30x must not take the password to another origin (m5).
+      redirect: 'error',
       signal: signal === undefined ? timeout : anySignal([signal, timeout]),
     });
   } catch {

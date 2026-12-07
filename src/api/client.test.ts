@@ -29,7 +29,20 @@ describe('api', () => {
     expect(headerOf(c?.init ?? {}, 'Authorization')).toBe(`Basic ${btoa('alice:correct horse')}`);
     expect(c?.init.credentials).toBe('omit');
     expect(c?.init.cache).toBe('no-store');
+    expect(c?.init.redirect).toBe('error');
     expect(c?.init.method).toBe('GET');
+  });
+
+  it('never follows a redirect: the browser fails it, and that is unreachable (m5)', async () => {
+    // What fetch does with redirect 'error' when the server answers 30x.
+    const { calls } = mockFetch((_url, init) => {
+      if (init.redirect === 'error') throw new TypeError('Failed to fetch');
+      return json(200, {});
+    });
+    await expect(api('/api/v1/streams', { method: 'PUT', json: {} })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(calls[0]?.init.redirect).toBe('error');
+    await feedRequest('/api/v1/events', new AbortController().signal).catch(() => {});
+    expect(calls[1]?.init.redirect).toBe('error');
   });
 
   it('parses errors of the form {error:{code,message,errors}}', async () => {

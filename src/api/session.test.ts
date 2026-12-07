@@ -34,6 +34,8 @@ describe('signIn', () => {
     expect(headerOf(c?.init ?? {}, 'X-Requested-By')).toBeNull();
     expect(c?.init.credentials).toBe('omit');
     expect(c?.init.cache).toBe('no-store');
+    // A 30x is never followed: it must not take the password to another origin (m5).
+    expect(c?.init.redirect).toBe('error');
     expect(c?.init.signal).toBeInstanceOf(AbortSignal);
     expect(s).toEqual({
       server: SERVER,

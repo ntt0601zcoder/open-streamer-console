@@ -3,7 +3,8 @@ import { anySignal } from './signals';
 
 /**
  * The API client (R-CN7). Every request carries the session's
- * Authorization, credentials 'omit' and cache 'no-store', and a timeout
+ * Authorization, credentials 'omit', cache 'no-store' and redirect
+ * 'error' (a redirect is a network failure, so unreachable), and a timeout
  * from AbortSignal.timeout: 10 s for a read, 30 s for a write, none for an
  * upload. A timeout or a network failure is ApiError code 'unreachable'. A
  * 401 ends the session ('expired'). Nothing here logs.
@@ -134,6 +135,8 @@ async function send(path: string, init: RequestInit, timeoutMs: number | null, c
       headers,
       credentials: 'omit',
       cache: 'no-store',
+      // The API never redirects; following one could hand the Authorization to another origin (m5).
+      redirect: 'error',
       ...(signal === undefined ? {} : { signal }),
     });
   } catch (err) {
