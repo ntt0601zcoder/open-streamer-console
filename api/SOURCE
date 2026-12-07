@@ -1,6 +1,6 @@
 # Where api/openapi.json comes from. scripts/api-types.mjs generates
 # src/api/schema.ts from it; `npm run api:check` fails on any drift.
 repo: github.com/ntt0601zcoder/open-streamer
-ref: m6.5/impl
-commit: 7e8373c6d742a1906703c5484d34e0c46835f880
+ref: m6b/impl
+commit: 35a9b1ce59e607d13e8a96cf38656c625e7831e0
 path: internal/api/openapi.json
