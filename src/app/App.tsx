@@ -48,10 +48,13 @@ function Screen() {
   const session = useSession();
   const [location] = useLocation();
 
+  // Keyed by who is signed in, not by the session object: refreshSession
+  // replaces that object, and must not count as input for the idle timer.
+  const who = session === null ? null : `${session.server.url}\n${session.user}`;
   useEffect(() => {
-    if (session === null) stopIdle();
+    if (who === null) stopIdle();
     else restartIdle();
-  }, [session]);
+  }, [who]);
 
   const onLogin = location === '/login';
   useEffect(() => {

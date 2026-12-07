@@ -45,11 +45,16 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  *   deliveries, and a failed delivery has no event of its own. Coalesced,
  *   and only read again while the Webhooks page or the rundown shows it.
  * - config.applied: everything; a config can change any read: streams,
- *   templates (and so every /resolved), users (/me), VOD mounts, webhooks.
+ *   templates (and so every /resolved), VOD mounts, webhooks. The user's
+ *   own role and mint list are no query: LiveFeed reads them again with
+ *   refreshSession on this event.
  * - config.reload_failed and tls.*: the config's status, which holds the
  *   last reload error and the certificate.
- * - server.started: everything (a restart; the feed's reset comes too).
- *   server.stopping changes no read.
+ * - server.started: everything (a restart, which may move the listeners;
+ *   LiveFeed reads the session's endpoints again too).
+ * - server.stopping: only the webhook state. The feed drops right after
+ *   it, and the reconnect brings a reset or a return to open, which
+ *   invalidates everything.
  * - Assets and VOD files have no events: their pages read them on open
  *   and after their own writes.
  *

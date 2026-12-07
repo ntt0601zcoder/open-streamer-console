@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hangUntilAborted, headerOf, json, ME, mockFetch, SERVER } from '../test/http';
 import { api } from './client';
-import { cleartext, currentSession, onSession, SignInError, signIn, signOut } from './session';
+import { cleartext, currentSession, onSession, refreshSession, SignInError, signIn, signOut } from './session';
 
 const PASSWORD = 'correct horse';
 const B64 = btoa(`alice:${PASSWORD}`);
@@ -216,6 +216,85 @@ describe('overlapping sign-ins', () => {
     });
     answer(res);
     expect(((await p) as DOMException).name).toBe('AbortError');
+  });
+});
+
+describe('refreshSession', () => {
+  it('a changed role, mint list or endpoints replace the session and notify; the same answer does not (I3)', async () => {
+    mockFetch(() => json(200, ME));
+    const first = await signIn(SERVER, 'alice', PASSWORD);
+    const seen: unknown[] = [];
+    const off = onSession((s) => seen.push(s));
+    const { calls } = mockFetch(() => json(200, ME));
+    await refreshSession();
+    // Read with the held credential, never followed.
+    expect(calls[0]?.url).toBe('http://10.0.0.5:8081/api/v1/me');
+    expect(headerOf(calls[0]?.init ?? {}, 'Authorization')).toBe(`Basic ${B64}`);
+    expect(calls[0]?.init.redirect).toBe('error');
+    expect(currentSession()).toBe(first);
+    expect(seen).toEqual([]);
+    mockFetch(() =>
+      json(200, { ...ME, role: 'viewer', streams: null, endpoints: { http: 9090, srt: 9999, srt_app: 'live' } }),
+    );
+    await refreshSession();
+    const next = currentSession();
+    expect(next).toEqual({
+      ...first,
+      role: 'viewer',
+      streams: null,
+      endpoints: { http: 9090, srt: 9999, srt_app: 'live' },
+    });
+    expect(next?.server).toBe(first.server);
+    expect(seen).toEqual([next]);
+    off();
+  });
+
+  it('a failure keeps the session; a 401 signs out as expired; signed out it reads nothing', async () => {
+    mockFetch(() => json(200, ME));
+    const first = await signIn(SERVER, 'alice', PASSWORD);
+    mockFetch(() => json(500, {}));
+    await refreshSession();
+    mockFetch(() => json(200, { name: 'alice', role: 'root' }));
+    await refreshSession();
+    mockFetch(() => json(200, { ...ME, name: 'bob' }));
+    await refreshSession();
+    expect(currentSession()).toBe(first);
+    const reasons: unknown[] = [];
+    const off = onSession((s, r) => {
+      if (s === null) reasons.push(r);
+    });
+    mockFetch(() => json(401, {}));
+    await refreshSession();
+    expect(currentSession()).toBeNull();
+    expect(reasons).toEqual(['expired']);
+    const { calls } = mockFetch(() => json(200, ME));
+    await refreshSession();
+    expect(calls).toHaveLength(0);
+    off();
+  });
+
+  it('an answer that arrives after a sign-out and a new sign-in, or after a later refresh, is dropped', async () => {
+    mockFetch(() => json(200, ME));
+    await signIn(SERVER, 'alice', PASSWORD);
+    let answer: (r: Response) => void = () => {};
+    mockFetch(() => new Promise<Response>((r) => (answer = r)));
+    const late = refreshSession();
+    signOut('user');
+    mockFetch(() => json(200, ME));
+    const again = await signIn(SERVER, 'alice', PASSWORD);
+    answer(json(200, { ...ME, role: 'viewer' }));
+    await late;
+    expect(currentSession()).toBe(again);
+
+    const answers: ((r: Response) => void)[] = [];
+    mockFetch(() => new Promise<Response>((r) => answers.push(r)));
+    const older = refreshSession();
+    const newer = refreshSession();
+    answers[1]?.(json(200, { ...ME, role: 'token' }));
+    await newer;
+    answers[0]?.(json(200, { ...ME, role: 'viewer' }));
+    await older;
+    expect(currentSession()?.role).toBe('token');
   });
 });
 
