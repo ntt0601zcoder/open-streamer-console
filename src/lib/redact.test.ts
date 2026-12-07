@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MASK, redactUrl, secretName } from './redact';
+import { MASK, redactUrl, SECRET_NAMES, SECRET_PARTS, secretName } from './redact';
 
 describe('redactUrl', () => {
   it('masks token= in a query', () => {
@@ -46,7 +46,78 @@ describe('redactUrl', () => {
   });
 });
 
+describe('redactUrl, the server cases', () => {
+  it('masks every server secret name', () => {
+    for (const n of ['wmsAuthSign', 'md5', 'loginpas', 'hdnts', 'x-sig', 'my.auth', 'AWSAccessKeyId']) {
+      expect(redactUrl(`https://h/x?${n}=abc&b=1`)).toBe(`https://h/x?${n}=xxxxx&b=1`);
+    }
+    // A whole name inside a longer word is not one (signal is no sig).
+    expect(redactUrl('https://h/x?signal=1&md5sum=2')).toBe('https://h/x?signal=1&md5sum=2');
+  });
+
+  it('masks s= after #!::, raw or escaped, and only there', () => {
+    expect(redactUrl('srt://h:1?streamid=#!::r=live/c,s=sekrit')).toBe('srt://h:1?streamid=#!::r=live/c,s=xxxxx');
+    expect(redactUrl('srt://h:1?streamid=#!::s=sekrit,r=live/c')).toBe('srt://h:1?streamid=#!::s=xxxxx,r=live/c');
+    expect(redactUrl('srt://h:1?streamid=%23!%3A%3Ar%3Dlive%2Cs%3Dsekrit&latency=1')).toBe(
+      'srt://h:1?streamid=%23!%3A%3Ar%3Dlive%2Cs%3Dxxxxx&latency=1',
+    );
+    expect(redactUrl('srt://h:1?streamid=%23%21%3a%3as%3Dsekrit')).toBe('srt://h:1?streamid=%23%21%3a%3as%3Dxxxxx');
+    expect(redactUrl('https://h/x?s=1&a=2')).toBe('https://h/x?s=1&a=2');
+    expect(redactUrl('srt://h:1?streamid=%23!%3A%3Ar%3Dlive&s=1')).toBe('srt://h:1?streamid=%23!%3A%3Ar%3Dlive&s=1');
+  });
+
+  it('masks the password of a MediaMTX stream ID', () => {
+    expect(redactUrl('srt://h:1?streamid=read:live:u:pw')).toBe('srt://h:1?streamid=read:live:u:xxxxx');
+    expect(redactUrl('srt://h:1?streamid=publish:cam:user:p:w&latency=1')).toBe(
+      'srt://h:1?streamid=publish:cam:user:xxxxx&latency=1',
+    );
+    expect(redactUrl('srt://h:1?streamid=read%3Alive%3Au%3Apw')).toBe('srt://h:1?streamid=read%3Alive%3Au%3Axxxxx');
+    expect(redactUrl('srt://h:1?streamid=read:live:u:')).toBe('srt://h:1?streamid=read:live:u:xxxxx');
+    expect(redactUrl('srt://h:1?streamid=read:live')).toBe('srt://h:1?streamid=read:live');
+    const once = redactUrl('srt://h:1?streamid=read:live:u:pw');
+    expect(redactUrl(once)).toBe(once);
+  });
+});
+
 describe('secretName', () => {
+  it('holds exactly the server words (internal/redact/redact.go), so a drift fails', () => {
+    expect(SECRET_PARTS).toEqual([
+      'pass',
+      'pwd',
+      'psw',
+      'secret',
+      'token',
+      'signature',
+      'credential',
+      'hmac',
+      'jwt',
+      'authorization',
+      'sessionid',
+      'accesskeyid',
+    ]);
+    expect(SECRET_NAMES).toEqual([
+      'key',
+      'pw',
+      'sig',
+      'auth',
+      'authbasic',
+      'loginpas',
+      'hash',
+      'md5',
+      'hdnts',
+      'hdnea',
+      'wmsauthsign',
+      'cred',
+      'sid',
+    ]);
+  });
+
+  it('takes s only after #!::', () => {
+    expect(secretName('s')).toBe(false);
+    expect(secretName('s', true)).toBe(true);
+    expect(secretName('x_s', true)).toBe(true);
+  });
+
   it('follows the server words', () => {
     for (const n of ['token', 'TOKEN', 'passphrase', 'api_key', 'sig', 'jwt']) expect(secretName(n)).toBe(true);
     for (const n of ['name', 'dur', 'm', 'r', 'from', 'streamid']) expect(secretName(n)).toBe(false);
