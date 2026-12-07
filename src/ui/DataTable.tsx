@@ -1,0 +1,100 @@
+import { type ReactNode, useMemo, useState } from 'react';
+import { Icon } from './icons';
+
+export interface Column<T> {
+  key: string;
+  header: string;
+  cell(r: T): ReactNode;
+  /** Present: the header is a sort button; ascending order. */
+  sort?(a: T, b: T): number;
+  /** Right-aligned, for numbers. */
+  numeric?: boolean;
+}
+
+export type SortDir = 'ascending' | 'descending';
+
+/**
+ * A full-width table with a sticky header (R-CN15). Sortable headers are
+ * buttons, and the sorted one carries aria-sort. With no rows it shows
+ * empty in place of the body. The caption names the table; it is visually
+ * hidden unless showCaption is set, because a page heading usually says
+ * the same.
+ */
+export function DataTable<T>({
+  rows,
+  columns,
+  rowKey,
+  empty,
+  caption,
+  showCaption = false,
+  initialSort,
+}: {
+  rows: T[];
+  columns: Column<T>[];
+  rowKey(r: T): string;
+  empty: ReactNode;
+  caption: string;
+  showCaption?: boolean;
+  initialSort?: { key: string; dir: SortDir };
+}) {
+  const [sort, setSort] = useState(initialSort);
+  const sorted = useMemo(() => {
+    const col = columns.find((c) => c.key === sort?.key);
+    if (col?.sort === undefined || sort === undefined) return rows;
+    const by = col.sort;
+    const sign = sort.dir === 'ascending' ? 1 : -1;
+    return [...rows].sort((a, b) => sign * by(a, b));
+  }, [rows, columns, sort]);
+
+  const toggle = (key: string) =>
+    setSort((s) => ({ key, dir: s?.key === key && s.dir === 'ascending' ? 'descending' : 'ascending' }));
+
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption className={showCaption ? 'table-caption' : 'visually-hidden'}>{caption}</caption>
+        <thead>
+          <tr>
+            {columns.map((c) => {
+              const dir = sort?.key === c.key ? sort.dir : undefined;
+              return (
+                <th key={c.key} scope="col" aria-sort={dir} className={c.numeric ? 'num' : undefined}>
+                  {c.sort === undefined ? (
+                    c.header
+                  ) : (
+                    <button type="button" className="sort" onClick={() => toggle(c.key)}>
+                      {c.header}
+                      <Icon
+                        name={dir === 'ascending' ? 'sort-up' : dir === 'descending' ? 'sort-down' : 'sort-both'}
+                        size={14}
+                      />
+                    </button>
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.length === 0 ? (
+            <tr>
+              <td colSpan={columns.length} className="table-empty">
+                {empty}
+              </td>
+            </tr>
+          ) : (
+            sorted.map((r) => (
+              <tr key={rowKey(r)}>
+                {columns.map((c) => (
+                  <td key={c.key} className={c.numeric ? 'num' : undefined}>
+                    {c.cell(r)}
+                  </td>
+                ))}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}

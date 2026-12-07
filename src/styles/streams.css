@@ -1,0 +1,643 @@
+/* The Streams list and the rundown (R-CN15). Plain CSS on the tokens. */
+
+/* Streams: the filter bar over a full-width table. */
+.streams {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.stream-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.stream-table td {
+  vertical-align: middle;
+}
+
+.st-name {
+  white-space: nowrap;
+}
+
+.st-name a {
+  margin-right: var(--space-2);
+  font-weight: 600;
+}
+
+.st-input {
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-served {
+  max-width: 24ch;
+  overflow-wrap: anywhere;
+}
+
+.st-error {
+  max-width: 48ch;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.st-actions {
+  width: 1%;
+  text-align: right;
+}
+
+.table-empty-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Narrow screens drop the input and alias columns rather than scroll the page sideways. */
+@media (max-width: 1100px) {
+  .stream-table .st-input,
+  .stream-table .st-served {
+    display: none;
+  }
+}
+
+/* A phone keeps state, name, viewers and Delete; the table may scroll inside its box, never the page. */
+@media (max-width: 720px) {
+  .stream-table .st-template,
+  .stream-table .st-error {
+    display: none;
+  }
+
+  .streams .table-wrap {
+    overflow-x: auto;
+  }
+
+  .stream-table th,
+  .stream-table td {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+  }
+
+  .stream-table .st-name {
+    white-space: normal;
+  }
+}
+
+/* The rundown: a running order of trouble, then one line of what is on air. */
+.rundown {
+  gap: var(--space-5);
+}
+
+.attn {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.rundown-title {
+  font-size: var(--fs-21);
+}
+
+.attn-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--off);
+}
+
+.attn-line {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, max-content) 1fr auto;
+  align-items: baseline;
+  gap: var(--space-4);
+  max-width: none;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  font-size: var(--fs-16);
+}
+
+.attn-mark {
+  min-width: 7.5rem;
+}
+
+.attn-icon {
+  display: inline-flex;
+  vertical-align: -2px;
+}
+
+.attn-icon[data-tone="tally"] {
+  color: var(--tally);
+}
+
+.attn-icon[data-tone="standby"] {
+  color: var(--standby);
+}
+
+.attn-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.attn-since {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.attn-more {
+  padding-left: var(--space-3);
+}
+
+.rundown-clear {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-21);
+  font-weight: 700;
+}
+
+.onair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--off);
+  border-bottom: 1px solid var(--off);
+  font-size: var(--fs-16);
+}
+
+.onair-title {
+  font-size: var(--fs-16);
+}
+
+.onair-counts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A drawn dot between counts: empty content, so a screen reader says nothing. */
+.onair-counts li + li::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin: 0 var(--space-3);
+  border-radius: 50%;
+  background: var(--muted);
+  vertical-align: middle;
+}
+
+@media (max-width: 640px) {
+  .attn-line {
+    grid-template-columns: auto 1fr auto;
+    gap: var(--space-3);
+  }
+
+  .attn-mark {
+    min-width: 0;
+  }
+}
+
+/* One stream (R-CN13): the heading, Overview, Document and the editor. */
+.sd {
+  gap: var(--space-5);
+}
+
+/* Grid items may shrink below their content (a long JSON line scrolls inside the editor, not the page). */
+.sd > *,
+.sd .tabs,
+.sd .tabpanel,
+.sd-edit > *,
+.jsontab > * {
+  min-width: 0;
+}
+
+.sd-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+
+.sd-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.sd h1.mono {
+  font-size: var(--fs-28);
+  overflow-wrap: anywhere;
+}
+
+.sd-template {
+  color: var(--muted);
+}
+
+.sd-template .mono {
+  color: var(--ink);
+}
+
+.sd-template a.mono {
+  color: var(--signal);
+}
+
+/* The link to the stream's DVR page: a 24 px target (R-CN16). */
+.sd-dvr {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.sd-actions,
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sd-intro,
+.sd-runtime-note {
+  max-width: var(--measure);
+}
+
+/* Where a unit comes from. Each mark is its own word and its own edge, never colour alone:
+   inherited is a dashed patch cord to the template, own a solid edge, unset plain muted text. */
+.src-mark {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  font-family: var(--sans);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
+.src-mark[data-src="inherited"] {
+  border: 1px dashed var(--signal);
+  color: var(--signal);
+}
+
+.src-mark[data-src="own"] {
+  border-color: var(--off);
+  color: var(--ink);
+}
+
+.src-mark[data-src="unset"] {
+  padding-left: 0;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.src-mark[data-src="leaving"] {
+  border: 1px solid var(--standby);
+  border-left-width: var(--slate-stripe);
+  color: var(--standby);
+}
+
+/* Overview: the facts beside the thumbnail. */
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .overview:has(.thumb) {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 360px);
+  }
+}
+
+.overview-main {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  gap: 2px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--rule);
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+  font-size: var(--fs-16);
+  overflow-wrap: anywhere;
+}
+
+.facts .facts-sub {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.facts .facts-url {
+  font-size: var(--fs-14);
+}
+
+.facts .facts-wide {
+  grid-column: 1 / -1;
+}
+
+.thumb {
+  margin: 0;
+}
+
+.thumb img,
+.thumb-empty {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+  background: var(--ink);
+  object-fit: contain;
+}
+
+.thumb-empty {
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: var(--surface);
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Document: the unit table, then raw beside resolved. */
+.docview {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.unit-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.unit-table tbody th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.unit-note {
+  color: var(--muted);
+}
+
+.docpair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+@media (min-width: 1100px) {
+  .docpair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.docpair section {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+.docpair-title {
+  font-size: var(--fs-16);
+}
+
+.doc {
+  max-height: 60vh;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* The form: one group per unit, each with its source mark in the legend. */
+.sd-edit,
+.jsontab {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sform {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 80ch;
+}
+
+.sform-group {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--off);
+}
+
+.sform-group legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-1);
+  font-size: var(--fs-16);
+}
+
+.sform-group legend + * {
+  clear: left;
+}
+
+.sform-group legend .src-mark {
+  margin-left: var(--space-2);
+}
+
+.sform-group[data-invalid] {
+  border-top-color: var(--tally);
+}
+
+.sform-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12ch auto;
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.sform-input .sform-url {
+  max-width: none;
+}
+
+.sform-headers {
+  grid-column: 1 / -1;
+}
+
+.sform-remove {
+  margin-top: 26px;
+}
+
+.sform-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+}
+
+.sform-num {
+  width: 12ch;
+}
+
+.sform-short {
+  width: 16ch;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--signal);
+}
+
+.sform-other {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--muted);
+}
+
+.sform-other ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+}
+
+.rebuild-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink);
+}
+
+.rebuild-hint .icon {
+  color: var(--standby);
+}
+
+/* The save row stays in reach at the bottom of a long form. */
+.editor-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--off);
+  background: var(--paper);
+}
+
+.confirm-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.confirm-warn .icon {
+  margin-top: 2px;
+  color: var(--tally);
+}
+
+/* The 412 merge view needs room for two documents side by side. */
+.dialog:has(.diff) {
+  width: min(1100px, calc(100vw - 2 * var(--space-4)));
+}
+
+@media (max-width: 640px) {
+  .sform-input {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .sform-input .field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .sform-remove {
+    margin-top: 0;
+  }
+}
+
+/* A phone keeps the unit table inside the page: fixed columns that wrap, never a sideways scroll. */
+@media (max-width: 720px) {
+  .unit-table {
+    table-layout: fixed;
+  }
+
+  .unit-table th,
+  .unit-table td {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+
+  .unit-table thead th:first-child {
+    width: 38%;
+  }
+
+  .unit-table thead th:nth-child(2) {
+    width: 28%;
+  }
+
+  .unit-table thead th,
+  .unit-table tbody th {
+    white-space: normal;
+  }
+
+  .unit-table .src-mark {
+    white-space: normal;
+  }
+}
+
+/* The tabs wrap rather than push the page sideways when "Edit (unsaved)" grows. */
+.sd .tablist {
+  flex-wrap: wrap;
+}

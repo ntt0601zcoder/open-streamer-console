@@ -1,0 +1,82 @@
+import type { Status, Stream } from '../api/queries';
+import { headerOf, json, mockFetch } from './http';
+import { status } from './streams';
+
+/** cam1 as stored: it names template cams and writes only its inputs. */
+export const RAW: Stream = { name: 'cam1', template: 'cams', inputs: [{ url: 'rtsp://cam.example/1' }] };
+
+/** cam1 as it runs: cams gives it protected outputs, a DVR and a thumbnail. */
+export const RESOLVED: Stream = {
+  name: 'cam1',
+  template: 'cams',
+  inputs: [{ url: 'rtsp://cam.example/1' }],
+  outputs: { hls: true, srt: true, play_auth: true, srt_passphrase: 'xxxxx' },
+  dvr: { retention_hours: 24 },
+  thumbnail: { interval_sec: 10 },
+};
+
+export interface Put {
+  path: string;
+  body: Stream;
+  ifMatch: string | null;
+}
+
+export interface FakeServer {
+  raw: Stream | null;
+  resolved: Stream | null;
+  status: Status | null;
+  etag: string;
+  /** Answers the next PUTs, in order; then 200 with applied 'outputs'. */
+  putAnswers: Response[];
+  /** The publish sessions of the stream. */
+  publishers: string[];
+  puts: Put[];
+  calls: { method: string; path: string; ifMatch: string | null }[];
+}
+
+/** A fake API for one stream; mutate the returned state to change what it serves. */
+export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}): FakeServer {
+  const st: FakeServer = {
+    raw: RAW,
+    resolved: RESOLVED,
+    status: status('cam1', { template: 'cams' }),
+    etag: '"e1"',
+    putAnswers: [],
+    publishers: [],
+    puts: [],
+    calls: [],
+    ...o,
+  };
+  const notFound = () => json(404, { error: { code: 'not_found', message: 'no such stream' } });
+  mockFetch((url, init) => {
+    const u = new URL(url);
+    const path = u.pathname;
+    const method = init.method ?? 'GET';
+    const ifMatch = headerOf(init, 'If-Match');
+    st.calls.push({ method, path, ifMatch });
+    if (method === 'PUT' && path.startsWith('/api/v1/streams/')) {
+      const body = JSON.parse(String(init.body)) as Stream;
+      st.puts.push({ path, body, ifMatch });
+      const next = st.putAnswers.shift();
+      if (next !== undefined) return next;
+      st.raw = body;
+      st.etag = `"e${st.puts.length + 1}"`;
+      return json(200, { stream: body, applied: 'outputs' }, { ETag: st.etag });
+    }
+    if (method === 'DELETE' && path.startsWith('/api/v1/sessions/')) return new Response(null, { status: 204 });
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    if (method === 'POST' && path === '/api/v1/reload') return json(200, { streams: [] });
+    if (path === '/api/v1/sessions')
+      return json(200, {
+        sessions: st.publishers.map((id) => ({ id, stream: u.searchParams.get('stream'), direction: 'publish' })),
+        total: st.publishers.length,
+      });
+    const m = /^\/api\/v1\/streams\/([^/]+)(\/resolved|\/status|\/thumbnail\.jpg)?$/.exec(path);
+    if (m === null) return notFound();
+    if (m[2] === '/resolved') return st.resolved === null ? notFound() : json(200, st.resolved);
+    if (m[2] === '/status') return st.status === null ? notFound() : json(200, st.status);
+    if (m[2] === '/thumbnail.jpg') return notFound();
+    return st.raw === null ? notFound() : json(200, st.raw, { ETag: st.etag });
+  });
+  return st;
+}

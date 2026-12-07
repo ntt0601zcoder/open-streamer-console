@@ -1,0 +1,216 @@
+/* Assets and the VOD library: the upload meter, the folder path and the
+   file tables (R-CN13, R-CN15). */
+
+/* The upload meter: a level bar on the signal colour, with a tick at each
+   quarter, the steps the polite region says. The percentage is tabular so
+   it does not jitter as it counts. */
+.upload-file {
+  max-width: 100%;
+}
+
+.upload-meter {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.upload-meter-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.upload-meter-name {
+  overflow-wrap: anywhere;
+}
+
+.upload-meter-pct {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.upload-bar {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 12px;
+  border: 1px solid var(--off);
+  border-radius: 2px;
+  background-color: var(--paper);
+  background-image: linear-gradient(
+    to right,
+    transparent calc(25% - 1px),
+    var(--rule) calc(25% - 1px),
+    var(--rule) 25%,
+    transparent 25%,
+    transparent calc(50% - 1px),
+    var(--rule) calc(50% - 1px),
+    var(--rule) 50%,
+    transparent 50%,
+    transparent calc(75% - 1px),
+    var(--rule) calc(75% - 1px),
+    var(--rule) 75%,
+    transparent 75%
+  );
+  color: var(--signal);
+}
+
+.upload-bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+.upload-bar::-webkit-progress-value {
+  background: var(--signal);
+}
+
+.upload-bar::-moz-progress-bar {
+  background: var(--signal);
+}
+
+.upload-meter-note {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+/* The folder path: the mount, then each folder, from the mount's root. */
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+}
+
+.crumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.crumbs-sep {
+  color: var(--muted);
+}
+
+.crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.crumbs [aria-current="page"] {
+  font-weight: 700;
+}
+
+/* File tables. */
+.media-name {
+  overflow-wrap: anywhere;
+}
+
+.media-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+}
+
+.media-dir svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.media-input {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.media-input > .mono {
+  overflow-wrap: anywhere;
+}
+
+.media-used {
+  max-width: 32ch;
+}
+
+.media-unused {
+  color: var(--muted);
+}
+
+.media-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.media-in-use {
+  margin: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.media-in-use dt {
+  font-weight: 600;
+}
+
+.media-in-use dd {
+  margin: 0;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* Grid children of the page: without min-width 0 a wide table widens the page instead of scrolling in its box. */
+.assets,
+.vod-folder {
+  min-width: 0;
+}
+
+.assets .table td.num,
+.vod-folder .table td.num {
+  white-space: nowrap;
+}
+
+.vod-folder .table td:first-child {
+  min-width: 14ch;
+}
+
+/* Narrower: the file's name already says what its input says, beside the
+   folder path, so the input keeps only its Copy button. */
+@media (max-width: 1100px) {
+  .media-input > .mono {
+    display: none;
+  }
+}
+
+/* A phone keeps the name, the size, the users and the actions: Kind and
+   Type (assets) and Modified go, and the table may scroll inside its box,
+   never the page. Columns: assets Name, Kind, Type, Size, Modified, Used
+   by; a folder Name, Size, Modified, Used by, Input. */
+@media (max-width: 720px) {
+  .assets .table-wrap,
+  .vod-folder .table-wrap {
+    overflow-x: auto;
+  }
+
+  .assets .table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5)):not([colspan]),
+  .vod-folder .table :is(th, td):nth-child(3):not([colspan]) {
+    display: none;
+  }
+
+  .assets .table :is(th, td),
+  .vod-folder .table :is(th, td) {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+  }
+
+  .media-actions-row {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}

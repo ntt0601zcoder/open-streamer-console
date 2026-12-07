@@ -1,0 +1,262 @@
+/* A stream's DVR (R-CN13, R-CN15). The track is the page's one marked
+   element: recorded media is a solid program-green bar, a hole is
+   hatched, and a stream that is attached but gets nothing trails a
+   hollow tally-red tail up to now. Shape tells them apart as much as
+   colour does (R-CN16). */
+
+.dvr-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
+.dvr {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+
+.dvr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+}
+
+.dvr-lamp {
+  font-weight: 700;
+}
+
+.dvr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+}
+
+.dvr-facts dt {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.dvr-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--tally);
+}
+
+.dvr-error > .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.dvr-presets {
+  display: inline-flex;
+}
+
+.dvr-preset {
+  min-width: 48px;
+  border-radius: 0;
+}
+
+.dvr-preset + .dvr-preset {
+  margin-left: -1px;
+}
+
+.dvr-preset:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.dvr-preset:last-child {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.dvr-preset[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--signal);
+  background: var(--selection);
+  box-shadow: inset 0 -3px 0 var(--signal);
+}
+
+/* The figure: the track, its ticks, and the legend. */
+.dvr-figure {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+}
+
+.dvr-track-wrap {
+  padding: 0 var(--space-4);
+}
+
+.dvr-track {
+  position: relative;
+  height: 44px;
+  border: 1px solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dvr-track > span {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+}
+
+.dvr-range {
+  min-width: 1px;
+  background: var(--program);
+}
+
+/* A hole: hatched in the stopped-lamp grey, which keeps 3:1 on the surface. */
+.dvr-gap {
+  background: repeating-linear-gradient(135deg, var(--off) 0 1.5px, transparent 1.5px 6px);
+}
+
+/* No media arriving: hollow, dashed, tally red. */
+.dvr-tail {
+  border: 2px dashed var(--tally);
+  border-left-width: 0;
+  background: transparent;
+}
+
+.dvr-track > .dvr-selection {
+  top: -1px;
+  bottom: -1px;
+  min-width: 2px;
+  border: 2px solid var(--signal);
+  border-top-width: 5px;
+  border-radius: 2px;
+}
+
+.dvr-track > .dvr-now {
+  top: -6px;
+  bottom: -6px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+.dvr-ticks {
+  position: relative;
+  height: 20px;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.dvr-tick {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.dvr-tick::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 1px;
+  height: 5px;
+  background: var(--off);
+}
+
+.dvr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding: 0 var(--space-4);
+  font-size: var(--fs-12);
+}
+
+.dvr-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.dvr-key-hint {
+  color: var(--muted);
+}
+
+.dvr-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+}
+
+.dvr-swatch.dvr-tail {
+  border-left-width: 2px;
+}
+
+.dvr-stage-title {
+  font-size: var(--fs-16);
+}
+
+.dvr-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+}
+
+.dvr-fields .input {
+  width: auto;
+}
+
+.dvr-len {
+  max-width: 12ch;
+}
+
+.dvr-url {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.dvr-ranges {
+  width: 100%;
+  max-width: 960px;
+  border-collapse: collapse;
+}
+
+.dvr-ranges td {
+  vertical-align: middle;
+}
+
+.dvr-play-col {
+  width: 1%;
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .dvr-ranges .dvr-gap-col {
+    display: none;
+  }
+
+  /* A phone's table scrolls inside its box, never the page. */
+  .dvr .table-wrap {
+    overflow-x: auto;
+  }
+
+  .dvr-ranges th,
+  .dvr-ranges td {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+  }
+
+  .dvr-track-wrap,
+  .dvr-legend {
+    padding: 0 var(--space-3);
+  }
+}

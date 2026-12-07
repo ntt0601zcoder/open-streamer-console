@@ -1,0 +1,125 @@
+/* Players and the play panel (R-CN20). The stage is the
+   one marked element: a 16:9 monitor with the slate's left stripe, signal
+   blue while a preview runs. Everything else stays quiet. */
+
+.play {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.play-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.play-as {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.play-as .input {
+  width: auto;
+  font-weight: 400;
+}
+
+.play-stage {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 960px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--off);
+  border-left: var(--slate-stripe) solid var(--off);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.play-stage:has(.player-video) {
+  border-left-color: var(--signal);
+}
+
+.play-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.play-format {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.play-preview,
+.player {
+  display: grid;
+  gap: var(--space-2);
+}
+.play-preview > .btn {
+  justify-self: start;
+}
+
+/* A video frame is black in both themes: it is the picture's letterbox, not a UI colour. */
+.player-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 2px;
+}
+
+.player-note,
+.player-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.player-note > .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted);
+}
+.player-error {
+  color: var(--tally);
+}
+.player-error > .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.play-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  color: var(--muted);
+  max-width: none;
+}
+
+.play-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.play-token-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .play-stage {
+    padding: var(--space-3);
+  }
+}

@@ -1,0 +1,108 @@
+/* The Sessions list (R-CN13): the filter bar over a full-width table. */
+
+.sessions {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sess-stream-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.sess-stream-form .sess-stream-input {
+  width: 22ch;
+}
+
+.sess-stream-error {
+  flex-basis: 100%;
+}
+
+.sess-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sess-table td {
+  vertical-align: middle;
+}
+
+.sess-stream {
+  white-space: nowrap;
+}
+
+.sess-stream a {
+  margin-right: var(--space-2);
+  font-weight: 600;
+}
+
+.sess-remote,
+.sess-started,
+.sess-output {
+  white-space: nowrap;
+}
+
+.sess-sub {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.sess-muted {
+  color: var(--muted);
+}
+
+.sess-actions {
+  width: 1%;
+  text-align: right;
+}
+
+/* The kicked session, named in the confirm. */
+.sess-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.sess-facts dt {
+  color: var(--muted);
+}
+
+.sess-facts dd {
+  overflow-wrap: anywhere;
+}
+
+/* Narrow screens drop the detail columns rather than scroll the page sideways. */
+@media (max-width: 1100px) {
+  .sess-table .sess-token,
+  .sess-table .sess-length {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .sess-table .sess-dir,
+  .sess-table .sess-output,
+  .sess-table .sess-started,
+  .sess-table .sess-bytes {
+    display: none;
+  }
+
+  .sessions .table-wrap {
+    overflow-x: auto;
+  }
+
+  .sess-table .sess-remote {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .sess-table th,
+  .sess-table td {
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+  }
+}

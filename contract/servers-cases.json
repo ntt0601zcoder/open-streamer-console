@@ -1,0 +1,609 @@
+{
+  "_comment": [
+    "The one source of cases for osconsole's ParseServers and ParseAddress (Go) and the console's parseAddress (Vitest): R-CN6.",
+    "servers: env is OPENSTREAMER_CONSOLE_SERVERS; a case has either servers (the parsed list, in order) or error (the exact message, which never holds the value).",
+    "addresses: input is a typed address; a case has either url or error (the rule broken).",
+    "Typed addresses (round 1 rulings): the scheme is case-insensitive and written lower-case; the host is lower-cased; an IPv6 literal is kept as typed (lower-cased), never made canonical; the port loses leading zeros; a host of only digits and dots is a dotted quad with no leading zeros; a DNS name is labels of letters, digits and '-', 1 to 63 each, not starting or ending with '-', no empty label, no trailing dot, at most 253 characters, and a last label that a browser would read as an IPv4 number (all digits, or 0x and hex digits) is refused; only ASCII white space (space, tab, LF, VT, FF, CR) is trimmed."
+  ],
+  "servers": [
+    {
+      "note": "none",
+      "env": "",
+      "servers": []
+    },
+    {
+      "env": "a=10.0.0.5:8081",
+      "servers": [
+        {
+          "name": "a",
+          "url": "http://10.0.0.5:8081"
+        }
+      ]
+    },
+    {
+      "note": "trimmed, host lower-cased",
+      "env": " A b = https://H.example:8443 , c=[::1]:1",
+      "servers": [
+        {
+          "name": "A b",
+          "url": "https://h.example:8443"
+        },
+        {
+          "name": "c",
+          "url": "http://[::1]:1"
+        }
+      ]
+    },
+    {
+      "note": "a single-label host, the top port",
+      "env": "a=h:65535,b=http://[::1]:65535",
+      "servers": [
+        {
+          "name": "a",
+          "url": "http://h:65535"
+        },
+        {
+          "name": "b",
+          "url": "http://[::1]:65535"
+        }
+      ]
+    },
+    {
+      "note": "a 40-character name",
+      "env": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn=h:1",
+      "servers": [
+        {
+          "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "url": "http://h:1"
+        }
+      ]
+    },
+    {
+      "note": "32 entries",
+      "env": "s1=10.0.0.1:80,s2=10.0.0.2:80,s3=10.0.0.3:80,s4=10.0.0.4:80,s5=10.0.0.5:80,s6=10.0.0.6:80,s7=10.0.0.7:80,s8=10.0.0.8:80,s9=10.0.0.9:80,s10=10.0.0.10:80,s11=10.0.0.11:80,s12=10.0.0.12:80,s13=10.0.0.13:80,s14=10.0.0.14:80,s15=10.0.0.15:80,s16=10.0.0.16:80,s17=10.0.0.17:80,s18=10.0.0.18:80,s19=10.0.0.19:80,s20=10.0.0.20:80,s21=10.0.0.21:80,s22=10.0.0.22:80,s23=10.0.0.23:80,s24=10.0.0.24:80,s25=10.0.0.25:80,s26=10.0.0.26:80,s27=10.0.0.27:80,s28=10.0.0.28:80,s29=10.0.0.29:80,s30=10.0.0.30:80,s31=10.0.0.31:80,s32=10.0.0.32:80",
+      "servers": [
+        {
+          "name": "s1",
+          "url": "http://10.0.0.1:80"
+        },
+        {
+          "name": "s2",
+          "url": "http://10.0.0.2:80"
+        },
+        {
+          "name": "s3",
+          "url": "http://10.0.0.3:80"
+        },
+        {
+          "name": "s4",
+          "url": "http://10.0.0.4:80"
+        },
+        {
+          "name": "s5",
+          "url": "http://10.0.0.5:80"
+        },
+        {
+          "name": "s6",
+          "url": "http://10.0.0.6:80"
+        },
+        {
+          "name": "s7",
+          "url": "http://10.0.0.7:80"
+        },
+        {
+          "name": "s8",
+          "url": "http://10.0.0.8:80"
+        },
+        {
+          "name": "s9",
+          "url": "http://10.0.0.9:80"
+        },
+        {
+          "name": "s10",
+          "url": "http://10.0.0.10:80"
+        },
+        {
+          "name": "s11",
+          "url": "http://10.0.0.11:80"
+        },
+        {
+          "name": "s12",
+          "url": "http://10.0.0.12:80"
+        },
+        {
+          "name": "s13",
+          "url": "http://10.0.0.13:80"
+        },
+        {
+          "name": "s14",
+          "url": "http://10.0.0.14:80"
+        },
+        {
+          "name": "s15",
+          "url": "http://10.0.0.15:80"
+        },
+        {
+          "name": "s16",
+          "url": "http://10.0.0.16:80"
+        },
+        {
+          "name": "s17",
+          "url": "http://10.0.0.17:80"
+        },
+        {
+          "name": "s18",
+          "url": "http://10.0.0.18:80"
+        },
+        {
+          "name": "s19",
+          "url": "http://10.0.0.19:80"
+        },
+        {
+          "name": "s20",
+          "url": "http://10.0.0.20:80"
+        },
+        {
+          "name": "s21",
+          "url": "http://10.0.0.21:80"
+        },
+        {
+          "name": "s22",
+          "url": "http://10.0.0.22:80"
+        },
+        {
+          "name": "s23",
+          "url": "http://10.0.0.23:80"
+        },
+        {
+          "name": "s24",
+          "url": "http://10.0.0.24:80"
+        },
+        {
+          "name": "s25",
+          "url": "http://10.0.0.25:80"
+        },
+        {
+          "name": "s26",
+          "url": "http://10.0.0.26:80"
+        },
+        {
+          "name": "s27",
+          "url": "http://10.0.0.27:80"
+        },
+        {
+          "name": "s28",
+          "url": "http://10.0.0.28:80"
+        },
+        {
+          "name": "s29",
+          "url": "http://10.0.0.29:80"
+        },
+        {
+          "name": "s30",
+          "url": "http://10.0.0.30:80"
+        },
+        {
+          "name": "s31",
+          "url": "http://10.0.0.31:80"
+        },
+        {
+          "name": "s32",
+          "url": "http://10.0.0.32:80"
+        }
+      ]
+    },
+    {
+      "note": "entry 1 has no name",
+      "env": "=1.2.3.4:1",
+      "error": "console: servers: entry 1: a name is required (name=address)"
+    },
+    {
+      "note": "entry 2 has no '='",
+      "env": "a=h:1,10.0.0.5:8081",
+      "error": "console: servers: entry 2: a name is required (name=address)"
+    },
+    {
+      "note": "no port",
+      "env": "a=h",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 0",
+      "env": "a=h:0",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 65536",
+      "env": "a=h:65536",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a path",
+      "env": "a=http://h:1/x",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a trailing slash",
+      "env": "a=h:1/",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a query",
+      "env": "a=h:1?x=1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "userinfo",
+      "env": "a=u@h:1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "another scheme",
+      "env": "a=ftp://h:1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "IPv6 without brackets",
+      "env": "a=::1:80",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "'_' in a host",
+      "env": "a=h_x:1",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "entry 2 repeated, ignoring case",
+      "env": "a=h:1,A=h:2",
+      "error": "console: servers: entry 2: the name is repeated"
+    },
+    {
+      "note": "a 41-character name",
+      "env": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn=h:1",
+      "error": "console: servers: entry 1: the name is 1 to 40 letters, digits, spaces, '.', '_' or '-'"
+    },
+    {
+      "note": "'/' in a name",
+      "env": "a/b=h:1",
+      "error": "console: servers: entry 1: the name is 1 to 40 letters, digits, spaces, '.', '_' or '-'"
+    },
+    {
+      "note": "33 entries",
+      "env": "s1=10.0.0.1:80,s2=10.0.0.2:80,s3=10.0.0.3:80,s4=10.0.0.4:80,s5=10.0.0.5:80,s6=10.0.0.6:80,s7=10.0.0.7:80,s8=10.0.0.8:80,s9=10.0.0.9:80,s10=10.0.0.10:80,s11=10.0.0.11:80,s12=10.0.0.12:80,s13=10.0.0.13:80,s14=10.0.0.14:80,s15=10.0.0.15:80,s16=10.0.0.16:80,s17=10.0.0.17:80,s18=10.0.0.18:80,s19=10.0.0.19:80,s20=10.0.0.20:80,s21=10.0.0.21:80,s22=10.0.0.22:80,s23=10.0.0.23:80,s24=10.0.0.24:80,s25=10.0.0.25:80,s26=10.0.0.26:80,s27=10.0.0.27:80,s28=10.0.0.28:80,s29=10.0.0.29:80,s30=10.0.0.30:80,s31=10.0.0.31:80,s32=10.0.0.32:80,s33=10.0.0.33:80",
+      "error": "console: servers: more than 32 entries"
+    },
+    {
+      "note": "a sign in the port",
+      "env": "a=h:+80",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a port of six digits, even with leading zeros",
+      "env": "a=h:000080",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "leading zeros in the port",
+      "env": "a=h:080",
+      "servers": [
+        {
+          "name": "a",
+          "url": "http://h:80"
+        }
+      ]
+    },
+    {
+      "note": "only ASCII white space is trimmed",
+      "env": "\u00a0a=h:1",
+      "error": "console: servers: entry 1: the name is 1 to 40 letters, digits, spaces, '.', '_' or '-'"
+    },
+    {
+      "note": "a trailing comma leaves an empty entry",
+      "env": "a=h:1,",
+      "error": "console: servers: entry 2: a name is required (name=address)"
+    },
+    {
+      "note": "a name of '.', '_', '-', digits and inner spaces",
+      "env": "Cam 1._-x=HTTPS://[FE80::A]:0443",
+      "servers": [
+        {
+          "name": "Cam 1._-x",
+          "url": "https://[fe80::a]:443"
+        }
+      ]
+    },
+    {
+      "note": "a host whose last label is numeric",
+      "env": "a=cam1.10:80",
+      "error": "console: servers: entry 1: the address is not [http:// or https://]host:port"
+    }
+  ],
+  "addresses": [
+    {
+      "input": "10.0.0.5:8081",
+      "url": "http://10.0.0.5:8081"
+    },
+    {
+      "note": "trimmed, host lower-cased",
+      "input": " https://H.example:8443 ",
+      "url": "https://h.example:8443"
+    },
+    {
+      "input": "[::1]:1",
+      "url": "http://[::1]:1"
+    },
+    {
+      "input": "http://h:65535",
+      "url": "http://h:65535"
+    },
+    {
+      "input": "https://[::1]:65535",
+      "url": "https://[::1]:65535"
+    },
+    {
+      "note": "empty",
+      "input": "",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "no port",
+      "input": "h",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 0",
+      "input": "h:0",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "port 65536",
+      "input": "h:65536",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a path",
+      "input": "http://h:1/x",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a trailing slash",
+      "input": "h:1/",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a query",
+      "input": "h:1?x=1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "userinfo",
+      "input": "u@h:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "another scheme",
+      "input": "ftp://h:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "IPv6 without brackets",
+      "input": "::1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "'_' in a host",
+      "input": "h_x:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "scheme in upper case",
+      "input": "HTTP://H:1",
+      "url": "http://h:1"
+    },
+    {
+      "note": "scheme in mixed case",
+      "input": "Https://h:1",
+      "url": "https://h:1"
+    },
+    {
+      "note": "leading zeros in the port",
+      "input": "h:080",
+      "url": "http://h:80"
+    },
+    {
+      "note": "IPv6 kept as typed",
+      "input": "[0:0:0:0:0:0:0:1]:80",
+      "url": "http://[0:0:0:0:0:0:0:1]:80"
+    },
+    {
+      "note": "IPv6 lower-cased, not made canonical",
+      "input": "[FE80::A]:1",
+      "url": "http://[fe80::a]:1"
+    },
+    {
+      "note": "an IPv6 zone",
+      "input": "[fe80::1%25eth0]:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a dotted quad",
+      "input": "192.168.1.20:8081",
+      "url": "http://192.168.1.20:8081"
+    },
+    {
+      "note": "two numeric parts",
+      "input": "10.1:8080",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "an octet over 255",
+      "input": "999.1.1.1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a leading zero in an octet",
+      "input": "010.0.0.1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "five numeric parts",
+      "input": "1.2.3.4.5:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a name whose last label is numeric: a browser parses it as IPv4",
+      "input": "cam1.10:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "empty labels",
+      "input": "..:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a lone '-'",
+      "input": "-:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a label that ends with '-'",
+      "input": "a-.b:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a trailing dot",
+      "input": "h.:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a 64-character label",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a 63-character label",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1",
+      "url": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1"
+    },
+    {
+      "note": "ASCII white space is trimmed",
+      "input": "\t\n h:1 \r\u000b\f",
+      "url": "http://h:1"
+    },
+    {
+      "note": "U+FEFF is not trimmed",
+      "input": "\ufeffh:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "U+00A0 is not trimmed",
+      "input": "\u00a0h:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a 253-character name",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:1",
+      "url": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:1"
+    },
+    {
+      "note": "a 254-character name",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a sign in the port",
+      "input": "h:+80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a minus sign in the port",
+      "input": "h:-80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a port of six digits, even with leading zeros",
+      "input": "h:000080",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "five digits with leading zeros",
+      "input": "h:00080",
+      "url": "http://h:80"
+    },
+    {
+      "note": "an IPv4 address in brackets",
+      "input": "[1.2.3.4]:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "an IPv4-mapped IPv6 address",
+      "input": "[::ffff:1.2.3.4]:1",
+      "url": "http://[::ffff:1.2.3.4]:1"
+    },
+    {
+      "note": "a leading zero in an IPv4 part of an IPv6 address",
+      "input": "[::ffff:1.02.3.4]:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "nine IPv6 groups",
+      "input": "[1:2:3:4:5:6:7:8:9]:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "empty brackets",
+      "input": "[]:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a non-ASCII letter",
+      "input": "h\u00e9:1",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label of one digit",
+      "input": "a.1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label of digits with a leading zero",
+      "input": "foo.09:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a hex last label",
+      "input": "a.0x1:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a hex last label in upper case",
+      "input": "a.0X1F:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label of 0x alone",
+      "input": "a.0x:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a single hex label",
+      "input": "0xff:80",
+      "error": "the address is not [http:// or https://]host:port"
+    },
+    {
+      "note": "a last label that is not a number (0x and a non-hex letter)",
+      "input": "a.0xg:80",
+      "url": "http://a.0xg:80"
+    },
+    {
+      "note": "a last label that mixes digits and letters",
+      "input": "cam.1a:80",
+      "url": "http://cam.1a:80"
+    },
+    {
+      "note": "a numeric label that is not the last",
+      "input": "10.cam:80",
+      "url": "http://10.cam:80"
+    }
+  ]
+}

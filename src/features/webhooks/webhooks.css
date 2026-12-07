@@ -1,0 +1,55 @@
+/* The Webhooks page (R-CN13): the bus's counters, then the targets. */
+
+.wh {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.wh-bus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+
+.wh-bus div {
+  display: grid;
+  gap: 2px;
+}
+
+.wh-bus dt {
+  color: var(--muted);
+}
+
+.wh-bus dd {
+  margin: 0;
+  font-size: var(--fs-21);
+  font-weight: 600;
+}
+
+.wh-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.wh-table th[scope="row"] {
+  font-weight: 600;
+  text-align: left;
+}
+
+.wh-target,
+.wh-error {
+  overflow-wrap: anywhere;
+}
+
+.wh-sub {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.wh-actions {
+  width: 1%;
+  text-align: right;
+}

@@ -1,0 +1,121 @@
+/* Design tokens: "the broadcast slate" (R-CN15). Every colour the console
+   uses is one of these. Light is the default; dark follows the system
+   unless Settings pins a theme with data-theme on <html>.
+
+   Contrast (WCAG 2.1 AA, R-CN16), on both --paper and --surface:
+   text tokens (--ink, --muted, --signal, --program, --standby, --tally)
+   are at least 4.5:1; --off (stopped lamps, control edges) is at least
+   3:1. --rule is a divider only, never the sole edge of a control.
+   --scrim is the dialog backdrop. The --code-* tokens colour YAML and
+   JSON in the editor, at least 4.5:1 on --surface; --selection,
+   --row-hover, --change and --change-del are backgrounds that keep --ink
+   above 7:1. */
+
+:root {
+  color-scheme: light;
+
+  --paper: #f3f5f4;
+  --surface: #ffffff;
+  --ink: #14202b;
+  --muted: #4f5d66;
+  --rule: #c9d1d0;
+  --off: #6b7780;
+  --signal: #1f5faf;
+  --program: #17784a;
+  --standby: #9a5b00;
+  --tally: #b3122e;
+  --scrim: rgb(20 32 43 / 0.45);
+  --code-key: #0d5c66;
+  --code-string: #8f3b0a;
+  --code-number: #2b6a2f;
+  --code-atom: #6a3c9c;
+  --selection: #cfe0f7;
+  --row-hover: #eef2f1;
+  --change: #f6e2b5;
+  --change-del: #f6d0d6;
+
+  --sans: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --fs-12: 0.75rem;
+  --fs-14: 0.875rem;
+  --fs-16: 1rem;
+  --fs-21: 1.3125rem;
+  --fs-28: 1.75rem;
+  --lh-body: 1.45;
+  --lh-tight: 1.2;
+  --measure: 72ch;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius: 3px;
+  --slate-height: 48px;
+  --slate-stripe: 4px;
+  --target: 24px;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --fade: 120ms;
+  --rail: 200px;
+  --control: 32px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --paper: #101519;
+    --surface: #182027;
+    --ink: #e4eaec;
+    --muted: #a3b0b7;
+    --rule: #2c3740;
+    --off: #8a969e;
+    --signal: #79a8f0;
+    --program: #4cc28a;
+    --standby: #e0a43a;
+    --tally: #ff6b7f;
+    --scrim: rgb(0 0 0 / 0.6);
+    --code-key: #7fd0d9;
+    --code-string: #f2a679;
+    --code-number: #9ed39a;
+    --code-atom: #c6a8f5;
+    --selection: #253d5c;
+    --row-hover: #1e2830;
+    --change: #4a3a14;
+    --change-del: #4d2128;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: #101519;
+  --surface: #182027;
+  --ink: #e4eaec;
+  --muted: #a3b0b7;
+  --rule: #2c3740;
+  --off: #8a969e;
+  --signal: #79a8f0;
+  --program: #4cc28a;
+  --standby: #e0a43a;
+  --tally: #ff6b7f;
+  --scrim: rgb(0 0 0 / 0.6);
+  --code-key: #7fd0d9;
+  --code-string: #f2a679;
+  --code-number: #9ed39a;
+  --code-atom: #c6a8f5;
+  --selection: #253d5c;
+  --row-hover: #1e2830;
+  --change: #4a3a14;
+  --change-del: #4d2128;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fade: 0ms;
+  }
+}

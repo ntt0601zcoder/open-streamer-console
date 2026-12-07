@@ -1,0 +1,49 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { POLL_MS } from '../api/queries';
+import { signOut } from '../api/session';
+import { json, mockFetch } from '../test/http';
+import { renderUi, signInAs } from '../test/render';
+import { status, streamList } from '../test/streams';
+import { Streams } from './Streams';
+
+afterEach(() => signOut('user'));
+
+describe('Streams', () => {
+  it('joins /streams and the one /status read, runtime streams included', async () => {
+    await signInAs('viewer');
+    const { calls } = mockFetch((url) => {
+      if (url.endsWith('/api/v1/streams'))
+        return json(
+          200,
+          streamList([{ name: 'cam1' }, { name: 'cam2', disabled: true }], [{ name: 'live-a', template: 'pub' }]),
+        );
+      if (url.endsWith('/api/v1/status'))
+        return json(200, { streams: [status('cam1', { sessions: { hls: 4 } }), status('live-a', { runtime: true })] });
+      return json(404, { error: { code: 'not_found', message: 'no' } });
+    });
+    const { client } = renderUi(<Streams />);
+    expect(screen.getByText('Reading the streams…')).toBeInTheDocument();
+    // Both reads repeat every 5 s, and only while the tab is visible.
+    for (const q of client.getQueryCache().getAll()) {
+      expect(q.options).toMatchObject({ refetchInterval: POLL_MS, refetchIntervalInBackground: false });
+    }
+    expect(POLL_MS).toBe(5_000);
+    expect(await screen.findByRole('link', { name: 'live-a' })).toBeInTheDocument();
+    expect(screen.getByText('Runtime', { selector: '.badge' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'cam2' }).closest('tr')).toHaveTextContent('disabled');
+    expect(screen.getByRole('link', { name: 'cam1' }).closest('tr')).toHaveTextContent('4');
+    expect(calls.map((c) => new URL(c.url).pathname).sort()).toEqual(['/api/v1/status', '/api/v1/streams']);
+  });
+
+  it('a failed read shows the error with Retry', async () => {
+    await signInAs('viewer');
+    const { calls } = mockFetch(() => json(500, { error: { code: 'internal', message: 'the server failed' } }));
+    renderUi(<Streams />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('the server failed');
+    const before = calls.length;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+  });
+});

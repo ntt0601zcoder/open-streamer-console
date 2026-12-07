@@ -1,0 +1,364 @@
+import {
+  type APIRequestContext,
+  type APIResponse,
+  type BrowserContext,
+  test as base,
+  expect,
+  type Page,
+} from '@playwright/test';
+
+/**
+ * The suite's fixtures (R5-1). Two rules hold everywhere:
+ *
+ * - **One browser context per test.** `page` is the test's one page,
+ *   signed in as `who` (the editor by default; `test.use({ who })` picks the
+ *   viewer, the token user, the events editor, or 'none' for a page that is
+ *   not signed in). Specs never call browser.newContext() or
+ *   browser.newPage(); scripts/check-forbidden.mjs fails on either.
+ * - **otherEditor** writes through the API outside the page, with Basic
+ *   auth, X-Requested-By and, on a write, Content-Type: application/json and
+ *   If-Match from its own GET. It holds no browser context and so no feed.
+ *
+ * `noleak` is automatic: it fails a test whose page shows a secret.
+ */
+
+export type Who = 'editor' | 'viewer' | 'token' | 'events' | 'none';
+
+/** A variable of the env contract; a missing one fails with its name. */
+export function need(name: string): string {
+  const v = process.env[name];
+  if (v === undefined || v === '') throw new Error(`e2e: the env contract has no ${name}`);
+  return v;
+}
+
+/** An optional variable of the env contract, or undefined. */
+export function maybe(name: string): string | undefined {
+  const v = process.env[name];
+  return v === undefined || v === '' ? undefined : v;
+}
+
+export const mode = () => need('OSC_E2E_MODE') as 'embedded' | 'standalone';
+export const consoleUrl = () => need('OSC_E2E_CONSOLE_URL');
+export const serverUrl = () => need('OSC_E2E_SERVER_URL').replace(/\/+$/, '');
+/** The server as a typed address: host:port for http, the URL for https. */
+export const serverAddress = () => serverUrl().replace(/^http:\/\//, '');
+
+export const streams = {
+  open: () => need('OSC_E2E_OPEN_STREAM'),
+  protected: () => need('OSC_E2E_PROTECTED_STREAM'),
+  edit: () => need('OSC_E2E_EDIT_STREAM'),
+  inherit: () => need('OSC_E2E_INHERIT_STREAM'),
+  kick: () => need('OSC_E2E_KICK_STREAM'),
+  events: () => need('OSC_E2E_EVENTS_STREAM'),
+  config: () => need('OSC_E2E_CONFIG_STREAM'),
+  runtime: () => maybe('OSC_E2E_RUNTIME_STREAM'),
+};
+
+export interface Creds {
+  user: string;
+  password: string;
+}
+
+export function creds(who: Exclude<Who, 'none'>): Creds {
+  const key = { editor: 'EDITOR', viewer: 'VIEWER', token: 'TOKENUSER', events: 'EVENTS_EDITOR' }[who];
+  return { user: need(`OSC_E2E_${key}`), password: need(`OSC_E2E_${key}_PASSWORD`) };
+}
+
+const basic = (c: Creds) => `Basic ${Buffer.from(`${c.user}:${c.password}`, 'utf8').toString('base64')}`;
+
+/** The texts the sign-in page shows (R-CN7). */
+export const SIGN_IN = {
+  credentials: "That user name and password don't match.",
+  throttled: 'Too many attempts.',
+};
+
+/**
+ * Fills the sign-in form on the page already open: the server (typed in
+ * standalone mode, "This server" in embedded mode; address: null keeps the
+ * pick as it is), the user name and the password, then Sign in. It does not
+ * wait for the outcome.
+ */
+export async function fillSignIn(page: Page, c: Creds, opts: { address?: string | null } = {}): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 });
+  const picker = page.getByLabel('Server', { exact: true });
+  // The list has loaded once the picker holds a pick.
+  await expect(picker).not.toHaveValue('', { timeout: 15_000 });
+  const address = opts.address === undefined ? (mode() === 'standalone' ? serverAddress() : null) : opts.address;
+  if (address !== null) {
+    if ((await picker.inputValue()) !== 'other') await picker.selectOption('other');
+    await page.getByLabel('Address', { exact: true }).fill(address);
+  }
+  await page.getByLabel('User name', { exact: true }).fill(c.user);
+  await page.getByLabel('Password', { exact: true }).fill(c.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/**
+ * Signs page in as who at url (the console by default) and waits for the
+ * slate. A 429 (another worker's sign-in at the same moment, R-CN7's
+ * limiter) is tried again with Playwright's own retry intervals.
+ */
+export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consoleUrl()): Promise<void> {
+  const c = creds(who);
+  await page.goto(url);
+  const slate = page.locator('.slate-username');
+  await expect(async () => {
+    await fillSignIn(page, c);
+    const error = page.locator('.login-form .banner[data-tone="error"]');
+    await expect(slate.or(error)).toBeVisible({ timeout: 30_000 });
+    if (await error.isVisible()) {
+      const text = (await error.textContent()) ?? '';
+      throw new Error(text.includes(SIGN_IN.throttled) ? 'throttled' : `sign-in failed: ${text}`);
+    }
+  }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 });
+  await expect(slate).toHaveText(c.user);
+}
+
+/** Moves the signed-in page to an in-app route by its hash, as a link would: a reload would sign out. */
+export async function go(page: Page, path: string): Promise<void> {
+  await page.evaluate((h) => {
+    location.hash = h;
+  }, `#${path}`);
+}
+
+/** The slate's menu item, with the menu opened first. */
+export async function menu(page: Page, item: 'Settings' | 'Switch server' | 'Sign out'): Promise<void> {
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: item }).click();
+}
+
+/** A stream document as the API returns it. */
+export type Doc = Record<string, unknown> & { outputs?: Record<string, unknown> };
+
+export interface OtherEditor {
+  /** GET path; the document and its ETag. */
+  get(path: string): Promise<{ data: Doc; etag: string | undefined }>;
+  /** GET path then PUT the change of its document, with If-Match from that GET. */
+  update(path: string, change: (d: Doc) => Doc): Promise<APIResponse>;
+  /** The request context itself, for anything else. */
+  request: APIRequestContext;
+}
+
+export interface NoLeak {
+  /**
+   * The mint dialog's one exemption: while it is open, the minted token may
+   * show. The returned function ends the exemption once the dialog is closed.
+   */
+  allowToken(token: string): () => void;
+  /**
+   * noleak.spec only: this test plants a leak, and noleak must report one
+   * whose text holds where. The test then passes on noleak's own finding.
+   */
+  expectLeak(where: string): void;
+}
+
+interface Fixtures {
+  who: Who;
+  noleak: NoLeak;
+  otherEditor: OtherEditor;
+  /** Unauthenticated requests to the media listener, as a player (the kick test's viewer). */
+  media: APIRequestContext;
+}
+
+/** The template a stream's own record names (the protected stream names the contract's `prot`). */
+export async function templateOf(other: OtherEditor, stream: string): Promise<string> {
+  const t = (await other.get(`/api/v1/streams/${stream}`)).data.template;
+  if (typeof t !== 'string' || t === '') throw new Error(`e2e: ${stream} names no template`);
+  return t;
+}
+
+/** The fixture file every server of the contract has in its first VOD mount. */
+export const VOD_FILE = 'h264_aac.mp4';
+
+/** The first VOD mount the server lists, whatever its name. */
+export async function firstMount(other: OtherEditor): Promise<string> {
+  const doc = (await other.get('/api/v1/vod')).data as { mounts?: { name: string }[] };
+  const name = doc.mounts?.[0]?.name;
+  if (name === undefined) throw new Error('e2e: the server has no VOD mount');
+  return name;
+}
+
+/** The media listener's origin, from /me's endpoints. */
+export async function mediaOrigin(other: OtherEditor): Promise<string> {
+  const me = await other.get('/api/v1/me');
+  const port = (me.data.endpoints as { http?: number } | undefined)?.http;
+  if (port === undefined) throw new Error('e2e: the server has no HTTP media listener');
+  return `http://${new URL(serverUrl()).hostname}:${port}`;
+}
+
+/** Every text noleak reads, and whether it holds a sentinel or a token. */
+function scanner(sentinels: readonly string[], allowed: Set<string>, problems: string[]) {
+  return (where: string, text: string) => {
+    for (const s of sentinels) if (text.includes(s)) problems.push(`${where} holds a sentinel`);
+    for (const m of text.matchAll(/token=([^&\s"'<>#\\]*)/g)) {
+      const v = m[1] ?? '';
+      let decoded = v;
+      try {
+        decoded = decodeURIComponent(v);
+      } catch {
+        // A malformed escape is checked as written.
+      }
+      if (v === 'xxxxx' || allowed.has(v) || allowed.has(decoded)) continue;
+      problems.push(`${where} holds token= followed by ${v === '' ? 'nothing' : 'a value'} other than xxxxx`);
+    }
+  };
+}
+
+async function watch(context: BrowserContext, scan: (where: string, text: string) => void): Promise<void> {
+  const attach = (p: Page) => {
+    p.on('pageerror', (e) => scan('a pageerror', `${e.message}\n${e.stack ?? ''}`));
+    p.on('framenavigated', (f) => {
+      if (f === p.mainFrame()) scan('the page URL', f.url());
+    });
+  };
+  for (const p of context.pages()) attach(p);
+  context.on('page', attach);
+  // M-22: the message's own text, not its source location.
+  context.on('console', (msg) => scan(`a console ${msg.type()} message`, msg.text()));
+  // Every src a <video> is given, whenever it is given.
+  await context.exposeFunction('__oscNoteVideoSrc', (src: string) => scan('a <video> src', src));
+  await context.addInitScript(() => {
+    const note = (v: Element) => {
+      const src = v.getAttribute('src');
+      const w = window as unknown as { __oscNoteVideoSrc?: (s: string) => void };
+      if (src !== null) w.__oscNoteVideoSrc?.(src);
+      const cur = (v as HTMLVideoElement).currentSrc;
+      if (cur !== '') w.__oscNoteVideoSrc?.(cur);
+    };
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'attributes' && r.target instanceof Element && r.target.tagName === 'VIDEO') note(r.target);
+        for (const n of r.addedNodes) {
+          if (!(n instanceof Element)) continue;
+          if (n.tagName === 'VIDEO') note(n);
+          for (const v of n.querySelectorAll('video')) note(v);
+        }
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+  });
+}
+
+/** At the end: the URL, both storages, the whole document and every video's src, of every open page. */
+async function finalScan(context: BrowserContext, scan: (where: string, text: string) => void): Promise<void> {
+  for (const p of context.pages()) {
+    if (p.isClosed()) continue;
+    scan('the page URL', p.url());
+    const seen = await p
+      .evaluate(() => {
+        const dump = (s: Storage) => {
+          const out: string[] = [];
+          for (let i = 0; i < s.length; i++) {
+            const k = s.key(i) ?? '';
+            out.push(`${k}=${s.getItem(k) ?? ''}`);
+          }
+          return out.join('\n');
+        };
+        let local = '';
+        let session = '';
+        try {
+          local = dump(window.localStorage);
+          session = dump(window.sessionStorage);
+        } catch {
+          // An opaque origin has no storage.
+        }
+        const videos = [...document.querySelectorAll('video')]
+          .map((v) => `${v.getAttribute('src') ?? ''} ${v.currentSrc}`)
+          .join('\n');
+        return { local, session, html: document.documentElement.outerHTML, videos };
+      })
+      .catch(() => null);
+    if (seen === null) continue;
+    scan('localStorage', seen.local);
+    scan('sessionStorage', seen.session);
+    scan('the document', seen.html);
+    scan('a <video> src', seen.videos);
+  }
+}
+
+export const test = base.extend<Fixtures>({
+  who: ['editor', { option: true }],
+
+  noleak: [
+    async ({ context }, use) => {
+      const sentinels = need('OSC_E2E_SENTINELS')
+        .split(',')
+        .filter((s) => s !== '');
+      // Each user's Basic credential (base64 of user:password) is a secret too.
+      for (const who of ['editor', 'viewer', 'token', 'events'] as const) {
+        sentinels.push(basic(creds(who)).slice('Basic '.length));
+      }
+      const allowed = new Set<string>();
+      const problems: string[] = [];
+      let planted: string | null = null;
+      const scan = scanner(sentinels, allowed, problems);
+      await watch(context, scan);
+      await use({
+        allowToken(token) {
+          allowed.add(token);
+          allowed.add(encodeURIComponent(token));
+          return () => {
+            allowed.delete(token);
+            allowed.delete(encodeURIComponent(token));
+          };
+        },
+        expectLeak(where) {
+          planted = where;
+        },
+      });
+      await finalScan(context, scan);
+      const found = [...new Set(problems)];
+      if (planted !== null) {
+        const where = planted;
+        expect(
+          found.filter((p) => p.includes(where)),
+          `noleak: the planted leak in ${where} was not caught`,
+        ).not.toEqual([]);
+        return;
+      }
+      expect(found, 'noleak: nothing on the page may hold a secret').toEqual([]);
+    },
+    { auto: true },
+  ],
+
+  page: async ({ page, who, noleak }, use) => {
+    void noleak; // noleak watches the context before the page signs in.
+    if (who !== 'none') await signIn(page, who);
+    await use(page);
+  },
+
+  otherEditor: async ({ playwright }, use) => {
+    const request = await playwright.request.newContext({
+      baseURL: serverUrl(),
+      extraHTTPHeaders: {
+        Authorization: basic(creds('editor')),
+        // Without it, the API's step 3 answers 400 before credentials.
+        'X-Requested-By': 'openstreamer-console-e2e',
+      },
+    });
+    const get: OtherEditor['get'] = async (path) => {
+      const res = await request.get(path);
+      expect(res.status(), `GET ${path}`).toBe(200);
+      return { data: (await res.json()) as Doc, etag: res.headers().etag };
+    };
+    await use({
+      request,
+      get,
+      async update(path, change) {
+        const { data, etag } = await get(path);
+        return request.put(path, {
+          data: JSON.stringify(change(data)),
+          headers: { 'Content-Type': 'application/json', ...(etag === undefined ? {} : { 'If-Match': etag }) },
+        });
+      },
+    });
+    await request.dispose();
+  },
+
+  media: async ({ playwright }, use) => {
+    const request = await playwright.request.newContext({ userAgent: 'osc-e2e-player' });
+    await use(request);
+    await request.dispose();
+  },
+});
+
+export { expect };
