@@ -91,19 +91,23 @@ export async function makePermanent(name: string, resolved: Stream, client: Quer
 /** Ends every publish session of name; resolves to how many were ended. */
 export async function kickPublisher(name: string, client: QueryClient = queryClient): Promise<number> {
   const q = new URLSearchParams({ direction: 'publish', stream: name, limit: '100' });
-  const { data } = await api<SessionList>(`/api/v1/sessions?${q}`);
   let n = 0;
-  for (const s of data.sessions) {
-    if (s.stream !== name || s.direction !== 'publish') continue;
-    try {
-      await api(`/api/v1/sessions/${seg(s.id)}`, { method: 'DELETE' });
-      n++;
-    } catch (err) {
-      // A session that ended meanwhile is gone already.
-      if (!(err instanceof ApiError && err.status === 404)) throw err;
+  try {
+    const { data } = await api<SessionList>(`/api/v1/sessions?${q}`);
+    for (const s of data.sessions) {
+      if (s.stream !== name || s.direction !== 'publish') continue;
+      try {
+        await api(`/api/v1/sessions/${seg(s.id)}`, { method: 'DELETE' });
+        n++;
+      } catch (err) {
+        // A session that ended meanwhile is gone already.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
     }
+  } finally {
+    // Even after a failure partway, the sessions already kicked are gone.
+    await invalidate(client, ['sessions'], ['status']);
   }
-  await invalidate(client, ['sessions'], ['status']);
   return n;
 }
 
@@ -115,6 +119,15 @@ export async function deleteStream(
 ): Promise<void> {
   await api(streamPath(name), { method: 'DELETE', ...(etag === undefined ? {} : { ifMatch: etag }) });
   await invalidate(client, ['streams'], ['status']);
+  // Its own reads are marked stale without a refetch: the page leaves for Streams.
+  const s = currentSession();
+  if (s !== null)
+    await Promise.all(
+      [
+        ['stream', name],
+        ['resolved', name],
+      ].map((t) => client.invalidateQueries({ queryKey: keyOf(s, t), refetchType: 'none' })),
+    );
 }
 
 /** POST /reload: the server reads the config file again (after 409 config_changed). */

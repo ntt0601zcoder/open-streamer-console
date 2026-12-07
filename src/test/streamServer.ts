@@ -80,6 +80,3 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
   });
   return st;
 }
-
-/** The PUT bodies sent so far. */
-export const putBodies = (s: FakeServer) => s.puts.map((p) => p.body);

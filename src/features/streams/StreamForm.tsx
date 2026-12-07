@@ -258,6 +258,11 @@ export function StreamForm({ draft, onChange, raw, resolved, isNew = false, erro
             </label>
           ))}
         </div>
+        {raw === undefined && (draft.template ?? '') !== '' && writes(draft, 'outputs') && (
+          <p className="field-hint">
+            {`Writing outputs replaces template ${draft.template}'s outputs, its play token and SRT passphrase included: set them here to keep them.`}
+          </p>
+        )}
         <label className="check">
           <input
             type="checkbox"

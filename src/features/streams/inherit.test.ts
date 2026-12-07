@@ -113,11 +113,13 @@ describe('inherit (pure)', () => {
   });
 
   it('protectionLost and changedKeys', () => {
-    expect(protectionLost(RESOLVED, { ...RAW, outputs: { hls: true } })).toBe(
+    // Every loss is named: both the play token and the passphrase.
+    expect(protectionLost(RESOLVED, { ...RAW, outputs: { hls: true } })).toEqual([
       'This stream may no longer require a play token.',
-    );
-    expect(protectionLost(RESOLVED, { ...RAW, outputs: { play_auth: true } })).toBe('Its SRT passphrase will go.');
-    expect(protectionLost(RESOLVED, seedUnit(RAW, RESOLVED, 'outputs'))).toBeNull();
+      'Its SRT passphrase will go.',
+    ]);
+    expect(protectionLost(RESOLVED, { ...RAW, outputs: { play_auth: true } })).toEqual(['Its SRT passphrase will go.']);
+    expect(protectionLost(RESOLVED, seedUnit(RAW, RESOLVED, 'outputs'))).toEqual([]);
     expect(changedKeys(RAW, { ...RAW, dvr: {}, inputs: [] })).toEqual(['dvr', 'inputs']);
     expect(canonical({ b: 1, a: { d: 1, c: 2 } })).toBe(canonical({ a: { c: 2, d: 1 }, b: 1 }));
   });
@@ -160,8 +162,9 @@ describe('inherit (the editor)', () => {
     await u.click(screen.getByRole('button', { name: 'Save' }));
     const dlg = await screen.findByRole('dialog', { name: 'Stop inheriting outputs?' });
     expect(dlg).toHaveTextContent('This stream will stop inheriting outputs from template cams.');
-    // The JSON side wrote outputs without play_auth: the confirm says what goes.
+    // The JSON side wrote outputs without play_auth or the passphrase: the confirm names both.
     expect(dlg).toHaveTextContent('This stream may no longer require a play token.');
+    expect(dlg).toHaveTextContent('Its SRT passphrase will go.');
     await u.click(within(dlg).getByRole('button', { name: 'Keep inheriting outputs' }));
     await waitFor(() => expect(srv.puts).toHaveLength(1));
     expect(srv.puts[0]?.body).toEqual({ ...RAW, disabled: true });

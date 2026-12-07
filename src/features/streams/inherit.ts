@@ -151,13 +151,15 @@ export function planSave(raw: Stream, resolved: Stream, doc: Stream): SavePlan {
   return { kind: 'save', doc };
 }
 
-/** The extra warning when the newly written outputs drop a protection the stream has now. */
-export function protectionLost(resolved: Stream, doc: Stream): string | null {
+/** Every protection the stream has now that the newly written outputs drop: the play token, the SRT passphrase. */
+export function protectionLost(resolved: Stream, doc: Stream): string[] {
   const now = resolved.outputs;
   const next = doc.outputs;
-  if (now?.play_auth === true && next?.play_auth !== true) return NO_PLAY_TOKEN;
-  if ((now?.srt_passphrase ?? '') !== '' && (next?.srt_passphrase ?? '') === '') return 'Its SRT passphrase will go.';
-  return null;
+  const out: string[] = [];
+  if (now?.play_auth === true && next?.play_auth !== true) out.push(NO_PLAY_TOKEN);
+  if ((now?.srt_passphrase ?? '') !== '' && (next?.srt_passphrase ?? '') === '')
+    out.push('Its SRT passphrase will go.');
+  return out;
 }
 
 /** JSON with object keys sorted, so two documents compare by content, not key order. */

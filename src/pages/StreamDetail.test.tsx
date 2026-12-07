@@ -41,12 +41,38 @@ describe('StreamDetail', () => {
     await u.click(screen.getByRole('button', { name: 'Make permanent' }));
     const dlg = await screen.findByRole('dialog', { name: 'Make cams-c1 permanent?' });
     expect(dlg).toHaveTextContent('its publishers need a publish token');
+    expect(dlg).toHaveTextContent('it keeps template cams');
+    expect(dlg).toHaveTextContent('a unit the template adds later is still inherited');
     await u.click(within(dlg).getByRole('button', { name: 'Make permanent' }));
     await waitFor(() => expect(srv.puts).toHaveLength(1));
     expect(srv.puts[0]).toEqual({ path: '/api/v1/streams/cams-c1', body: runtimeResolved, ifMatch: null });
     expect(await screen.findByText('Made cams-c1 permanent: it is in the config now')).toBeInTheDocument();
     // Its record now exists, so the page turns into a configured stream's.
     expect(await screen.findByRole('tab', { name: 'Edit' })).toBeInTheDocument();
+  });
+
+  it('a configured stream with a publish:// input offers Kick publisher to editors', async () => {
+    await signInAs('editor');
+    const pub = { name: 'cam1', inputs: [{ url: 'publish://' }], outputs: { hls: true } };
+    const srv = fakeServer({ raw: pub, resolved: pub, publishers: ['p9'] });
+    renderUi(<StreamDetail name="cam1" />);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Kick publisher' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kick publisher' }));
+    expect(await screen.findByText('Kicked the publisher of cam1')).toBeInTheDocument();
+    const list = srv.calls.find((c) => c.path === '/api/v1/sessions');
+    expect(list).toBeDefined();
+    expect(srv.calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/api/v1/sessions/p9']);
+    // Still a configured stream: Edit and Delete stay.
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it('a configured stream without a publish:// input has no Kick publisher', async () => {
+    await signInAs('editor');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />);
+    await screen.findByRole('tab', { name: 'Edit' });
+    expect(screen.queryByRole('button', { name: 'Kick publisher' })).toBeNull();
   });
 
   it('a runtime stream with no publisher says so', async () => {

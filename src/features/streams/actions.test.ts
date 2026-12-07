@@ -1,13 +1,22 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { StreamDetail } from '../../pages/StreamDetail';
-import { json } from '../../test/http';
+import { json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { fakeServer, RAW, RESOLVED } from '../../test/streamServer';
-import { type Applied, kickPublisher, makePermanent, OUTCOME_TEXT, saveStream, validName } from './actions';
+import {
+  type Applied,
+  deleteStream,
+  kickPublisher,
+  makePermanent,
+  OUTCOME_TEXT,
+  saveStream,
+  validName,
+} from './actions';
 
 // The merge view's CodeMirror is replaced by two plain boxes.
 vi.mock('../../ui/DiffView', () => ({
@@ -19,6 +28,7 @@ vi.mock('../../ui/DiffView', () => ({
       createElement('textarea', {
         'aria-label': p.bLabel,
         value: p.b,
+        readOnly: p.onChange === undefined,
         onChange: (e: { target: { value: string } }) => p.onChange?.(e.target.value),
       }),
     ),
@@ -66,6 +76,8 @@ describe('actions', () => {
     const dlg = await screen.findByRole('dialog', { name: 'Changed since you opened it' });
     expect((within(dlg).getByLabelText('Stored') as HTMLTextAreaElement).value).toContain('"audio_language": "en"');
     expect((within(dlg).getByLabelText('Yours') as HTMLTextAreaElement).value).toContain('"disabled": true');
+    // Yours is read-only: a merge is made in the form or the JSON tab, where every check runs.
+    expect(within(dlg).getByLabelText('Yours')).toHaveAttribute('readonly');
     await u.click(within(dlg).getByRole('button', { name: 'Overwrite with mine' }));
     await waitFor(() => expect(srv.puts).toHaveLength(2));
     expect(srv.puts[0]?.ifMatch).toBe('"e1"');
@@ -93,19 +105,54 @@ describe('actions', () => {
     expect(srv.puts).toHaveLength(1);
   });
 
-  it('412: the merged side can be edited before overwriting', async () => {
+  it('412, then an outputs edit, then Overwrite: the stop-inheriting confirm comes again and play_auth survives', async () => {
     const { srv } = await editor();
     srv.putAnswers.push(err(412, 'precondition_failed', 'no match'));
-    const u = await disableAndSave();
-    const dlg = await screen.findByRole('dialog', { name: 'Changed since you opened it' });
-    const mine = within(dlg).getByLabelText('Yours');
-    fireEvent.change(mine, { target: { value: 'not json' } });
-    await u.click(within(dlg).getByRole('button', { name: 'Overwrite with mine' }));
-    expect(within(dlg).getByRole('alert')).toHaveTextContent('Your side is not valid JSON');
-    fireEvent.change(mine, { target: { value: JSON.stringify({ ...RAW, audio_language: 'vi' }) } });
-    await u.click(within(dlg).getByRole('button', { name: 'Overwrite with mine' }));
+    // Someone else saved meanwhile; the stream still inherits outputs from cams.
+    srv.raw = { ...RAW, audio_language: 'en' };
+    srv.etag = '"e9"';
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('tab', { name: 'Edit' }));
+    await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await u.click(
+      within(await screen.findByRole('dialog', { name: 'Stop inheriting outputs?' })).getByRole('button', {
+        name: 'Save',
+      }),
+    );
+    const merge = await screen.findByRole('dialog', { name: 'Changed since you opened it' });
+    await u.click(within(merge).getByRole('button', { name: 'Overwrite with mine' }));
+    // Judged again against the fresh record and a fresh /resolved.
+    const again = await screen.findByRole('dialog', { name: 'Stop inheriting outputs?' });
+    expect(srv.calls.filter((c) => c.path === '/api/v1/streams/cam1/resolved').length).toBeGreaterThan(1);
+    expect(srv.puts).toHaveLength(1);
+    await u.click(within(again).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(srv.puts).toHaveLength(2));
-    expect(srv.puts[1]?.body).toEqual({ ...RAW, audio_language: 'vi' });
+    expect(srv.puts[1]?.ifMatch).toBe('"e9"');
+    expect(srv.puts[1]?.body.outputs).toMatchObject({ dash: true, play_auth: true, srt_passphrase: 'xxxxx' });
+  });
+
+  it('412, then Overwrite when the stored record changed its template: refused like a first save', async () => {
+    const { srv } = await editor();
+    srv.putAnswers.push(err(412, 'precondition_failed', 'no match'));
+    srv.raw = { ...RAW, template: 'prot' };
+    srv.etag = '"e9"';
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('tab', { name: 'Edit' }));
+    await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await u.click(
+      within(await screen.findByRole('dialog', { name: 'Stop inheriting outputs?' })).getByRole('button', {
+        name: 'Save',
+      }),
+    );
+    const merge = await screen.findByRole('dialog', { name: 'Changed since you opened it' });
+    await u.click(within(merge).getByRole('button', { name: 'Overwrite with mine' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Change the template on its own first: save it, then edit the units it gives.',
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(srv.puts).toHaveLength(1);
   });
 
   it('409 config_changed offers Reload from disk after a confirm', async () => {
@@ -179,6 +226,36 @@ describe('actions', () => {
       '/api/v1/sessions/aa',
       '/api/v1/sessions/bb',
     ]);
+  });
+
+  it('kick publisher refreshes the sessions and status even when a kick fails partway', async () => {
+    await signInAs('editor');
+    mockFetch((url, init) => {
+      if (init.method === 'DELETE')
+        return url.endsWith('/aa') ? new Response(null, { status: 204 }) : err(500, 'internal', 'internal error');
+      return json(200, {
+        sessions: [
+          { id: 'aa', stream: 'c1', direction: 'publish' },
+          { id: 'bb', stream: 'c1', direction: 'publish' },
+        ],
+        total: 2,
+      });
+    });
+    const client = new QueryClient();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    await expect(kickPublisher('c1', client)).rejects.toThrow('internal error');
+    const keys = spy.mock.calls.map((c) => c[0]?.queryKey?.at(-1));
+    expect(keys).toEqual(expect.arrayContaining(['sessions', 'status']));
+  });
+
+  it('delete also marks the record and /resolved stale', async () => {
+    await signInAs('editor');
+    fakeServer();
+    const client = new QueryClient();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    await deleteStream('cam1', '"e1"', client);
+    const keys = spy.mock.calls.map((c) => c[0]?.queryKey?.slice(2));
+    expect(keys).toEqual(expect.arrayContaining([['streams'], ['status'], ['stream', 'cam1'], ['resolved', 'cam1']]));
   });
 
   it('delete needs the name typed and sends If-Match', async () => {

@@ -7,7 +7,7 @@ import { signOut } from '../../api/session';
 import { StreamDetail } from '../../pages/StreamDetail';
 import { json } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
-import { fakeServer, RAW, RESOLVED } from '../../test/streamServer';
+import { fakeServer, RAW } from '../../test/streamServer';
 import { errorsByField, fieldOf } from './actions';
 import { formFields, REBUILD_HINT, StreamForm } from './StreamForm';
 
@@ -219,6 +219,3 @@ describe('StreamForm', () => {
     expect(screen.queryByText('Edited in the JSON tab:')).toBeNull();
   });
 });
-
-// RESOLVED is used by editTab's default server.
-void RESOLVED;

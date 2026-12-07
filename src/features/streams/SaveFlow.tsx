@@ -14,10 +14,17 @@ import { ConflictDialog } from './ConflictDialog';
 import { changedKeys, planSave, protectionLost, sameDoc, setUnit, stopInheritingText } from './inherit';
 import { formFields } from './StreamForm';
 
+/** What a save is judged against: the stored record, its ETag and its resolved document. */
+interface Against {
+  base: Stream;
+  etag: string | undefined;
+  resolved: Stream;
+}
+
 type Step =
   | { kind: 'idle' }
-  | { kind: 'template'; doc: Stream; lines: string[] }
-  | { kind: 'inherit'; doc: Stream; units: Unit[]; template: string }
+  | { kind: 'template'; doc: Stream; lines: string[]; at: Against }
+  | { kind: 'inherit'; doc: Stream; units: Unit[]; template: string; at: Against }
   | { kind: 'conflict'; mine: Stream; stored: Stream; etag: string | undefined }
   | { kind: 'reload' };
 
@@ -49,6 +56,7 @@ export interface StreamEditor {
     setStep(s: Step): void;
     put(doc: Stream, etag: string | undefined): Promise<void>;
     finishInherit(doc: Stream, units: Unit[]): void;
+    overwrite(): Promise<void>;
     reload(): Promise<void>;
     discardConflict(): void;
     conflictError: unknown;
@@ -144,39 +152,76 @@ export function useStreamEditor(name: string, raw: Stream, etag: string | undefi
   );
 
   const finishInherit = (doc: Stream, units: Unit[]) => {
+    const s = stepRef.current;
+    if (s.kind !== 'inherit') return;
     if (units.length > 0) {
-      setStep((s) => (s.kind === 'inherit' ? { ...s, doc, units } : s));
+      setStep({ ...s, doc, units });
       return;
     }
-    setEdit({ base: current.base, etag: current.etag, doc });
-    if (sameDoc(doc, current.base)) {
+    setEdit({ base: s.at.base, etag: s.at.etag, doc });
+    if (sameDoc(doc, s.at.base)) {
       setStep({ kind: 'idle' });
       announce('Nothing to save: every unit keeps inheriting.');
       return;
     }
-    void put(doc, current.etag);
+    void put(doc, s.at.etag);
+  };
+
+  /**
+   * Every save's checks (R-CN13, N-5, R3-4, R4-6) against at: the record
+   * loaded with the page, or after a 412 the fresh stored record and its
+   * fresh /resolved, so Overwrite asks exactly what a first save asks.
+   */
+  const judge = (doc: Stream, at: Against) => {
+    if (sameDoc(doc, at.base)) {
+      setStep({ kind: 'idle' });
+      announce('Nothing to save.');
+      return;
+    }
+    const plan = planSave(at.base, at.resolved, doc);
+    switch (plan.kind) {
+      case 'refuse':
+        setStep({ kind: 'idle' });
+        setRefusal(plan.message);
+        return;
+      case 'template':
+        setStep({ kind: 'template', doc: plan.doc, lines: plan.lines, at });
+        return;
+      case 'inherit':
+        setStep({ kind: 'inherit', doc: plan.doc, units: plan.units, template: plan.template, at });
+        return;
+      case 'save':
+        void put(plan.doc, at.etag);
+        return;
+    }
   };
 
   const save = (doc: Stream) => {
     clearErrors();
-    if (sameDoc(doc, current.base)) {
-      announce('Nothing to save.');
-      return;
-    }
-    const plan = planSave(current.base, resolved, doc);
-    switch (plan.kind) {
-      case 'refuse':
-        setRefusal(plan.message);
-        return;
-      case 'template':
-        setStep({ kind: 'template', doc: plan.doc, lines: plan.lines });
-        return;
-      case 'inherit':
-        setStep({ kind: 'inherit', doc: plan.doc, units: plan.units, template: plan.template });
-        return;
-      case 'save':
-        void put(plan.doc, current.etag);
-        return;
+    judge(doc, { base: current.base, etag: current.etag, resolved });
+  };
+
+  /**
+   * "Overwrite with mine" after a 412: the draft is judged again against
+   * the fresh stored record and a fresh /resolved (its template may have
+   * changed), and the edit moves onto that record and its ETag.
+   */
+  const overwrite = async () => {
+    const s = stepRef.current;
+    if (s.kind !== 'conflict') return;
+    setBusy(true);
+    setConflictError(null);
+    try {
+      const fresh = await api<Stream>(`${streamPath(name)}/resolved`);
+      if (!alive.current) return;
+      void refreshStream(name, client);
+      setEdit({ base: s.stored, etag: s.etag, doc: s.mine });
+      clearErrors();
+      judge(s.mine, { base: s.stored, etag: s.etag, resolved: fresh.data });
+    } catch (err) {
+      if (alive.current) setConflictError(err);
+    } finally {
+      if (alive.current) setBusy(false);
     }
   };
 
@@ -225,12 +270,12 @@ export function useStreamEditor(name: string, raw: Stream, etag: string | undefi
     refusal,
     fieldErrors,
     step,
-    internals: { setStep, put, finishInherit, reload, discardConflict, conflictError },
+    internals: { setStep, put, finishInherit, overwrite, reload, discardConflict, conflictError },
   };
 }
 
 /** The save flow's dialogs: the template confirm, each unit's stop-inheriting confirm, the merge view, the reload. */
-export function EditorDialogs({ ed, resolved }: { ed: StreamEditor; resolved: Stream }) {
+export function EditorDialogs({ ed }: { ed: StreamEditor }) {
   const { step, internals: x, busy } = ed;
   const cancel = () => x.setStep({ kind: 'idle' });
 
@@ -241,7 +286,7 @@ export function EditorDialogs({ ed, resolved }: { ed: StreamEditor; resolved: St
         title="Change the template?"
         confirmLabel="Change template"
         busy={busy}
-        onConfirm={() => void x.put(step.doc, ed.etag)}
+        onConfirm={() => void x.put(step.doc, step.at.etag)}
         onCancel={cancel}
       >
         {step.lines.map((l) => (
@@ -253,7 +298,7 @@ export function EditorDialogs({ ed, resolved }: { ed: StreamEditor; resolved: St
   if (step.kind === 'inherit') {
     const unit = step.units[0] as Unit;
     const rest = step.units.slice(1);
-    const lost = unit === 'outputs' ? protectionLost(resolved, step.doc) : null;
+    const lost = unit === 'outputs' ? protectionLost(step.at.resolved, step.doc) : [];
     return (
       <Dialog
         open
@@ -277,12 +322,12 @@ export function EditorDialogs({ ed, resolved }: { ed: StreamEditor; resolved: St
         <p className="page-note">
           Its whole unit is written into this stream, and later changes to the template’s {unit} no longer reach it.
         </p>
-        {lost !== null && (
-          <p className="confirm-warn">
+        {lost.map((l) => (
+          <p className="confirm-warn" key={l}>
             <Icon name="warn" size={16} />
-            {lost}
+            {l}
           </p>
-        )}
+        ))}
       </Dialog>
     );
   }
@@ -294,7 +339,7 @@ export function EditorDialogs({ ed, resolved }: { ed: StreamEditor; resolved: St
         mine={step.mine}
         busy={busy}
         error={x.conflictError}
-        onOverwrite={(doc) => void x.put(doc, step.etag)}
+        onOverwrite={() => void x.overwrite()}
         onDiscard={x.discardConflict}
         onCancel={cancel}
       />

@@ -89,7 +89,7 @@ describe('StreamNew', () => {
     expect(await screen.findByText('Saved: applied as created')).toBeInTheDocument();
   });
 
-  it('a 422 lists its errors and marks the name', async () => {
+  it('a 422 lists its errors and marks the Inputs group', async () => {
     await signInAs('editor');
     mockFetch((_url, init) =>
       init.method === 'PUT'
@@ -106,6 +106,22 @@ describe('StreamNew', () => {
     await nameIt('cam1');
     expect(await screen.findByRole('alert')).toHaveTextContent('inputs: 0 inputs, want 1 to 8');
     expect(screen.getByRole('group', { name: /Inputs/ })).toHaveAttribute('data-invalid', 'true');
+  });
+
+  it("with a template, ticking an output warns that the template's protection is replaced", async () => {
+    await signInAs('editor');
+    server();
+    renderUi(<StreamNew />, { path: '/new-stream' });
+    const u = userEvent.setup();
+    const hint = /Writing outputs replaces template cams's outputs, its play token and SRT passphrase included/;
+    await u.click(screen.getByRole('checkbox', { name: 'HLS' }));
+    // No template: nothing to replace.
+    expect(screen.queryByText(hint)).toBeNull();
+    await u.type(screen.getByRole('textbox', { name: 'Template' }), 'cams');
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    await u.click(screen.getByRole('checkbox', { name: 'HLS' }));
+    // Unticked, outputs is still written, as {}: the off value, which also replaces the template's.
+    expect(screen.getByText(hint)).toBeInTheDocument();
   });
 
   it('cleanNew drops input rows with no URL', () => {

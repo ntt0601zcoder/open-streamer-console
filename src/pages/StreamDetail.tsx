@@ -120,6 +120,9 @@ function Head({
   );
 }
 
+/** Whether the stream reads its publisher (a publish:// input), so it can have one to kick. */
+export const readsPublish = (s: Stream) => (s.inputs ?? []).some((i) => i.url.toLowerCase().startsWith('publish://'));
+
 const stateOf = (status: Status | undefined, disabled: boolean): LampState =>
   disabled ? 'disabled' : (status?.state ?? 'stopped');
 
@@ -162,6 +165,7 @@ function ConfiguredDetail({
   return (
     <>
       <Head name={name} state={stateOf(status, raw.disabled === true)} template={raw.template ?? ''} runtime={false}>
+        {can.write && readsPublish(resolved) && <KickPublisher name={name} />}
         {can.write && (
           <Button variant="quiet" onClick={() => setDeleting(true)}>
             Delete
@@ -169,7 +173,7 @@ function ConfiguredDetail({
         )}
       </Head>
       <Tabs label={`${name} views`} tabs={tabs} selected={tab} onSelect={setTab} />
-      <EditorDialogs ed={ed} resolved={resolved} />
+      <EditorDialogs ed={ed} />
       {deleting && <DeleteDialog name={name} etag={etag} onDone={() => setDeleting(false)} />}
     </>
   );
@@ -214,41 +218,82 @@ function DeleteDialog({ name, etag, onDone }: { name: string; etag: string | und
   );
 }
 
-function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Stream; status: Status | undefined }) {
-  const can = useCan();
+/**
+ * Kick publisher (R-CN13): every publish session of the stream ends and
+ * is held off for 60 s. Offered on runtime streams and on configured
+ * streams with a publish:// input.
+ */
+function KickPublisher({ name, runtime = false }: { name: string; runtime?: boolean }) {
   const toast = useToast();
   const client = useQueryClient();
-  const template = status?.template ?? resolved.template ?? '';
-  const raw: Stream = template === '' ? { name } : { name, template };
-  const [ask, setAsk] = useState<'permanent' | 'kick' | null>(null);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-
-  const run = async (what: 'permanent' | 'kick') => {
+  const run = async () => {
     setBusy(true);
     setError(null);
     try {
-      if (what === 'permanent') {
-        await makePermanent(name, resolved, client);
-        toast({ text: `Made ${name} permanent: it is in the config now` });
-      } else {
-        const n = await kickPublisher(name, client);
-        toast(
-          n === 0
-            ? { text: `No publisher was connected to ${name}`, tone: 'warn' }
-            : { text: n === 1 ? `Kicked the publisher of ${name}` : `Kicked ${n} publishers of ${name}` },
-        );
-      }
-      setAsk(null);
+      const n = await kickPublisher(name, client);
+      toast(
+        n === 0
+          ? { text: `No publisher was connected to ${name}`, tone: 'warn' }
+          : { text: n === 1 ? `Kicked the publisher of ${name}` : `Kicked ${n} publishers of ${name}` },
+      );
+      setOpen(false);
     } catch (err) {
       setError(err);
     } finally {
       setBusy(false);
     }
   };
-  const close = () => {
-    setAsk(null);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Kick publisher</Button>
+      <ConfirmDialog
+        open={open}
+        title={`Kick the publisher of ${name}?`}
+        confirmLabel="Kick publisher"
+        danger
+        busy={busy}
+        onConfirm={() => void run()}
+        onCancel={() => {
+          setOpen(false);
+          setError(null);
+        }}
+      >
+        <p>
+          {runtime
+            ? 'Its publisher is cut off and held off for 60 s. The stream ends 30 s after its publisher leaves.'
+            : 'Its publisher is cut off and held off for 60 s on every publish protocol.'}
+        </p>
+        {error !== null && <ErrorBanner error={error} />}
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Stream; status: Status | undefined }) {
+  const can = useCan();
+  const toast = useToast();
+  const client = useQueryClient();
+  const template = status?.template ?? resolved.template ?? '';
+  const raw: Stream = template === '' ? { name } : { name, template };
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const permanent = async () => {
+    setBusy(true);
     setError(null);
+    try {
+      await makePermanent(name, resolved, client);
+      toast({ text: `Made ${name} permanent: it is in the config now` });
+      setAsk(false);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const tabs: Tab[] = [
@@ -261,8 +306,8 @@ function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Str
       <Head name={name} state={stateOf(status, false)} template={template} runtime>
         {can.write && (
           <>
-            <Button onClick={() => setAsk('kick')}>Kick publisher</Button>
-            <Button variant="primary" onClick={() => setAsk('permanent')}>
+            <KickPublisher name={name} runtime />
+            <Button variant="primary" onClick={() => setAsk(true)}>
               Make permanent
             </Button>
           </>
@@ -274,30 +319,29 @@ function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Str
       </p>
       <Tabs label={`${name} views`} tabs={tabs} />
       <ConfirmDialog
-        open={ask === 'permanent'}
+        open={ask}
         title={`Make ${name} permanent?`}
         confirmLabel="Make permanent"
         busy={busy}
-        onConfirm={() => void run('permanent')}
-        onCancel={close}
+        onConfirm={() => void permanent()}
+        onCancel={() => {
+          setAsk(false);
+          setError(null);
+        }}
       >
         <p>
-          It is written to the config file with everything it runs now, so it no longer follows later changes to
-          template <span className="mono">{template}</span>.
+          It is written to the config file with every unit it runs now, and it keeps{' '}
+          {template === '' ? (
+            'no template'
+          ) : (
+            <>
+              template <span className="mono">{template}</span>
+            </>
+          )}
+          . The units written now no longer follow the template's changes; a unit the template adds later is still
+          inherited.
         </p>
         <p>From then on its publishers need a publish token.</p>
-        {error !== null && <ErrorBanner error={error} />}
-      </ConfirmDialog>
-      <ConfirmDialog
-        open={ask === 'kick'}
-        title={`Kick the publisher of ${name}?`}
-        confirmLabel="Kick publisher"
-        danger
-        busy={busy}
-        onConfirm={() => void run('kick')}
-        onCancel={close}
-      >
-        <p>Its publisher is cut off and held off for 60 s. The stream ends 30 s after its publisher leaves.</p>
         {error !== null && <ErrorBanner error={error} />}
       </ConfirmDialog>
     </>
