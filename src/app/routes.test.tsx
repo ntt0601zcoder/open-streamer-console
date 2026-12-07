@@ -189,7 +189,9 @@ describe('role routing', () => {
       await signInAs('editor');
     });
     await screen.findByRole('heading', { level: 1, name: 'New stream' });
-    expect(hashPath()).toBe('/new-stream?input=media://shows/a.mp4');
+    // The page reads the input once, prefills it, and takes the query out of the address.
+    expect(screen.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue('media://shows/a.mp4');
+    await waitFor(() => expect(hashPath()).toBe('/new-stream'));
   });
 
   it('a kept route with a query that the role may not open still falls back to its landing page', async () => {
