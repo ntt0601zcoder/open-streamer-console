@@ -209,7 +209,8 @@ export function useLeaveGuardHost(): ReactNode {
       const g = holding();
       if (g === undefined) return;
       const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
-      if (a === null || a.getAttribute('target') !== null) return;
+      // A new window, or a download (a same-origin file such as a DVR clip), leaves no page.
+      if (a === null || a.getAttribute('target') !== null || a.hasAttribute('download')) return;
       const href = a.getAttribute('href') ?? '';
       const path = href.startsWith('#/') ? href.slice(1) : href.startsWith('/') ? href : null;
       if (path === null) return;

@@ -16,6 +16,7 @@ export const COALESCE_MS = 1_000;
 
 const STATUS: QueryKeyTail = ['status'];
 const STREAMS: QueryKeyTail = ['streams'];
+const WEBHOOKS: QueryKeyTail = ['webhooks'];
 
 /** The reads of one stream's record: the raw document, /resolved and its DVR. */
 function streamReads(name: string | undefined): QueryKeyTail[] {
@@ -39,7 +40,10 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  *   pushes are status fields).
  * - session.*: the sessions lists, and the states, which count viewers.
  * - recording.* (DVR): the stream's DVR read.
- * - webhook.*: the webhook state.
+ * - webhook.*, and every other event too: the webhook state. Each event the
+ *   bus takes moves its published count and the targets' queues and
+ *   deliveries, and a failed delivery has no event of its own. Coalesced,
+ *   and only read again while the Webhooks page or the rundown shows it.
  * - config.applied: everything; a config can change any read: streams,
  *   templates (and so every /resolved), users (/me), VOD mounts, webhooks.
  * - config.reload_failed and tls.*: the config's status, which holds the
@@ -49,10 +53,16 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  * - Assets and VOD files have no events: their pages read them on open
  *   and after their own writes.
  *
- * A type of a family this console does not know yet invalidates nothing;
- * the safety poll (SAFETY_POLL_MS) still refreshes live reads.
+ * A type of a family this console does not know yet invalidates only the
+ * webhook state; the safety poll (SAFETY_POLL_MS) still refreshes live reads.
  */
 export function invalidationsFor(e: FeedEvent): QueryKeyTail[] {
+  const tails = ownReads(e);
+  return tails.some((t) => t.length === 0) ? tails : [...tails, WEBHOOKS];
+}
+
+/** The reads e's family changes, before the webhook state every event changes. */
+function ownReads(e: FeedEvent): QueryKeyTail[] {
   const family = familyOf(e.type);
   switch (family) {
     case 'stream':
@@ -68,7 +78,7 @@ export function invalidationsFor(e: FeedEvent): QueryKeyTail[] {
     case 'recording':
       return [e.stream === undefined ? ['dvr'] : ['dvr', e.stream]];
     case 'webhook':
-      return [['webhooks']];
+      return [];
     case 'config':
       return e.type === 'config.applied' ? [EVERYTHING] : [['config-status']];
     case 'tls':

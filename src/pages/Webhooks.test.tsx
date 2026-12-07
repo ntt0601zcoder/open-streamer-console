@@ -1,12 +1,16 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../api/session';
+import { settle } from '../test/feed';
 import { headerOf, json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
-import { stateOf, TEXT, Webhooks } from './Webhooks';
+import { stateOf, TEST_REREAD_MS, TEXT, Webhooks } from './Webhooks';
 
-afterEach(() => signOut('user'));
+afterEach(() => {
+  vi.useRealTimers();
+  signOut('user');
+});
 
 const STATUS = {
   events: { published: 1204, dropped: 3 },
@@ -120,7 +124,7 @@ describe('Webhooks', () => {
 
   it('a full queue or a gone target says so', async () => {
     await signInAs('editor');
-    let answer = () => json(503, { error: { code: 'unavailable', message: 'queue full' } });
+    let answer = () => json(503, { error: { code: 'unavailable', message: "the target's queue is full; try again" } });
     serve(() => answer());
     const user = userEvent.setup();
     renderUi(<Webhooks />);
@@ -129,6 +133,36 @@ describe('Webhooks', () => {
     answer = () => json(404, { error: { code: 'not_found', message: 'no target' } });
     await user.click(screen.getByRole('button', { name: 'Send test to archive' }));
     expect(await screen.findByText(TEXT.gone)).toBeInTheDocument();
+    // The other 503s (stopping, logins waiting) are not a full queue.
+    for (const message of ['the server is stopping', 'too many logins are waiting']) {
+      answer = () => json(503, { error: { code: 'unavailable', message } });
+      await user.click(screen.getByRole('button', { name: 'Send test to ops' }));
+      expect(await screen.findByText(TEXT.busy)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: `Dismiss: ${TEXT.busy}` }));
+    }
+    expect(screen.getAllByText(TEXT.full)).toHaveLength(1);
+  });
+
+  it('a queued test reads the state again a few seconds later, to show its delivery', async () => {
+    await signInAs('editor');
+    const { calls } = serve();
+    renderUi(<Webhooks />);
+    const button = await screen.findByRole('button', { name: 'Send test to ops' });
+    const reads = () => calls.filter((c) => new URL(c.url).pathname === '/api/v1/webhooks').length;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // fireEvent: userEvent waits on timers this test now drives.
+    act(() => fireEvent.click(button));
+    await act(() => settle(60));
+    expect(screen.getByText(TEXT.queued)).toBeInTheDocument();
+    // Once at once (queued), then once more after TEST_REREAD_MS (delivered or failed).
+    const afterQueued = reads();
+    expect(afterQueued).toBe(2);
+    await act(() => vi.advanceTimersByTimeAsync(TEST_REREAD_MS - 1));
+    await act(() => settle(60));
+    expect(reads()).toBe(afterQueued);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await act(() => settle(60));
+    expect(reads()).toBe(afterQueued + 1);
   });
 
   it('no targets: where to add them', async () => {

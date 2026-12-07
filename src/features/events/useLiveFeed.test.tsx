@@ -3,7 +3,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedState } from '../../api/feedHub';
 import { feedState } from '../../api/freshness';
-import { POLL_MS, SAFETY_POLL_MS, useSessions, useStreams } from '../../api/queries';
+import { POLL_MS, SAFETY_POLL_MS, useSessions, useStreams, useWebhooks } from '../../api/queries';
 import { type Session, signOut } from '../../api/session';
 import { Slate } from '../../app/Slate';
 import { type Conn, FakeChannels, FakeLocks, frame, makeTab, RESET, settle, streamResponse } from '../../test/feed';
@@ -40,6 +40,7 @@ beforeEach(async () => {
     if (path === '/api/v1/streams') return json(200, { streams: [], runtime: [] });
     if (path === '/api/v1/sessions') return json(200, { sessions: [], total: 0 });
     if (path === '/api/v1/status') return json(200, { streams: [] });
+    if (path === '/api/v1/webhooks') return json(200, { events: { published: 0, dropped: 0 }, targets: [] });
     return json(404, { error: { code: 'not_found', message: 'no' } });
   });
 });
@@ -161,6 +162,12 @@ function Harness({ s }: { s: Session }) {
   return <Slate session={s} page="Streams" feed={feed.state} />;
 }
 
+function HooksHarness() {
+  useLiveFeed();
+  useWebhooks({ live: true });
+  return null;
+}
+
 const intervalOf = (client: QueryClient, tail: string) =>
   client
     .getQueryCache()
@@ -205,18 +212,45 @@ describe('useLiveFeed', () => {
     setLiveFeedEnv(makeTab(world).env);
     const { unmount } = renderUi(<Harness s={session} />);
     await waitFor(() => expect(feedState()).toBe('open'));
-    // The return to open invalidates everything once (a gap may lie behind it): let that pass.
-    await waitFor(() => expect(fetched.filter((p) => p === '/api/v1/sessions')).toHaveLength(2), { timeout: 3000 });
     const count = (path: string) => fetched.filter((p) => p === path).length;
+    // The return to open invalidates everything once (a gap may lie behind it): let that pass.
+    await waitFor(() => expect(count('/api/v1/sessions')).toBe(2), { timeout: 3000 });
+    // From here the coalescer's clock is the test's: no real waiting.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const before = { sessions: count('/api/v1/sessions'), streams: count('/api/v1/streams') };
     let text = '';
     for (let i = 1; i <= 50; i++) text += frame(`b-${i}`, i % 2 === 0 ? 'session.started' : 'session.ended', 'cam1');
     act(() => conns[0]?.push(text));
-    await waitFor(() => expect(count('/api/v1/sessions')).toBe(before.sessions + 1), { timeout: 3000 });
-    await new Promise((r) => setTimeout(r, COALESCE_MS + 200));
-    expect(fetched.filter((p) => p === '/api/v1/sessions')).toHaveLength(before.sessions + 1);
+    await settle();
+    // Nothing before the window ends.
+    await act(() => vi.advanceTimersByTimeAsync(COALESCE_MS - 1));
+    expect(count('/api/v1/sessions')).toBe(before.sessions);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await act(() => settle(60));
+    expect(count('/api/v1/sessions')).toBe(before.sessions + 1);
+    // A second window passes with nothing pending: still one refetch.
+    await act(() => vi.advanceTimersByTimeAsync(COALESCE_MS * 3));
+    await act(() => settle(60));
+    expect(count('/api/v1/sessions')).toBe(before.sessions + 1);
     // /streams is not a session read.
     expect(count('/api/v1/streams')).toBe(before.streams);
+    unmount();
+  });
+
+  it('while the feed is open, any event reads the webhook state again (its counts move)', async () => {
+    setLiveFeedEnv(makeTab(world).env);
+    const { unmount } = renderUi(<HooksHarness />);
+    await waitFor(() => expect(feedState()).toBe('open'));
+    const count = () => fetched.filter((p) => p === '/api/v1/webhooks').length;
+    // The return to open reads everything again once: let that pass.
+    await waitFor(() => expect(count()).toBe(2), { timeout: 3000 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Not a webhook event: a stream's input failed, and the bus queued it to every target.
+    act(() => conns[0]?.push(frame('b-1', 'input.failed', 'cam1') + frame('b-2', 'stream.failed', 'cam1')));
+    await settle();
+    await act(() => vi.advanceTimersByTimeAsync(COALESCE_MS));
+    await act(() => settle(60));
+    expect(count()).toBe(3);
     unmount();
   });
 

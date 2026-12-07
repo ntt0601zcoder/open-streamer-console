@@ -34,6 +34,9 @@ function Harness({ session }: { session: Session }) {
         Save
       </button>
       <Link href="/streams">Streams</Link>
+      <a href="/dvr/cam1/clip.ts" download>
+        Download the clip
+      </a>
       <LeaveGuardHost />
     </>
   );
@@ -192,6 +195,26 @@ describe('the leave guard', () => {
     const clean = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(clean);
     expect(clean.defaultPrevented).toBe(false);
+  });
+
+  it('a download link is not a leave: it is not held or asked about', async () => {
+    const user = userEvent.setup();
+    mount(session);
+    let held: boolean | undefined;
+    const seen = (e: MouseEvent) => {
+      held = e.defaultPrevented;
+      // jsdom cannot download: stop it here, after the guard has had its say.
+      e.preventDefault();
+    };
+    document.addEventListener('click', seen);
+    try {
+      await user.click(screen.getByRole('link', { name: 'Download the clip' }));
+    } finally {
+      document.removeEventListener('click', seen);
+    }
+    expect(held).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(where()).toBe('/edit');
   });
 
   it('with no dirty editor, nothing asks', async () => {

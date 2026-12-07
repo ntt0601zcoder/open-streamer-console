@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { ApiError, api } from '../api/client';
 import { keyOf, useSession, useWebhooks, type Webhooks as WebhooksDoc } from '../api/queries';
@@ -16,9 +16,20 @@ import '../features/webhooks/webhooks.css';
 type Target = WebhooksDoc['targets'][number];
 type State = 'disabled' | 'failing' | 'ok' | 'idle';
 
+/**
+ * How long after a queued test the state is read again, so its delivery (or
+ * failure, which has no event of its own) shows without waiting for the
+ * safety poll.
+ */
+export const TEST_REREAD_MS = 3_000;
+
+/** The server's message for a full queue (internal/api/errors.go); other 503s are a stop or waiting logins. */
+const QUEUE_FULL = /queue is full/i;
+
 export const TEXT = {
   queued: 'Test queued',
   full: "The target's queue is full. Try again in a moment.",
+  busy: 'The server is busy or stopping, so the test was not queued. Try again in a moment.',
   gone: 'No enabled target has this name now. The list is read again.',
 } as const;
 
@@ -69,19 +80,34 @@ function TestButton({ t }: { t: Target }) {
   const session = useSession();
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (later.current !== undefined) clearTimeout(later.current);
+    },
+    [],
+  );
+  const reread = () => {
+    if (session !== null) void client.invalidateQueries({ queryKey: keyOf(session, ['webhooks']) });
+  };
   const send = async () => {
     setBusy(true);
     try {
       await api(`/api/v1/webhooks/${encodeURIComponent(t.name)}/test`, { method: 'POST' });
       toast({ text: TEXT.queued });
+      if (later.current !== undefined) clearTimeout(later.current);
+      later.current = setTimeout(() => {
+        later.current = undefined;
+        reread();
+      }, TEST_REREAD_MS);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503 && err.code === 'unavailable')
-        toast({ text: TEXT.full, tone: 'warn' });
+      if (err instanceof ApiError && err.status === 503)
+        toast({ text: QUEUE_FULL.test(err.message) ? TEXT.full : TEXT.busy, tone: 'warn' });
       else if (err instanceof ApiError && err.status === 404) toast({ text: TEXT.gone, tone: 'warn' });
       else toast({ text: messageOf(err, session?.role), tone: 'error' });
     } finally {
       setBusy(false);
-      if (session !== null) void client.invalidateQueries({ queryKey: keyOf(session, ['webhooks']) });
+      reread();
     }
   };
   return (
