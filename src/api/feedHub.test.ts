@@ -9,6 +9,7 @@ import {
   joinFeed,
   joinFeedWith,
   PER_TAB_FEED_WARNING,
+  SEEN_IDS,
   sharedFeed,
 } from './feedHub';
 import { signOut } from './session';
@@ -204,7 +205,7 @@ describe('joinFeed', () => {
     expect(only().url).toBe(`${URL0}/api/v1/events?types=*,session.*&last_id=b-4`);
   });
 
-  it('a visible tab whose hello gets no reply in 1 s requests the lock and leads', async () => {
+  it('a visible tab whose hello gets no reply in 1 s queues no second lock request, and leads once the lock frees', async () => {
     // An outside holder that never answers hello: the tab's request waits.
     const free = world.locks?.holdExternally(NAME) ?? (() => {});
     await settle();
@@ -222,6 +223,89 @@ describe('joinFeed', () => {
     await settle();
     expect(only().url).toBe(`${URL0}/api/v1/events?types=*,session.*`);
     expect(a.states.at(-1)).toBe('open');
+  });
+
+  it('a hand-off that replays events still in flight shows none twice', async () => {
+    const a = join(makeTab(world));
+    await settle();
+    const tabB = makeTab(world);
+    const b = join(tabB);
+    const c = join(makeTab(world));
+    await settle();
+    conns[0]?.push(frame('b-1', 'x.a') + frame('b-2', 'x.a') + frame('b-3', 'x.a'));
+    await settle();
+    // b-4 and b-5 reach C, but are still in flight to B when A goes.
+    const letThrough = world.channels.hold(tabB.channels[0] as never);
+    conns[0]?.push(frame('b-4', 'x.a') + frame('b-5', 'x.a'));
+    await settle();
+    expect(c.ids()).toEqual(['b-1', 'b-2', 'b-3', 'b-4', 'b-5']);
+    a.close();
+    await settle();
+    // B leads from b-3, the last it heard, and the server replays b-4 and b-5.
+    const lead = only();
+    expect(lead.url).toContain('last_id=b-3');
+    lead.push(frame('b-4', 'x.a') + frame('b-5', 'x.a') + frame('b-6', 'x.a'));
+    await settle();
+    letThrough();
+    await settle();
+    expect(b.ids()).toEqual(['b-1', 'b-2', 'b-3', 'b-4', 'b-5', 'b-6']);
+    expect(c.ids()).toEqual(['b-1', 'b-2', 'b-3', 'b-4', 'b-5', 'b-6']);
+  });
+
+  it('remembers the last 256 IDs only', async () => {
+    const a = join(makeTab(world));
+    await settle();
+    let text = '';
+    for (let i = 1; i <= SEEN_IDS + 1; i++) text += frame(`b-${i}`, 'x.a');
+    only().push(text);
+    await settle();
+    // b-1 has left the window and shows again; b-257 is still in it.
+    only().push(frame('b-1', 'x.a') + frame(`b-${SEEN_IDS + 1}`, 'x.a'));
+    await settle();
+    expect(a.ids()).toHaveLength(SEEN_IDS + 2);
+    expect(a.ids().at(-1)).toBe('b-1');
+  });
+
+  it('setFilter changes what this tab shows, with no new connection', async () => {
+    const a = join(makeTab(world));
+    await settle();
+    only().push(frame('b-1', 'session.opened') + frame('b-2', 'stream.started'));
+    await settle();
+    expect(a.ids()).toEqual(['b-2']);
+    a.close.setFilter(['session.*']);
+    only().push(frame('b-3', 'session.closed') + frame('b-4', 'stream.stopped'));
+    await settle();
+    expect(a.ids()).toEqual(['b-2', 'b-3']);
+    a.close.setFilter([]);
+    only().push(frame('b-5', 'session.opened') + frame('b-6', 'stream.started'));
+    await settle();
+    expect(a.ids()).toEqual(['b-2', 'b-3', 'b-6']);
+    expect(conns).toHaveLength(1);
+  });
+
+  it('a lock request that fails other than by an abort feeds the tab itself', async () => {
+    const locks = world.locks as FakeLocks;
+    const tab = makeTab(world);
+    tab.env.locks = {
+      request: (name, options, cb) => {
+        locks.requests.push({ name, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+        void cb;
+        return Promise.reject(new DOMException('no', 'SecurityError'));
+      },
+    };
+    const a = join(tab);
+    await settle();
+    expect(only().url).toBe(`${URL0}/api/v1/events?types=*,session.*`);
+    expect(tab.channels[0]).toMatchObject({ closed: true });
+    const posted = world.channels.posted.length;
+    only().push(frame('b-1', 'x.a'));
+    await settle();
+    expect(a.ids()).toEqual(['b-1']);
+    expect(world.channels.posted).toHaveLength(posted);
+    expect(a.states.at(-1)).toBe('open');
+    // The 1 s hello fallback was cancelled with the channel.
+    await vi.advanceTimersByTimeAsync(HELLO_WAIT_MS);
+    expect(conns).toHaveLength(1);
   });
 
   it('with no other tab, a visible tab leads within the hello wait', async () => {

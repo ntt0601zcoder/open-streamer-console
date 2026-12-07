@@ -15,19 +15,29 @@ export type { FeedEvent, FeedState } from './sse';
  * - A visible tab requests the lock; a hidden one never does. A tab that
  *   becomes hidden while its request waits aborts it, and asks again when
  *   visible (R3-2c).
- * - A visible tab whose hello gets no answer in 1 s requests the lock,
- *   unless its request is already waiting: never a second one (R5-2, R6).
+ * - A visible tab asks for the lock before it posts hello, so when hello
+ *   gets no answer in 1 s (R5-2) its request is normally waiting already,
+ *   and the fallback queues no second one (R6); it asks only when no
+ *   request waits.
+ * - A lock request that fails other than by an abort (a SecurityError)
+ *   puts that tab on the per-tab path below.
+ * - Each tab drops an event whose ID is among the last 256 it took, so a
+ *   hand-off that replays events in flight shows none twice.
  * - A leader hidden for 60 s closes its feed and releases the lock; the
  *   next leader resumes from the last event ID it heard (R3-5).
  * - Without Web Locks or BroadcastChannel (a page that is not a secure
  *   context, P-9) each tab opens its own feed with the same visibility
  *   rule, and the UI shows PER_TAB_FEED_WARNING.
+ * - The handle's setFilter changes what this tab shows, with no new
+ *   connection.
  */
 
 /** What the leader subscribes to, whatever its own page shows (N-1). */
 export const LEADER_TYPES: readonly string[] = ['*', 'session.*'];
 export const HELLO_WAIT_MS = 1_000;
 export const HIDDEN_LEADER_MS = 60_000;
+/** How many recent event IDs a tab remembers to drop a replayed one. */
+export const SEEN_IDS = 256;
 
 export const PER_TAB_FEED_WARNING =
   "This page isn't on HTTPS or localhost, so each tab opens its own live feed. " +
@@ -100,15 +110,24 @@ export interface JoinOptions {
   onState(s: FeedState): void;
 }
 
-export function joinFeed(o: JoinOptions): () => void {
+/** Leaves the feed when called; setFilter changes this tab's filter. */
+export type FeedHandle = (() => void) & { setFilter(types: string[]): void };
+
+const patterns = (types?: string[]) => (types !== undefined && types.length > 0 ? [...types] : ['*']);
+
+export function joinFeed(o: JoinOptions): FeedHandle {
   return joinFeedWith(browserEnv(), o);
 }
 
-export function joinFeedWith(env: HubEnv, o: JoinOptions): () => void {
+export function joinFeedWith(env: HubEnv, o: JoinOptions): FeedHandle {
   const name = feedName(o.server, o.user);
-  const filter = o.filter !== undefined && o.filter.length > 0 ? [...o.filter] : ['*'];
+  let filter = patterns(o.filter);
   const locks = env.locks;
-  const ch = locks === null ? null : env.channel(name);
+  let ch = locks === null ? null : env.channel(name);
+  // No Web Locks, or a lock request that failed: this tab feeds itself.
+  let perTab = locks === null;
+  const seen = new Set<string>();
+  const seenOrder: string[] = [];
 
   let closed = false;
   let lastId: string | undefined;
@@ -135,7 +154,10 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): () => void {
   };
 
   const deliver = (e: FeedEvent) => {
-    if (closed || e.id === lastId) return;
+    if (closed || seen.has(e.id)) return;
+    seen.add(e.id);
+    seenOrder.push(e.id);
+    if (seenOrder.length > SEEN_IDS) seen.delete(seenOrder.shift() as string);
     lastId = e.id;
     if (matchAny(filter, e.type)) o.onEvent(e);
   };
@@ -200,7 +222,7 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): () => void {
   /** Asks for the lead: never while hidden, leading or already waiting (R6). */
   const request = () => {
     if (closed || leading || pending !== null || env.hidden()) return;
-    if (locks === null) {
+    if (perTab || locks === null) {
       lead();
       return;
     }
@@ -216,10 +238,27 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): () => void {
           lead();
         });
       })
-      .catch(() => {
-        // Aborted (hidden or closed): asked again when visible.
+      .catch((err: unknown) => {
         if (pending === ac) pending = null;
+        // Aborted (hidden or closed): asked again when visible.
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (closed || leading) return;
+        goPerTab();
       });
+  };
+
+  /** Leaves the channel and feeds this tab itself, as without Web Locks. */
+  const goPerTab = () => {
+    perTab = true;
+    stopHelloTimer();
+    if (ch !== null) {
+      ch.onmessage = null;
+      ch.close();
+      ch = null;
+    }
+    leaderState = null;
+    request();
+    report();
   };
 
   const hello = () => {
@@ -228,7 +267,9 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): () => void {
     stopHelloTimer();
     helloTimer = setTimeout(() => {
       helloTimer = undefined;
-      // No leader answered: lead if no request waits already (R5-2, R6).
+      // No leader answered (R5-2). The tab asked for the lock before its
+      // hello, so request() normally finds that request waiting and does
+      // nothing (R6); it asks only if none waits.
       request();
     }, HELLO_WAIT_MS);
   };
@@ -294,7 +335,7 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): () => void {
   report();
   if (!leading) hello();
 
-  return () => {
+  const close = () => {
     if (closed) return;
     stepDown();
     closed = true;
@@ -305,4 +346,9 @@ export function joinFeedWith(env: HubEnv, o: JoinOptions): () => void {
     pending = null;
     ch?.close();
   };
+  return Object.assign(close, {
+    setFilter(types: string[]) {
+      filter = patterns(types);
+    },
+  });
 }

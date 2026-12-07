@@ -90,14 +90,31 @@ export class FakeChannels {
     return c;
   }
 
+  private held = new Map<ChannelLike, (() => void)[]>();
+
+  /** Holds every delivery to target until the returned function lets them through, in order. */
+  hold(target: ChannelLike): () => void {
+    this.held.set(target, []);
+    return () => {
+      const q = this.held.get(target) ?? [];
+      this.held.delete(target);
+      for (const f of q) f();
+    };
+  }
+
   deliver(from: FakeChannel, data: unknown) {
     this.posted.push({ name: from.name, data });
     for (const c of this.open.get(from.name) ?? []) {
       if (c === from) continue;
       const copy = structuredClone(data);
-      void Promise.resolve().then(() => {
-        if (!c.closed) c.onmessage?.({ data: copy } as MessageEvent);
-      });
+      const send = () => {
+        void Promise.resolve().then(() => {
+          if (!c.closed) c.onmessage?.({ data: copy } as MessageEvent);
+        });
+      };
+      const q = this.held.get(c);
+      if (q !== undefined) q.push(send);
+      else send();
     }
   }
 
@@ -127,9 +144,14 @@ class FakeChannel implements ChannelLike {
 export function makeTab(world: { locks: FakeLocks | null; channels: FakeChannels }, hidden = false) {
   let isHidden = hidden;
   const subs = new Set<() => void>();
+  const channels: ChannelLike[] = [];
   const env: HubEnv = {
     locks: world.locks,
-    channel: (name) => world.channels.make(name),
+    channel: (name) => {
+      const c = world.channels.make(name);
+      channels.push(c);
+      return c;
+    },
     hidden: () => isHidden,
     onVisibility: (cb) => {
       subs.add(cb);
@@ -139,6 +161,7 @@ export function makeTab(world: { locks: FakeLocks | null; channels: FakeChannels
   };
   return {
     env,
+    channels,
     setHidden(h: boolean) {
       isHidden = h;
       for (const cb of [...subs]) cb();
