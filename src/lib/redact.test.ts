@@ -32,12 +32,31 @@ describe('redactUrl', () => {
     expect(redactUrl('http://bob@h/')).toBe(`http://${MASK}@h/`);
   });
 
+  it('masks a userinfo with @ in the password whole, to the last @ before / ? # (m6)', () => {
+    expect(redactUrl('rtmp://user:p@ss@host/live/k')).toBe(`rtmp://${MASK}@host/live/k`);
+    expect(redactUrl('rtmp://user:p@ss@host')).toBe(`rtmp://${MASK}@host`);
+    // An @ after the authority is not userinfo.
+    expect(redactUrl('rtmp://u:p@host/live/a@b?x=c@d')).toBe(`rtmp://${MASK}@host/live/a@b?x=c@d`);
+    expect(redactUrl('http://host/x@y')).toBe('http://host/x@y');
+  });
+
+  it('a %26 ends a value only inside an escaped stream ID (m6)', () => {
+    expect(redactUrl('https://h/x?password=a%26b&c=1')).toBe('https://h/x?password=xxxxx&c=1');
+    expect(redactUrl('srt://h:1?passphrase=a%2Cb%3Bc%23d%3Fe')).toBe('srt://h:1?passphrase=xxxxx');
+    // Inside an escaped stream ID the pairs are escaped: %26 and %2C separate them.
+    expect(redactUrl('srt://h:1?streamid=%23!%3A%3Ar%3Dlive%26token%3Dabc%26m%3Dpublish&latency=1')).toBe(
+      'srt://h:1?streamid=%23!%3A%3Ar%3Dlive%26token%3Dxxxxx%26m%3Dpublish&latency=1',
+    );
+  });
+
   it('is idempotent', () => {
     for (const u of [
       'https://h/x?token=abc&b=1',
       'srt://h:1?streamid=#!::r=live/c?token=abc,m=request',
       'rtsp://a:b@h/x?token=t#k=v',
       'not a url token=abc',
+      'rtmp://user:p@ss@host/live',
+      'https://h/x?password=a%26b',
       '',
     ]) {
       const once = redactUrl(u);
@@ -129,6 +148,19 @@ describe('redactText', () => {
     expect(redactText('input 1: rtmp://h/live?token=abc timed out; see http://u:p@h:1/x')).toBe(
       'input 1: rtmp://h/live?token=xxxxx timed out; see http://xxxxx@h:1/x',
     );
-    expect(redactText('no url here, token=abc')).toBe('no url here, token=abc');
+  });
+
+  it('masks a bare secret pair outside any URL, and leaves plain ones (m6)', () => {
+    expect(redactText('token=abc')).toBe('token=xxxxx');
+    expect(redactText('no url here, token=abc')).toBe('no url here, token=xxxxx');
+    expect(redactText('bad passphrase=s3cret; dur=60')).toBe('bad passphrase=xxxxx; dur=60');
+    // A value runs to white space or a separator: a bracket may be part of a secret.
+    expect(redactText('(passphrase=s3(cr)et)')).toBe('(passphrase=xxxxx');
+    expect(redactText('key=v1 then http://h/x?token=t2 then sig=v3')).toBe(
+      'key=xxxxx then http://h/x?token=xxxxx then sig=xxxxx',
+    );
+    expect(redactText('name=cam1 limit=5')).toBe('name=cam1 limit=5');
+    const once = redactText('token=abc, see rtmp://u:p@ss@h/x');
+    expect(redactText(once)).toBe(once);
   });
 });
