@@ -99,10 +99,16 @@ export function stripComments(text, path) {
 function check(root, files, rules, found) {
   for (const file of files) {
     const path = relative(root, file).split(sep).join('/');
-    const lines = stripComments(readFileSync(file, 'utf8'), path).split('\n');
+    const text = readFileSync(file, 'utf8');
+    const live = rules.filter((r) => !r.skip?.(path));
+    // Blanking comments only removes text, and a match within a line is also a match in the
+    // whole text, so a file the rules do not match whole cannot match after blanking: it is
+    // not parsed. Only the files that may break a rule pay for the parser.
+    if (!live.some((r) => r.re.test(text))) continue;
+    const lines = stripComments(text, path).split('\n');
     lines.forEach((line, i) => {
-      for (const r of rules) {
-        if (r.skip?.(path) || !r.re.test(line)) continue;
+      for (const r of live) {
+        if (!r.re.test(line)) continue;
         found.push({ path, line: i + 1, text: `${path}:${i + 1}: ${r.msg}` });
       }
     });

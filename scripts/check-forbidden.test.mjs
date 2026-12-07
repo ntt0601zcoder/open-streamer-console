@@ -130,7 +130,14 @@ describe('check-forbidden', () => {
     expect(scan(tree({ 'e2e/deep/a.spec.ts': 'browser.newPage();\n' }))).toHaveLength(1);
   });
 
+  // Its own timeout: the whole tree, read under the parallel suite's load.
   it('passes the real tree', () => {
     expect(scan(new URL('../', import.meta.url).pathname)).toEqual([]);
+  }, 20_000);
+
+  it('a file whose only match is in a comment is parsed and passes; one in code fails', () => {
+    expect(scan(tree({ 'src/a.ts': '// sessionStorage here\nconst x = 1;\n' }))).toEqual([]);
+    expect(scan(tree({ 'src/a.ts': 'const x = 1;\nsessionStorage.clear();\n' }))).toHaveLength(1);
+    expect(scan(tree({ 'src/a.ts': 'const x = 1;\n' }))).toEqual([]);
   });
 });

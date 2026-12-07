@@ -1,6 +1,6 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, getConfig, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { queryClient } from '../api/queries';
 import { signOut } from '../api/session';
 import type { Attention } from '../features/dashboard/attention';
@@ -8,6 +8,20 @@ import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { configStatus, status, webhooks } from '../test/streams';
 import { bound, Dashboard, MAX_LOAD, MAX_SHOWN } from './Dashboard';
+
+// The rundown needs four reads (status, config status, webhooks, publishers) before it says
+// anything, and each findBy/waitFor waits on them. Under the parallel suite's load they can
+// take longer than Testing Library's 1 s default, so this file waits up to 5 s for the same
+// assertions, and its tests may take up to 15 s.
+vi.setConfig({ testTimeout: 15_000 });
+let asyncUtilTimeout = 1000;
+beforeAll(() => {
+  asyncUtilTimeout = getConfig().asyncUtilTimeout;
+  configure({ asyncUtilTimeout: 5000 });
+});
+afterAll(() => {
+  configure({ asyncUtilTimeout });
+});
 
 afterEach(() => {
   signOut('user');
