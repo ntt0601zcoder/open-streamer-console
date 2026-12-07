@@ -8,6 +8,9 @@ import { renderUi } from '../../test/render';
 import { outline } from './outline';
 import { UsersPanel } from './UsersPanel';
 
+// Hashing runs PBKDF2 at 600000 iterations, slow under the parallel suite's load.
+vi.setConfig({ testTimeout: 15_000 });
+
 const PASSWORD = 'console-test-password';
 
 function Harness({ initial = EXAMPLE_CONFIG, seen }: { initial?: string; seen?: (t: string) => void }) {

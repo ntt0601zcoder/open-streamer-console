@@ -35,6 +35,8 @@ const names = () =>
     .map((tr) => tr.getAttribute('data-name'));
 
 describe('StreamTable', () => {
+  // Its own timeout: jsdom's cost for 1000 rows grows under the parallel suite's load. The
+  // assertions are relative (a refresh against the first render), never a fixed time.
   it('renders 1000 streams', async () => {
     await signInAs('viewer');
     const many = Array.from({ length: 1000 }, (_, i) => row(`s${String(i).padStart(4, '0')}`, { viewers: i }));
@@ -50,7 +52,7 @@ describe('StreamTable', () => {
     const refresh = performance.now() - t1;
     expect(refresh).toBeLessThan(first);
     expect(table().querySelector('tr[data-name="s0500"] td.num')).toHaveTextContent(/^1$/);
-  });
+  }, 15_000);
 
   it('a refresh with the same values keeps the row elements', async () => {
     await signInAs('viewer');

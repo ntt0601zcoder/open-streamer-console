@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link } from 'wouter';
 import { signOut } from '../../api/session';
 import { Config } from '../../pages/Config';
@@ -11,6 +11,9 @@ import { renderUi, signInAs } from '../../test/render';
 import { APPLIED_TEXT, type ApplyResultDoc } from './ApplyResult';
 import { ConfigEditor } from './Editor';
 
+// CodeMirror loads lazily (waits of up to 5 s) and a test may wait twice: more than the default 5 s.
+vi.setConfig({ testTimeout: 15_000 });
+
 /**
  * CodeMirror runs under jsdom here: loading, the text, programmatic edits
  * and cursor moves are covered. Typing, selection by mouse and the merge
@@ -19,15 +22,6 @@ import { ConfigEditor } from './Editor';
  */
 
 const CM_TIMEOUT = { timeout: 5000 };
-
-// jsdom has no layout: a Range measures nothing. CodeMirror measures one to scroll the cursor into view.
-if (typeof Range.prototype.getClientRects !== 'function') {
-  Object.defineProperty(Range.prototype, 'getClientRects', {
-    configurable: true,
-    value: () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }),
-  });
-  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect() });
-}
 const STATUS = { etag: '"v1"', stale: false, restart_required: [], load_errors: [], loaded_at: '2026-12-07T00:00:00Z' };
 
 interface Server {

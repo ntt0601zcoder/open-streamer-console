@@ -10,6 +10,17 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'scrollTo', { configurable: true, writable: true, value: () => {} });
 }
 
+// jsdom has no layout either: a Range measures nothing, and has no getClientRects at all.
+// CodeMirror measures one to draw the cursor and to scroll it into view; without these it
+// throws in a timer, which only prints to stderr. Empty measures stand in.
+if (typeof Range !== 'undefined' && typeof Range.prototype.getClientRects !== 'function') {
+  Object.defineProperty(Range.prototype, 'getClientRects', {
+    configurable: true,
+    value: () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }),
+  });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect() });
+}
+
 // Vitest runs without globals, so Testing Library cannot register its own cleanup.
 afterEach(() => {
   cleanup();

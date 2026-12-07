@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { CodeEditor } from './CodeEditor';
 import { DiffView } from './DiffView';
 
+// CodeMirror loads lazily (waits of up to 5 s): more than the default 5 s under load.
+vi.setConfig({ testTimeout: 15_000 });
+
 describe('CodeEditor', () => {
   it('loads CodeMirror lazily, labelled, with the text', async () => {
     const onChange = vi.fn();

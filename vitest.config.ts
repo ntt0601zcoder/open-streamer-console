@@ -8,9 +8,6 @@ export default defineConfig({
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     restoreMocks: true,
-    // The suite runs files in parallel: CodeMirror loads, PBKDF2 at 600000 iterations and the
-    // 1000-row table share the CPU, so a test that takes 2 s alone can pass 5 s under load.
-    testTimeout: 15_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
