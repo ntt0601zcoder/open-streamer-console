@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url": "https://console.example/"}
-import { afterEach, describe, expect, it } from 'vitest';
-import { json, ME, mockFetch, SERVER } from '../test/http';
-import { MIXED_CONTENT_BLOCKED, SignInError, signIn, signOut } from './session';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { hangUntilAborted, json, ME, mockFetch, SERVER } from '../test/http';
+import { MIXED_CONTENT_HINT, SignInError, signIn, signOut } from './session';
 
 afterEach(() => {
   signOut('user');
@@ -37,13 +37,34 @@ describe('signIn from an https page', () => {
     }
   });
 
-  it('a failed call to an http loopback server says the browser blocks it, not CORS', async () => {
+  // The hedged text: Safari's block first, then R-CN7's CORS help, since in Chromium and
+  // Firefox the same failure is a server that is down, slow or missing this origin.
+  const hedged = (server: string) =>
+    `Can't reach ${server}. This page is served over HTTPS and the server over http://: Safari blocks that, so open the ` +
+    "console over http or serve the server's API over https. Otherwise, if this console isn't served by that server, " +
+    'add https://console.example to server.api.cors.origins on it (and keep Content-Type and the methods the console ' +
+    'uses in server.api.cors), then restart it.';
+
+  it("a failed call to an http loopback server names Safari's block and keeps the CORS help", async () => {
     const { calls } = mockFetch(() => Promise.reject(new TypeError('Load failed')));
     const e = await signIn({ ...SERVER, url: 'http://127.0.0.1:8081' }, 'alice', 'pw').catch((x: unknown) => x);
     expect(calls).toHaveLength(1);
-    expect((e as SignInError).kind).toBe('mixed-content');
-    expect((e as SignInError).message).toBe(MIXED_CONTENT_BLOCKED);
-    expect((e as SignInError).message).not.toContain('cors.origins');
+    expect((e as SignInError).kind).toBe('unreachable');
+    expect((e as SignInError).message).toBe(hedged('Lab'));
+    expect((e as SignInError).message).toContain(MIXED_CONTENT_HINT);
+  });
+
+  it('a timeout on an http loopback server gets the same hedged text', async () => {
+    const timeouts = new AbortController();
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeouts.signal);
+    mockFetch((_url, init) => hangUntilAborted(init));
+    const p = signIn({ ...SERVER, url: 'http://127.0.0.1:8081' }, 'alice', 'pw').catch((x: unknown) => x);
+    await Promise.resolve();
+    expect(spy).toHaveBeenCalledWith(10_000);
+    timeouts.abort(new DOMException('timed out', 'TimeoutError'));
+    const e = await p;
+    expect((e as SignInError).kind).toBe('unreachable');
+    expect((e as SignInError).message).toBe(hedged('Lab'));
   });
 
   it('a failed call to an https server keeps the CORS advice', async () => {

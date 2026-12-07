@@ -56,9 +56,15 @@ has already checked.
 - osconsole **B** with `OPENSTREAMER_CONSOLE_SERVERS=smoke=127.0.0.1:<api>`:
   its origin is not in `cors.origins`, and its picker lists `smoke`.
 
-On SIGTERM it stops every process group and exits 1 when any process's
-output holds a sentinel, or when the edit stream's header value is gone from
-the config file (a save that dropped a secret).
+On SIGTERM it stops every process group (SIGTERM, then SIGKILL to every
+group still running after 10 s) and exits 1 when:
+
+- any process's output holds a sentinel;
+- any process's output holds the work directory's path (a host path in an
+  operator log);
+- the edit stream's header value, template `prot`'s `srt_passphrase` or
+  `sessions.token_secret` is gone from the config file (a save that dropped
+  a secret).
 
 ## The env contract
 
@@ -144,11 +150,14 @@ With Playwright 1.65.1 in the pinned image, on 2026-12-07:
   ("[blocked] The page at https://127.0.0.1:…/#/login requested insecure
   content from http://127.0.0.1:…/api/v1/me. This content was blocked and
   must be served over HTTPS."). The console used to answer with R-CN7's
-  "Can't reach …" and its cors.origins advice, which misled (that origin is
-  listed); since fix round 1 a failed call from an https page to an http
-  server says "This page is served over HTTPS, so the browser blocks calls
-  to an http:// server. Open the console over http, or serve the server's
-  API over https.", and the spec asserts that text for WebKit.
+  "Can't reach …" and only its cors.origins advice, which misled (that
+  origin is listed). Since fix round 2, when the page is https and the
+  server http, "Can't reach …" first says "This page is served over HTTPS
+  and the server over http://: Safari blocks that, so open the console over
+  http or serve the server's API over https.", then keeps the CORS help
+  after "Otherwise, if …": in Chromium and Firefox, which allow loopback,
+  the same failure is a server that is down, slow, or missing the origin.
+  The spec asserts the whole text for WebKit.
 - **History events on Back across pushState entries** (carry 5,
   `leave-guard.spec`). In both Chromium and WebKit: `popstate` first (the
   hash is already the previous entry's), then `hashchange`, which the guard

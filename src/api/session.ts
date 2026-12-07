@@ -84,21 +84,26 @@ function crossOrigin(server: ServerChoice): boolean {
   }
 }
 
-/** What an https page says when its browser blocked the call to an http server (carry 3: WebKit blocks even loopback). */
-export const MIXED_CONTENT_BLOCKED =
-  "This page is served over HTTPS, so the browser blocks calls to an http:// server. Open the console over http, or serve the server's API over https.";
+/** R-CN7's CORS help, after "If" or "Otherwise, if": the origin to list on the server. */
+const corsHelp = (origin: string) =>
+  `this console isn't served by that server, add ${origin} to server.api.cors.origins on it` +
+  ' (and keep Content-Type and the methods the console uses in server.api.cors), then restart it.';
+
+/**
+ * The hint an https page adds when a call to an http server failed. WebKit
+ * (Safari) blocks it as mixed content, loopback included; Chromium and
+ * Firefox allow a loopback server, so there the cause may as well be a server
+ * that is down, slow, or missing this origin: the CORS help follows it.
+ */
+export const MIXED_CONTENT_HINT =
+  "This page is served over HTTPS and the server over http://: Safari blocks that, so open the console over http or serve the server's API over https.";
 
 function unreachable(server: ServerChoice): SignInError {
-  // An https page's call to an http server that failed was most likely blocked as
-  // mixed content (WebKit blocks loopback too): CORS advice would mislead.
-  if (location.protocol === 'https:' && server.url.toLowerCase().startsWith('http:')) {
-    return new SignInError('mixed-content', MIXED_CONTENT_BLOCKED);
-  }
   let msg = `Can't reach ${serverLabel(server)}.`;
-  if (crossOrigin(server)) {
-    msg +=
-      ` If this console isn't served by that server, add ${location.origin} to server.api.cors.origins on it` +
-      ' (and keep Content-Type and the methods the console uses in server.api.cors), then restart it.';
+  if (location.protocol === 'https:' && server.url.toLowerCase().startsWith('http:')) {
+    msg += ` ${MIXED_CONTENT_HINT} Otherwise, if ${corsHelp(location.origin)}`;
+  } else if (crossOrigin(server)) {
+    msg += ` If ${corsHelp(location.origin)}`;
   }
   return new SignInError('unreachable', msg);
 }

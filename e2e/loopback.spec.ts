@@ -1,4 +1,4 @@
-import { creds, expect, fillSignIn, maybe, test } from './fixtures';
+import { creds, expect, fillSignIn, maybe, serverUrl, test } from './fixtures';
 
 /**
  * Carry 3 (T11): an https: console signing in to an http: loopback server.
@@ -13,8 +13,10 @@ import { creds, expect, fillSignIn, maybe, test } from './fixtures';
  * - Chromium signs in.
  * - WebKit blocks the request as mixed content ("[blocked] The page at
  *   https://… requested insecure content from http://127.0.0.1:…/api/v1/me").
- *   The console then says so (MIXED_CONTENT_BLOCKED), not "Can't reach" with
- *   cors.origins advice, which would mislead: the origin is listed.
+ *   The console's "Can't reach" then names Safari's block first
+ *   (MIXED_CONTENT_HINT) and keeps R-CN7's CORS help after "Otherwise", since
+ *   in Chromium the same failure is a server that is down, slow, or missing
+ *   the origin.
  */
 test.use({ who: 'none', ignoreHTTPSErrors: true });
 
@@ -36,8 +38,9 @@ test('an https console and an http loopback server', async ({ page, browserName 
   test.info().annotations.push({ type: 'observed', description: `${browserName}: ${outcome}` });
 
   if (browserName === 'webkit') {
+    const origin = new URL(tls ?? '').origin;
     expect(outcome).toBe(
-      "This page is served over HTTPS, so the browser blocks calls to an http:// server. Open the console over http, or serve the server's API over https.",
+      `Can't reach ${serverUrl()}. This page is served over HTTPS and the server over http://: Safari blocks that, so open the console over http or serve the server's API over https. Otherwise, if this console isn't served by that server, add ${origin} to server.api.cors.origins on it (and keep Content-Type and the methods the console uses in server.api.cors), then restart it.`,
     );
   } else {
     expect(outcome).toBe('signed in');
