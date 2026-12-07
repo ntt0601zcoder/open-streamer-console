@@ -128,11 +128,12 @@ With Playwright 1.65.1 in the pinned image, on 2026-12-07:
   `http://127.0.0.1:<api>`. WebKit blocks the request as mixed content
   ("[blocked] The page at https://127.0.0.1:…/#/login requested insecure
   content from http://127.0.0.1:…/api/v1/me. This content was blocked and
-  must be served over HTTPS."), and the console shows R-CN7's "Can't reach
-  http://127.0.0.1:…. If this console isn't served by that server, add
-  https://127.0.0.1:… to server.api.cors.origins on it …", which misleads:
-  that origin is already listed. The spec asserts this message for WebKit,
-  so a console fix (a mixed-content message there) changes it on purpose.
+  must be served over HTTPS."). The console used to answer with R-CN7's
+  "Can't reach …" and its cors.origins advice, which misled (that origin is
+  listed); since fix round 1 a failed call from an https page to an http
+  server says "This page is served over HTTPS, so the browser blocks calls
+  to an http:// server. Open the console over http, or serve the server's
+  API over https.", and the spec asserts that text for WebKit.
 - **History events on Back across pushState entries** (carry 5,
   `leave-guard.spec`). In both Chromium and WebKit: `popstate` first (the
   hash is already the previous entry's), then `hashchange`, which the guard

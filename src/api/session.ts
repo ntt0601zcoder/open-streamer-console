@@ -84,7 +84,16 @@ function crossOrigin(server: ServerChoice): boolean {
   }
 }
 
+/** What an https page says when its browser blocked the call to an http server (carry 3: WebKit blocks even loopback). */
+export const MIXED_CONTENT_BLOCKED =
+  "This page is served over HTTPS, so the browser blocks calls to an http:// server. Open the console over http, or serve the server's API over https.";
+
 function unreachable(server: ServerChoice): SignInError {
+  // An https page's call to an http server that failed was most likely blocked as
+  // mixed content (WebKit blocks loopback too): CORS advice would mislead.
+  if (location.protocol === 'https:' && server.url.toLowerCase().startsWith('http:')) {
+    return new SignInError('mixed-content', MIXED_CONTENT_BLOCKED);
+  }
   let msg = `Can't reach ${serverLabel(server)}.`;
   if (crossOrigin(server)) {
     msg +=

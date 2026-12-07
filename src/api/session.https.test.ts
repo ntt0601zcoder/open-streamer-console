@@ -1,7 +1,7 @@
 // @vitest-environment-options {"url": "https://console.example/"}
 import { afterEach, describe, expect, it } from 'vitest';
 import { json, ME, mockFetch, SERVER } from '../test/http';
-import { SignInError, signIn, signOut } from './session';
+import { MIXED_CONTENT_BLOCKED, SignInError, signIn, signOut } from './session';
 
 afterEach(() => {
   signOut('user');
@@ -35,6 +35,22 @@ describe('signIn from an https page', () => {
       expect(calls).toHaveLength(0);
       spy.mockRestore();
     }
+  });
+
+  it('a failed call to an http loopback server says the browser blocks it, not CORS', async () => {
+    const { calls } = mockFetch(() => Promise.reject(new TypeError('Load failed')));
+    const e = await signIn({ ...SERVER, url: 'http://127.0.0.1:8081' }, 'alice', 'pw').catch((x: unknown) => x);
+    expect(calls).toHaveLength(1);
+    expect((e as SignInError).kind).toBe('mixed-content');
+    expect((e as SignInError).message).toBe(MIXED_CONTENT_BLOCKED);
+    expect((e as SignInError).message).not.toContain('cors.origins');
+  });
+
+  it('a failed call to an https server keeps the CORS advice', async () => {
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    const e = await signIn({ ...SERVER, url: 'https://h.example:8443' }, 'alice', 'pw').catch((x: unknown) => x);
+    expect((e as SignInError).kind).toBe('unreachable');
+    expect((e as SignInError).message).toContain('server.api.cors.origins');
   });
 
   it('signs in to an https server', async () => {

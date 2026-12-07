@@ -1,10 +1,9 @@
-import { creds, expect, fillSignIn, maybe, serverUrl, test } from './fixtures';
+import { creds, expect, fillSignIn, maybe, test } from './fixtures';
 
 /**
  * Carry 3 (T11): an https: console signing in to an http: loopback server.
  * The console lets the request through (cleartext() is false for loopback,
- * since Chromium treats loopback as potentially trustworthy), so a browser
- * that refuses it shows R-CN7's "Can't reach", with the cors.origins advice.
+ * since Chromium treats loopback as potentially trustworthy).
  *
  * The harness's osconsole C serves the console over HTTPS with a
  * self-signed certificate, and its origin is in the server's
@@ -13,11 +12,9 @@ import { creds, expect, fillSignIn, maybe, serverUrl, test } from './fixtures';
  * Observed with Playwright 1.65.1's browsers (e2e/README.md):
  * - Chromium signs in.
  * - WebKit blocks the request as mixed content ("[blocked] The page at
- *   https://… requested insecure content from http://127.0.0.1:…/api/v1/me")
- *   and the console says "Can't reach …" with the cors.origins advice, which
- *   misleads: the origin is listed. This test asserts that message as it is
- *   shown today, so a fix in the console (a mixed-content message for WebKit)
- *   changes it on purpose.
+ *   https://… requested insecure content from http://127.0.0.1:…/api/v1/me").
+ *   The console then says so (MIXED_CONTENT_BLOCKED), not "Can't reach" with
+ *   cors.origins advice, which would mislead: the origin is listed.
  */
 const tls = maybe('OSC_E2E_TLS_CONSOLE_URL');
 test.skip(
@@ -38,9 +35,8 @@ test('an https console and an http loopback server', async ({ page, browserName 
   test.info().annotations.push({ type: 'observed', description: `${browserName}: ${outcome}` });
 
   if (browserName === 'webkit') {
-    const origin = new URL(tls ?? '').origin;
     expect(outcome).toBe(
-      `Can't reach ${serverUrl()}. If this console isn't served by that server, add ${origin} to server.api.cors.origins on it (and keep Content-Type and the methods the console uses in server.api.cors), then restart it.`,
+      "This page is served over HTTPS, so the browser blocks calls to an http:// server. Open the console over http, or serve the server's API over https.",
     );
   } else {
     expect(outcome).toBe('signed in');
