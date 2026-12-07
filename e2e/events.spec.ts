@@ -10,37 +10,49 @@ test.use({ who: 'events' });
 const OPEN = 'Live: new events appear at the top.';
 const isFeed = (url: string) => new URL(url).pathname === '/api/v1/events';
 
-test('an edit shows stream.updated within 5 s, and a second page opens no second feed', async ({
-  page,
-  otherEditor,
-}) => {
-  await go(page, '/events');
-  await expect(page.getByRole('heading', { level: 1, name: 'Events' })).toBeVisible();
-  // The precondition: this page's feed is open, not paused-full.
-  await expect(page.getByText(OPEN)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('Live updates paused: too many open feeds')).toHaveCount(0);
+test.describe('the shared feed', () => {
+  // This test signs in itself, so its request listener sees the first page's feed open.
+  test.use({ who: 'none' });
 
-  const name = streams.events();
-  const res = await otherEditor.update(`/api/v1/streams/${name}`, (d) => ({
-    ...d,
-    audio_language: d.audio_language === 'en' ? 'vi' : 'en',
-  }));
-  expect(res.status()).toBe(200);
-  const table = page.getByRole('table', { name: 'Events, newest first' });
-  const updated = table.locator('tr', { hasText: 'stream.updated' }).filter({ hasText: name });
-  await expect(updated.first()).toBeVisible({ timeout: 5_000 });
+  test('an edit shows stream.updated within 5 s, and a second page opens no second feed', async ({
+    page,
+    otherEditor,
+  }) => {
+    // The positive control: the same kind of listener sees the first page's /events fetch.
+    let firstFeeds = 0;
+    page.on('request', (r) => {
+      if (isFeed(r.url())) firstFeeds++;
+    });
+    await signIn(page, 'events');
+    await expect.poll(() => firstFeeds, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+    await go(page, '/events');
+    await expect(page.getByRole('heading', { level: 1, name: 'Events' })).toBeVisible();
+    // The precondition: this page's feed is open, not paused-full.
+    await expect(page.getByText(OPEN)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Live updates paused: too many open feeds')).toHaveCount(0);
 
-  // A second page in the same context (one context per test still holds) shares the feed.
-  const second = await page.context().newPage();
-  let feeds = 0;
-  second.on('request', (r) => {
-    if (isFeed(r.url())) feeds++;
+    const name = streams.events();
+    const res = await otherEditor.update(`/api/v1/streams/${name}`, (d) => ({
+      ...d,
+      audio_language: d.audio_language === 'en' ? 'vi' : 'en',
+    }));
+    expect(res.status()).toBe(200);
+    const table = page.getByRole('table', { name: 'Events, newest first' });
+    const updated = table.locator('tr', { hasText: 'stream.updated' }).filter({ hasText: name });
+    await expect(updated.first()).toBeVisible({ timeout: 5_000 });
+
+    // A second page in the same context (one context per test still holds) shares the feed.
+    const second = await page.context().newPage();
+    let feeds = 0;
+    second.on('request', (r) => {
+      if (isFeed(r.url())) feeds++;
+    });
+    await signIn(second, 'events');
+    await go(second, '/events');
+    await expect(second.getByRole('heading', { level: 1, name: 'Events' })).toBeVisible();
+    await expect(second.getByText(OPEN)).toBeVisible({ timeout: 15_000 });
+    expect(feeds, 'the second page opened its own /events request').toBe(0);
   });
-  await signIn(second, 'events');
-  await go(second, '/events');
-  await expect(second.getByRole('heading', { level: 1, name: 'Events' })).toBeVisible();
-  await expect(second.getByText(OPEN)).toBeVisible({ timeout: 15_000 });
-  expect(feeds, 'the second page opened its own /events request').toBe(0);
 });
 
 /**

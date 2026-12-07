@@ -65,10 +65,23 @@ describe('check-deps', () => {
     expect(errs.join('\n')).toContain('optionalDependencies');
   });
 
-  it.each(['overrides', 'resolutions'])('fails %s', (field) => {
+  it.each(['overrides', 'resolutions'])('fails %s of another package', (field) => {
     const errs = checkDeps({ pkg: pkg({ [field]: { 'left-pad': 'npm:evil@1.0.0' } }), allow, nvmrc: '24.22.3' });
     expect(errs).toHaveLength(1);
     expect(errs[0]).toContain(field);
+  });
+
+  it("lets overrides pin playwright-core to @playwright/test's exact version only", () => {
+    const pw = (over) =>
+      pkg({ devDependencies: { vite: '8.3.8', '@types/node': '24.19.2', '@playwright/test': '1.65.1' }, ...over });
+    const all = parseAllow('[dependencies]\nreact\n[devDependencies]\nvite\n@types/node\n@playwright/test\n');
+    const run = (overrides) => checkDeps({ pkg: pw({ overrides }), allow: all, nvmrc: '24.22.3' });
+    expect(run({ 'playwright-core': '1.65.1' })).toEqual([]);
+    for (const bad of ['1.65.2', '^1.65.1', 'npm:evil@1.65.1', { '.': '1.65.1' }]) {
+      const errs = run({ 'playwright-core': bad });
+      expect(errs).toHaveLength(1);
+      expect(errs[0]).toContain('playwright-core');
+    }
   });
 
   it("fails an @types/node major other than .nvmrc's", () => {

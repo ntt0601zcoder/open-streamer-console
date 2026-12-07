@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, go, streams, test } from './fixtures';
+import { expect, firstMount, go, streams, templateOf, test, VOD_FILE } from './fixtures';
 
 /**
  * Streams (R-CN13): the list, raw beside resolved, the editor's save flow
@@ -31,17 +31,18 @@ test('the list shows the open, protected and runtime streams', async ({ page }) 
   }
 });
 
-test('the protected stream shows its raw record beside the resolved one', async ({ page }) => {
+test('the protected stream shows its raw record beside the resolved one', async ({ page, otherEditor }) => {
+  const prot = await templateOf(otherEditor, streams.protected());
   await openStream(page, streams.protected());
   await openTab(page, 'Document');
   const raw = page.getByRole('region', { name: 'As written' }).locator('pre');
   const resolved = page.getByRole('region', { name: 'As it runs' }).locator('pre');
   // As written: the template and its own units, no outputs; as it runs: the template's outputs filled in.
-  await expect(raw).toContainText('"template": "prot"');
+  await expect(raw).toContainText(`"template": "${prot}"`);
   await expect(raw).not.toContainText('"outputs"');
   await expect(resolved).toContainText('"play_auth": true');
   await expect(resolved).toContainText('"srt_passphrase": "xxxxx"');
-  await expect(page.locator('tr[data-unit="outputs"]')).toContainText('inherited from prot');
+  await expect(page.locator('tr[data-unit="outputs"]')).toContainText(`inherited from ${prot}`);
   await expect(page.locator('tr[data-unit="inputs"]')).toContainText('own');
 });
 
@@ -93,19 +94,29 @@ test.describe('the edit stream', () => {
 
   test('the header secret shows xxxxx, and a JSON save typed by keystrokes keeps it', async ({ page, otherEditor }) => {
     const name = streams.edit();
+    // The input with the header secret, and its header names, as the API shows them (masked).
+    type Input = { headers?: Record<string, string>; timeout_sec?: number };
+    const before = (await otherEditor.get(`/api/v1/streams/${name}`)).data.inputs as Input[];
+    const at = before.findIndex((i) => i.headers !== undefined && Object.keys(i.headers).length > 0);
+    expect(at, 'the edit stream has an input with a header').toBeGreaterThanOrEqual(0);
+    const masked = Object.fromEntries(Object.keys(before[at]?.headers ?? {}).map((k) => [k, 'xxxxx']));
+    expect(before[at]?.headers).toEqual(masked);
+
     await openStream(page, name);
     await openTab(page, 'JSON');
     const editor = page.getByRole('textbox', { name: 'Stream document (JSON)' });
-    await expect(editor).toContainText('"X-Osc-E2e-Key": "xxxxx"');
+    for (const k of Object.keys(masked)) await expect(editor).toContainText(`"${k}": "xxxxx"`);
 
-    // Carry 6: real keystrokes in CodeMirror. Select the header input's timeout and type over it.
-    const before = await otherEditor.get(`/api/v1/streams/${name}`);
-    const inputs = before.data.inputs as { timeout_sec?: number }[];
-    const old = inputs[1]?.timeout_sec ?? 0;
-    const next = old === 7 ? 8 : 7;
-    await editor.locator('.cm-line', { hasText: `"timeout_sec": ${old}` }).click();
+    // Carry 6: real keystrokes in CodeMirror. Select that input's timeout and type over it.
+    const old = before[at]?.timeout_sec ?? 0;
+    expect(old, "the header input sets timeout_sec (the contract's)").toBeGreaterThan(0);
+    const next = old < 300 ? old + 1 : old - 1;
+    const line = editor.locator('.cm-line', { hasText: new RegExp(`"timeout_sec": ${old},?$`) });
+    await expect(line, 'one input of the edit stream has this timeout_sec').toHaveCount(1);
+    await line.click();
     await page.keyboard.press('End');
-    await page.keyboard.press(`Shift+ArrowLeft`);
+    if (((await line.textContent()) ?? '').endsWith(',')) await page.keyboard.press('ArrowLeft');
+    for (let i = 0; i < String(old).length; i++) await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Backspace');
     await page.keyboard.type(String(next));
     await expect(editor).toContainText(`"timeout_sec": ${next}`);
@@ -114,10 +125,9 @@ test.describe('the edit stream', () => {
 
     // The header is still there, masked: xxxxx sent back kept the stored value (the
     // harness also checks, at stop, that the value is still in the config file).
-    const after = await otherEditor.get(`/api/v1/streams/${name}`);
-    const kept = after.data.inputs as { headers?: Record<string, string>; timeout_sec?: number }[];
-    expect(kept[1]?.headers).toEqual({ 'X-Osc-E2e-Key': 'xxxxx' });
-    expect(kept[1]?.timeout_sec).toBe(next);
+    const after = (await otherEditor.get(`/api/v1/streams/${name}`)).data.inputs as Input[];
+    expect(after[at]?.headers).toEqual(masked);
+    expect(after[at]?.timeout_sec).toBe(next);
   });
 });
 
@@ -134,7 +144,7 @@ test('turning DASH on for a stream that inherits outputs asks first, and keeps p
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const ask = page.getByRole('dialog', { name: 'Stop inheriting outputs?' });
   await expect(ask).toBeVisible();
-  await expect(ask).toContainText('This stream will stop inheriting outputs from template prot.');
+  await expect(ask).toContainText(`This stream will stop inheriting outputs from template ${raw.data.template}.`);
   await ask.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved: applied as outputs')).toBeVisible();
 
@@ -163,7 +173,10 @@ test.describe('as a viewer', () => {
 test('a stream deleted from the list goes, with no If-Match', async ({ page, otherEditor }) => {
   const name = `osc-del-${Date.now().toString(36)}`;
   const made = await otherEditor.request.put(`/api/v1/streams/${name}`, {
-    data: JSON.stringify({ inputs: [{ url: 'media://h264_aac.mp4' }], outputs: { hls: true } }),
+    data: JSON.stringify({
+      inputs: [{ url: `${await firstMount(otherEditor)}://${VOD_FILE}` }],
+      outputs: { hls: true },
+    }),
     headers: { 'Content-Type': 'application/json' },
   });
   expect(made.status()).toBe(201);

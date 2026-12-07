@@ -57,5 +57,8 @@
     "typescript": "5.9.3",
     "vite": "8.3.8",
     "vitest": "5.1.1"
+  },
+  "overrides": {
+    "playwright-core": "1.65.1"
   }
 }

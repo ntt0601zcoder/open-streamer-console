@@ -4,7 +4,10 @@ import { creds, expect, fillSignIn, need, serverAddress, signIn, test } from './
  * osconsole on its own (R-CN4, R-CN6). Standalone mode only: the server's
  * embedded smoke run skips it (M-15).
  */
-test.skip(process.env.OSC_E2E_MODE !== 'standalone', 'standalone mode only (M-15)');
+// Decided at run time, so it sees the env globalSetup loaded.
+test.beforeEach(() => {
+  test.skip(process.env.OSC_E2E_MODE !== 'standalone', 'standalone mode only (M-15)');
+});
 test.use({ who: 'none' });
 
 test('a typed address signs in', async ({ page }) => {

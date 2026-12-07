@@ -53,7 +53,15 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
   const exited = new Promise<number>((done) => child.on('exit', (code, sig) => done(code ?? (sig === null ? 1 : 128))));
 
   await waitReady(child, out, () => log);
-  loadEnvFile(out);
+  try {
+    loadEnvFile(out);
+  } catch (err) {
+    // No run follows, so no teardown would stop the harness.
+    child.kill('SIGTERM');
+    await exited;
+    rmSync(out, { force: true });
+    throw err;
+  }
   // Workers evaluate the config again; they load the same file.
   process.env.OSC_E2E_ENV_FILE = out;
 

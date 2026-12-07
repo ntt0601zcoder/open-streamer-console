@@ -8,14 +8,15 @@ import { pathToFileURL } from 'node:url';
 const SECTIONS = ['dependencies', 'devDependencies'];
 // overrides and resolutions could swap any transitive package, even for an
 // npm: alias, outside deps.allow.
-const BANNED = [
-  'peerDependencies',
-  'optionalDependencies',
-  'bundleDependencies',
-  'bundledDependencies',
-  'overrides',
-  'resolutions',
-];
+const BANNED = ['peerDependencies', 'optionalDependencies', 'bundleDependencies', 'bundledDependencies', 'resolutions'];
+
+/**
+ * overrides may pin only these transitive packages, each to the exact version
+ * of the direct dependency named beside it: playwright-core to
+ * @playwright/test's, so @axe-core/playwright shares Playwright's one copy
+ * (Task 20, fix round 1). No alias, no nesting, no other name.
+ */
+export const OVERRIDES = { 'playwright-core': '@playwright/test' };
 const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 /** Parses deps.allow: `[section]` headers, one name per line, `#` comments. */
@@ -42,6 +43,17 @@ export function checkDeps({ pkg, allow, nvmrc }) {
   const errs = [];
   for (const field of BANNED) {
     if (pkg[field] !== undefined) errs.push(`check-deps: ${field} is not allowed in package.json`);
+  }
+  for (const [name, version] of Object.entries(pkg.overrides ?? {})) {
+    const owner = Object.hasOwn(OVERRIDES, name) ? OVERRIDES[name] : undefined;
+    if (owner === undefined) {
+      errs.push(`check-deps: overrides: ${name} may not be overridden`);
+      continue;
+    }
+    const want = pkg.devDependencies?.[owner] ?? pkg.dependencies?.[owner];
+    if (typeof version !== 'string' || !EXACT.test(version) || version !== want) {
+      errs.push(`check-deps: overrides: ${name} must be ${owner}'s exact version (${want ?? 'absent'})`);
+    }
   }
   for (const section of SECTIONS) {
     const other = SECTIONS.find((s) => s !== section);

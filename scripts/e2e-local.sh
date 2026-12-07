@@ -62,7 +62,19 @@ cleanup() {
 	fi
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# container NAME ARGS…: docker run --rm --name NAME ARGS…, in the background
+# with a wait, so an INT or TERM to this script runs its trap (which stops
+# the container) at once: a foreground command would hold the trap until it
+# ended. It returns the container's exit status.
+container() {
+	RUNNING=$1
+	shift
+	docker run --rm --name "$RUNNING" "$@" &
+	wait $!
+}
 
 # 1. The site, built by .nvmrc's Node only (R-CN14), when a source is newer than it.
 if [ -f site/index.html ] &&
@@ -70,8 +82,7 @@ if [ -f site/index.html ] &&
 	echo "e2e:local: site/ is fresh"
 else
 	echo "e2e:local: building site/ in $NODE_IMAGE"
-	RUNNING="osv2-console-build-$PID"
-	docker run --rm --name "$RUNNING" --user "$UIDGID" -e HOME=/tmp \
+	container "osv2-console-build-$PID" --user "$UIDGID" -e HOME=/tmp \
 		-v "$ROOT":/work -w /work "$NODE_IMAGE" npm run build > "$BIN/build.log" 2>&1 ||
 		{
 			tail -n 40 "$BIN/build.log" >&2
@@ -82,8 +93,7 @@ fi
 
 # 2. openstreamer, osconsole (embedding site/) and the harness, pure Go.
 echo "e2e:local: building openstreamer, osconsole and the harness in $GO_IMAGE"
-RUNNING="osv2-console-gobuild-$PID"
-docker run --rm --name "$RUNNING" --user "$UIDGID" -e HOME=/tmp \
+container "osv2-console-gobuild-$PID" --user "$UIDGID" -e HOME=/tmp \
 	-e GOCACHE=/cache/go -e GOMODCACHE=/cache/mod \
 	-e GOFLAGS=-buildvcs=false -e CGO_ENABLED=0 \
 	-v "$SERVER_DIR":/server:ro -v "$ROOT":/work -v "$CACHE":/cache -w /work "$GO_IMAGE" \
@@ -112,9 +122,8 @@ done
 echo "e2e:local: the harness is ready"
 
 # 4. The suite, in the pinned image.
-RUNNING="osv2-console-e2e-$PID"
 set +e
-docker run --rm --name "$RUNNING" --network host --ipc=host --user "$UIDGID" -e HOME=/tmp \
+container "osv2-console-e2e-$PID" --network host --ipc=host --user "$UIDGID" -e HOME=/tmp \
 	-e OSC_E2E_ENV_FILE=/work/.e2e-bin/e2e-env.json -e CI="${CI:-}" \
 	-v "$ROOT":/work -w /work "$PW_IMAGE" npx playwright test "$@"
 rc=$?

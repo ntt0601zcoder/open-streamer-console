@@ -10,11 +10,8 @@ import { consoleUrl, creds, expect, go, mode, serverAddress, streams, test } fro
  */
 test.describe.configure({ mode: 'parallel' });
 
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
-
 async function noSeriousViolation(page: Page, what: string): Promise<void> {
-  // @axe-core/playwright brings its own playwright-core; the Page is the same object.
-  const { violations } = await new AxeBuilder({ page: page as unknown as AxePage }).analyze();
+  const { violations } = await new AxeBuilder({ page }).analyze();
   const bad = violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);

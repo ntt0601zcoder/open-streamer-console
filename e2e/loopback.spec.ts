@@ -16,14 +16,15 @@ import { creds, expect, fillSignIn, maybe, test } from './fixtures';
  *   The console then says so (MIXED_CONTENT_BLOCKED), not "Can't reach" with
  *   cors.origins advice, which would mislead: the origin is listed.
  */
-const tls = maybe('OSC_E2E_TLS_CONSOLE_URL');
-test.skip(
-  tls === undefined,
-  'needs the harness HTTPS console (OSC_E2E_TLS_CONSOLE_URL), which only standalone runs have',
-);
 test.use({ who: 'none', ignoreHTTPSErrors: true });
 
 test('an https console and an http loopback server', async ({ page, browserName }) => {
+  // Decided at run time, not when the file loads: in CI, globalSetup loads the env after that.
+  const tls = maybe('OSC_E2E_TLS_CONSOLE_URL');
+  test.skip(
+    tls === undefined,
+    'needs the harness HTTPS console (OSC_E2E_TLS_CONSOLE_URL), which only standalone runs have',
+  );
   const c = creds('editor');
   await page.goto(tls ?? '');
   expect(await page.evaluate(() => location.protocol)).toBe('https:');

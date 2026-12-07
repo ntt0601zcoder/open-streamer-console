@@ -145,6 +145,11 @@ export interface NoLeak {
    * show. The returned function ends the exemption once the dialog is closed.
    */
   allowToken(token: string): () => void;
+  /**
+   * noleak.spec only: this test plants a leak, and noleak must report one
+   * whose text holds where. The test then passes on noleak's own finding.
+   */
+  expectLeak(where: string): void;
 }
 
 interface Fixtures {
@@ -153,6 +158,24 @@ interface Fixtures {
   otherEditor: OtherEditor;
   /** Unauthenticated requests to the media listener, as a player (the kick test's viewer). */
   media: APIRequestContext;
+}
+
+/** The template a stream's own record names (the protected stream names the contract's `prot`). */
+export async function templateOf(other: OtherEditor, stream: string): Promise<string> {
+  const t = (await other.get(`/api/v1/streams/${stream}`)).data.template;
+  if (typeof t !== 'string' || t === '') throw new Error(`e2e: ${stream} names no template`);
+  return t;
+}
+
+/** The fixture file every server of the contract has in its first VOD mount. */
+export const VOD_FILE = 'h264_aac.mp4';
+
+/** The first VOD mount the server lists, whatever its name. */
+export async function firstMount(other: OtherEditor): Promise<string> {
+  const doc = (await other.get('/api/v1/vod')).data as { mounts?: { name: string }[] };
+  const name = doc.mounts?.[0]?.name;
+  if (name === undefined) throw new Error('e2e: the server has no VOD mount');
+  return name;
 }
 
 /** The media listener's origin, from /me's endpoints. */
@@ -260,8 +283,13 @@ export const test = base.extend<Fixtures>({
       const sentinels = need('OSC_E2E_SENTINELS')
         .split(',')
         .filter((s) => s !== '');
+      // Each user's Basic credential (base64 of user:password) is a secret too.
+      for (const who of ['editor', 'viewer', 'token', 'events'] as const) {
+        sentinels.push(basic(creds(who)).slice('Basic '.length));
+      }
       const allowed = new Set<string>();
       const problems: string[] = [];
+      let planted: string | null = null;
       const scan = scanner(sentinels, allowed, problems);
       await watch(context, scan);
       await use({
@@ -273,9 +301,21 @@ export const test = base.extend<Fixtures>({
             allowed.delete(encodeURIComponent(token));
           };
         },
+        expectLeak(where) {
+          planted = where;
+        },
       });
       await finalScan(context, scan);
-      expect([...new Set(problems)], 'noleak: nothing on the page may hold a secret').toEqual([]);
+      const found = [...new Set(problems)];
+      if (planted !== null) {
+        const where = planted;
+        expect(
+          found.filter((p) => p.includes(where)),
+          `noleak: the planted leak in ${where} was not caught`,
+        ).not.toEqual([]);
+        return;
+      }
+      expect(found, 'noleak: nothing on the page may hold a secret').toEqual([]);
     },
     { auto: true },
   ],

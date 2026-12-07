@@ -66,10 +66,11 @@ test.describe('Back', () => {
     const ask = page.getByRole('dialog', { name: DIALOG });
     await expect(ask).toBeVisible();
     await expect(ask).toContainText(`Your edits to ${name} are not saved.`);
-    test.info().annotations.push({
-      type: 'history events',
-      description: `${browserName}, Back across a pushState entry: ${await historyEvents(page)}`,
-    });
+    // Observed in Chromium and WebKit alike: popstate (the hash already the entry Back reached),
+    // then hashchange, which arrives after the guard has pushed the edited page's URL back.
+    const events = await historyEvents(page);
+    test.info().annotations.push({ type: 'history events', description: `${browserName}: ${events}` });
+    expect(events).toBe(`popstate #/streams, hashchange #/streams/${name}`);
     await expect(page).toHaveURL(new RegExp(`#/streams/${name}$`));
     await ask.getByRole('button', { name: 'Stay' }).click();
     await expect(ask).toHaveCount(0);
