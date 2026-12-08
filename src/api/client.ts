@@ -1,8 +1,10 @@
+import { holdActivity } from './activity';
 import { anySignal } from './signals';
 
 /**
  * The API client (R-CN7). Every request carries the session's
- * Authorization, credentials 'omit' and cache 'no-store', and a timeout
+ * Authorization, credentials 'omit', cache 'no-store' and redirect
+ * 'error' (a redirect is a network failure, so unreachable), and a timeout
  * from AbortSignal.timeout: 10 s for a read, 30 s for a write, none for an
  * upload. A timeout or a network failure is ApiError code 'unreachable'. A
  * 401 ends the session ('expired'). Nothing here logs.
@@ -133,6 +135,8 @@ async function send(path: string, init: RequestInit, timeoutMs: number | null, c
       headers,
       credentials: 'omit',
       cache: 'no-store',
+      // The API never redirects; following one could hand the Authorization to another origin (m5).
+      redirect: 'error',
       ...(signal === undefined ? {} : { signal }),
     });
   } catch (err) {
@@ -237,7 +241,12 @@ export function uploadWithProgress(
     }
     const xhr = new XMLHttpRequest();
     const onAbort = () => xhr.abort();
-    const done = () => signal?.removeEventListener('abort', onAbort);
+    // An upload in flight counts as activity: the idle sign-out never cuts it (m8).
+    let release = () => {};
+    const done = () => {
+      signal?.removeEventListener('abort', onAbort);
+      release();
+    };
     xhr.open('PUT', cred.base + path);
     xhr.withCredentials = false;
     xhr.setRequestHeader('Authorization', cred.authorization);
@@ -279,6 +288,7 @@ export function uploadWithProgress(
       reject(signal?.reason ?? new DOMException('The upload was cancelled.', 'AbortError'));
     };
     signal?.addEventListener('abort', onAbort);
+    release = holdActivity();
     xhr.send(file);
   });
 }

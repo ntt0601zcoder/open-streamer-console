@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { familyOf } from '../../api/events';
 import type { FeedEvent } from '../../api/feedHub';
-import { keyOf, type QueryKeyTail } from '../../api/queries';
+import { keyOf, POLL_MS, type QueryKeyTail } from '../../api/queries';
 
 /**
  * Which reads an event makes stale (Task 19). A tail is matched as a
@@ -13,6 +13,12 @@ export const EVERYTHING: QueryKeyTail = [];
 
 /** The longest an event waits before its reads are invalidated; a burst within it invalidates each key once. */
 export const COALESCE_MS = 1_000;
+
+/**
+ * The families whose events come at the rate viewers come and go (I4).
+ * session.* is opt-in, but the leader always takes it (N-1).
+ */
+const HIGH_RATE: ReadonlySet<string> = new Set(['session']);
 
 const STATUS: QueryKeyTail = ['status'];
 const STREAMS: QueryKeyTail = ['streams'];
@@ -38,18 +44,25 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  *   change only states.
  * - input.*, transcoder.*, push.*: the states (active input, transcoder,
  *   pushes are status fields).
- * - session.*: the sessions lists, and the states, which count viewers.
+ * - session.*: the sessions lists, and the states, which count viewers;
+ *   at most once per POLL_MS (floorFor).
  * - recording.* (DVR): the stream's DVR read.
  * - webhook.*, and every other event too: the webhook state. Each event the
  *   bus takes moves its published count and the targets' queues and
- *   deliveries, and a failed delivery has no event of its own. Coalesced,
- *   and only read again while the Webhooks page or the rundown shows it.
+ *   deliveries, and a failed delivery has no event of its own. Coalesced
+ *   over POLL_MS (floorFor), and only read again while the Webhooks page
+ *   or the rundown shows it.
  * - config.applied: everything; a config can change any read: streams,
- *   templates (and so every /resolved), users (/me), VOD mounts, webhooks.
+ *   templates (and so every /resolved), VOD mounts, webhooks. The user's
+ *   own role and mint list are no query: LiveFeed reads them again with
+ *   refreshSession on this event.
  * - config.reload_failed and tls.*: the config's status, which holds the
  *   last reload error and the certificate.
- * - server.started: everything (a restart; the feed's reset comes too).
- *   server.stopping changes no read.
+ * - server.started: everything (a restart, which may move the listeners;
+ *   LiveFeed reads the session's endpoints again too).
+ * - server.stopping: only the webhook state. The feed drops right after
+ *   it, and the reconnect brings a reset or a return to open, which
+ *   invalidates everything.
  * - Assets and VOD files have no events: their pages read them on open
  *   and after their own writes.
  *
@@ -90,48 +103,103 @@ function ownReads(e: FeedEvent): QueryKeyTail[] {
   }
 }
 
+/**
+ * How long tail, made stale by e, may wait (I4): POLL_MS for the reads of
+ * a high-rate family (session.*) and for the webhook state, which every
+ * event moves; COALESCE_MS for the rest. So a server with steady viewer
+ * churn refetches those no more often than the no-feed poll would.
+ */
+export function floorFor(e: FeedEvent, tail: QueryKeyTail): number {
+  if (tail.length === 0) return COALESCE_MS;
+  if (HIGH_RATE.has(familyOf(e.type))) return POLL_MS;
+  return JSON.stringify(tail) === JSON.stringify(WEBHOOKS) ? POLL_MS : COALESCE_MS;
+}
+
 export interface Invalidator {
-  /** Marks tails stale within COALESCE_MS, each once however many events name it. */
-  add(tails: readonly QueryKeyTail[]): void;
+  /** Marks tails stale within ms (COALESCE_MS by default), each once however many events name it. */
+  add(tails: readonly QueryKeyTail[], ms?: number): void;
+  /** Marks e's reads stale (invalidationsFor), each within its floor (floorFor). */
+  event(e: FeedEvent): void;
   /** Marks every read stale (a reset, or a gap). */
   all(): void;
   /** Drops what waits. */
   cancel(): void;
 }
 
+interface Lane {
+  pending: Map<string, QueryKeyTail>;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
 /**
- * Coalesces invalidations for one session: the first tail starts a
- * COALESCE_MS timer, and at its end every tail named meanwhile is
- * invalidated once. A burst of 50 session events refetches each key once.
+ * Coalesces invalidations for one session, in one lane per wait: the first
+ * tail of a lane starts its timer, and at its end every tail named
+ * meanwhile is invalidated once. A burst of 50 session events refetches
+ * each key once, and a steady stream of them once per POLL_MS.
+ *
+ * While the tab is hidden (hidden()), a flush only marks the reads stale
+ * (refetchType 'none'): nothing is read in the background, as the poll
+ * never reads while hidden, and the focus refetch catches up when the tab
+ * is shown again.
  */
 export function makeInvalidator(
   client: QueryClient,
   session: { server: { url: string }; user: string },
-  ms = COALESCE_MS,
+  o: { hidden?(): boolean } = {},
 ): Invalidator {
-  const pending = new Map<string, QueryKeyTail>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hidden = o.hidden ?? (() => typeof document !== 'undefined' && document.hidden);
+  const lanes = new Map<number, Lane>();
 
-  const flush = () => {
-    timer = undefined;
-    const tails = pending.has('[]') ? [EVERYTHING] : [...pending.values()];
-    pending.clear();
-    for (const t of tails) void client.invalidateQueries({ queryKey: keyOf(session, t) });
+  const stopLane = (lane: Lane) => {
+    if (lane.timer !== undefined) clearTimeout(lane.timer);
+    lane.timer = undefined;
+    lane.pending.clear();
   };
 
-  const add = (tails: readonly QueryKeyTail[]) => {
+  const flush = (lane: Lane) => {
+    lane.timer = undefined;
+    const everything = lane.pending.has('[]');
+    const keys = [...lane.pending.keys()];
+    const tails = everything ? [EVERYTHING] : [...lane.pending.values()];
+    lane.pending.clear();
+    // What this flush reads again no other lane needs to.
+    for (const other of lanes.values()) {
+      if (other === lane) continue;
+      if (everything) stopLane(other);
+      else {
+        for (const k of keys) other.pending.delete(k);
+        if (other.pending.size === 0) stopLane(other);
+      }
+    }
+    const opts = hidden() ? { refetchType: 'none' as const } : {};
+    for (const t of tails) void client.invalidateQueries({ queryKey: keyOf(session, t), ...opts });
+  };
+
+  const add = (tails: readonly QueryKeyTail[], ms = COALESCE_MS) => {
     if (tails.length === 0) return;
-    for (const t of tails) pending.set(JSON.stringify(t), t);
-    if (timer === undefined) timer = setTimeout(flush, ms);
+    let lane = lanes.get(ms);
+    if (lane === undefined) {
+      lane = { pending: new Map(), timer: undefined };
+      lanes.set(ms, lane);
+    }
+    for (const t of tails) lane.pending.set(JSON.stringify(t), t);
+    const l = lane;
+    if (l.timer === undefined) l.timer = setTimeout(() => flush(l), ms);
   };
 
   return {
     add,
+    event: (e) => {
+      const byFloor = new Map<number, QueryKeyTail[]>();
+      for (const t of invalidationsFor(e)) {
+        const ms = floorFor(e, t);
+        byFloor.set(ms, [...(byFloor.get(ms) ?? []), t]);
+      }
+      for (const [ms, tails] of byFloor) add(tails, ms);
+    },
     all: () => add([EVERYTHING]),
     cancel: () => {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-      pending.clear();
+      for (const lane of lanes.values()) stopLane(lane);
     },
   };
 }

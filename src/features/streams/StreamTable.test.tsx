@@ -52,7 +52,9 @@ describe('StreamTable', () => {
     const refresh = performance.now() - t1;
     expect(refresh).toBeLessThan(first);
     expect(table().querySelector('tr[data-name="s0500"] td.num')).toHaveTextContent(/^1$/);
-  }, 15_000);
+    // 15 s still timed out under the full gate's load on a shared machine (T16): a generous bound,
+    // since the test asserts no absolute time.
+  }, 60_000);
 
   it('a refresh with the same values keeps the row elements', async () => {
     await signInAs('viewer');

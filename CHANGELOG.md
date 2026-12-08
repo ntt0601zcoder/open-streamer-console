@@ -3,6 +3,41 @@
 All notable changes to the console are listed here, newest first. Versions
 follow `vMAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### Fixed
+
+- **Idle sign-out after sleep.** The idle timer now judges by the wall
+  clock: the first input, or showing the tab, after the machine slept past
+  the limit signs out, where a paused page timer used to let the session
+  go on.
+- **Idle sign-out during uploads.** An upload in flight counts as activity,
+  so a long VOD upload is no longer cut by the idle sign-out.
+- **Sign-out clears the notifications.** Toasts and the live region's text
+  no longer stay on the login page or carry into the next session.
+- **Role, mint list and ports stay current.** The console reads
+  `GET /api/v1/me` again when the event feed reports a config apply, a
+  server start, a reset or a reconnect. A demoted user loses write controls
+  at once, and play URLs follow listeners that moved.
+- **Fewer reads from the event feed.** Session events and the webhook state
+  refresh at most every 5 s rather than every second. A hidden tab only
+  marks reads stale, and catches up when it is shown. Signing in no longer
+  reads everything twice.
+- **No redirects.** API requests and the sign-in never follow a redirect.
+- **Redaction.** A password with an `@` in a URL's userinfo, a value with an
+  escaped `&` (`%26`), and a bare `token=…` in a message are masked whole.
+- **Event feed.** The stall watchdog no longer creates a timer for every
+  chunk, and still drops a feed after 45 s of silence. After a reset, the
+  next reconnect no longer sends the stale resume point, so it brings no
+  second reset.
+- **Rescued drafts.** Edits kept after an expired or idle sign-out are
+  dropped after an hour, or when the same user signs in and lands on
+  another page.
+
+### Changed
+
+- **Releases.** A release tag must name a commit on `main`.
+
 ## v2.0.0 (2026-12-07)
 
 The first release of the v2 console, a rewrite for the Open

@@ -1,7 +1,7 @@
 name: Release
 
-# R-CN17. A v* tag is checked first (check-tag: the form, and package.json's
-# version), then runs CI's jobs (ci.yml) on the tagged commit, then packs
+# R-CN17. A v* tag is checked first (check-tag: the form, package.json's
+# version, and that the tagged commit is on main), then runs CI's jobs (ci.yml) on the tagged commit, then packs
 # the site verify built (never a rebuild, I-10) into
 # open-streamer-console-<tag>-site.tar.gz, builds osconsole for four
 # platforms with that site embedded, writes SHA256SUMS and publishes a
@@ -25,6 +25,9 @@ jobs:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history and every branch, so origin/main is there to compare with.
+          fetch-depth: 0
       - name: the tag is a release version, and package.json's
         run: |
           if ! printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?'; then
@@ -34,6 +37,12 @@ jobs:
           version="v$(jq -r .version package.json)"
           if [ "$TAG" != "$version" ]; then
             echo "release: the tag is not package.json's version ($version)"
+            exit 1
+          fi
+      - name: the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "release: the tagged commit is not on main; merge it through a pull request first, then tag main"
             exit 1
           fi
 

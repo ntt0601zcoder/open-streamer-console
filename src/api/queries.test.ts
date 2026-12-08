@@ -13,7 +13,6 @@ import {
   useConfig,
   useConfigStatus,
   useDvr,
-  useMe,
   useResolved,
   useSession,
   useSessions,
@@ -45,7 +44,6 @@ describe('queries', () => {
     );
     const hooks = renderHook(
       () => ({
-        me: useMe(),
         streams: useStreams(),
         statuses: useStatuses(),
         stream: useStream('cam 1'),
@@ -67,7 +65,7 @@ describe('queries', () => {
       .getQueryCache()
       .getAll()
       .map((q) => q.queryKey);
-    expect(keys).toHaveLength(14);
+    expect(keys).toHaveLength(13);
     for (const k of keys) expect(k.slice(0, 2)).toEqual([SERVER.url, 'alice']);
     expect(hooks.result.current.stream.data).toEqual({
       data: { ok: 'http://10.0.0.5:8081/api/v1/streams/cam%201' },
@@ -76,7 +74,6 @@ describe('queries', () => {
     expect(hooks.result.current.config.data).toEqual({ data: 'a: 1\n', etag: '"c1"' });
     expect(calls.map((c) => c.url.slice(SERVER.url.length)).sort()).toEqual(
       [
-        '/api/v1/me',
         '/api/v1/streams',
         '/api/v1/status',
         '/api/v1/streams/cam%201',
@@ -108,15 +105,15 @@ describe('queries', () => {
 
   it('runs nothing while signed out, and useSession follows the session', async () => {
     const { calls } = mockFetch(() => json(200, {}));
-    const { result } = renderHook(() => ({ s: useSession(), me: useMe(), dir: useVodDir('m') }), { wrapper });
+    const { result } = renderHook(() => ({ s: useSession(), dir: useVodDir('m') }), { wrapper });
     expect(result.current.s).toBeNull();
-    expect(result.current.me.fetchStatus).toBe('idle');
+    expect(result.current.dir.fetchStatus).toBe('idle');
     expect(calls).toHaveLength(0);
     await act(async () => {
       await signInForTest();
     });
     expect(result.current.s?.user).toBe('alice');
-    await waitFor(() => expect(result.current.me.isSuccess).toBe(true));
+    await waitFor(() => expect(result.current.dir.isSuccess).toBe(true));
     expect(calls.map((c) => c.url)).toContain(`${SERVER.url}/api/v1/vod/m/files`);
   });
 

@@ -522,7 +522,9 @@ candidate, when one is wanted, adds `-rc.N`.
 `.github/workflows/release.yml` runs on `v*` tags:
 
 - `check-tag` fails unless the tag is `vMAJOR.MINOR.PATCH` or
-  `vMAJOR.MINOR.PATCH-rc.N` and matches `package.json`'s version.
+  `vMAJOR.MINOR.PATCH-rc.N`, matches `package.json`'s version, and names a
+  commit on `main` (`git merge-base --is-ancestor`). A tag on a branch that
+  was never merged publishes nothing.
 - `ci` runs the CI jobs above on the tagged commit.
 - `release` packs the site CI built into
   `open-streamer-console-<tag>-site.tar.gz` (reproducible: the same site gives

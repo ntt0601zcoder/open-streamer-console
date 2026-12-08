@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'wouter';
 import { ApiError, api } from '../../api/client';
-import { keyOf, type SessionList, type SessionsFilter, useSession, useSessions } from '../../api/queries';
+import { invalidate, type SessionList, type SessionsFilter, useSession, useSessions } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -399,7 +399,7 @@ function KickDialog({ r, onDone }: { r: SessionRecord; onDone(): void }) {
     }
     // One invalidation: this list reads again at once, and every other sessions read
     // (the rundown's count) when next used.
-    if (session !== null) void client.invalidateQueries({ queryKey: keyOf(session, ['sessions']) });
+    void invalidate(['sessions'], client);
     if (alive.current) onDone();
   };
 
