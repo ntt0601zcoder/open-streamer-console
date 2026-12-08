@@ -3,9 +3,10 @@ name: CI
 # R-CN17. verify builds the site once, with the Node in .nvmrc; later jobs
 # (go, e2e) download it and never rebuild it (I-10). Its steps are the `ci`
 # npm script's, in the same order, ending with scripts/pack.sh run twice
-# (M-12). release.yml calls this workflow on a tag, so a release runs the
-# same jobs. Actions are pinned by commit, at the newest release at least
-# 14 days old when pinned, with the version beside it.
+# (M-12) and the release scripts' tests. release.yml calls this workflow on
+# a tag, so a release runs the same jobs. Actions are pinned by commit, at
+# the newest release at least 14 days old when pinned, with the version
+# beside it.
 
 on:
   pull_request:
@@ -57,6 +58,8 @@ jobs:
       # compared (M-12).
       - name: pack twice, one sha256
         run: npm run pack:check
+      - name: the release scripts
+        run: npm run release:check
       # Hidden files (site/.gitkeep, site/.vite/) stay out of the artifact,
       # which is upload-artifact's default.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

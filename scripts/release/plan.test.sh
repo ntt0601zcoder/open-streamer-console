@@ -1,0 +1,232 @@
+#!/bin/sh
+# Tests scripts/release/plan.sh (R-RL5, R-RL12): each row builds a throw-away
+# git repository and checks the exit code, stdout and stderr exactly.
+#
+# usage: sh scripts/release/plan.test.sh
+set -eu
+
+. "$(dirname -- "$0")/testlib.sh"
+
+nl='
+'
+P="tag=v2.0.1${nl}todo=true"
+F0='release: the checkout is shallow: fetch the whole history'
+F1='release: the version is not vMAJOR.MINOR.PATCH'
+F2='release: the head of release is not a merge commit of main: merge the pull request with "Create a merge commit"'
+F3="release: the pull request's source is not this repository's main"
+F4='release: main is not in this checkout'
+F5='release: the merged branch is not main'
+F6='release: release holds content that main does not'
+F7='release: v2.0.1 is already tagged: bump the version on main'
+USAGE='usage: sh scripts/release/plan.sh [--pr | --rehearse]'
+
+# commit_on BRANCH FILE: one commit on BRANCH adding FILE.
+commit_on() {
+	git checkout -q "$1"
+	echo "$2" >"$2"
+	git add "$2"
+	git commit -q -m "$2"
+}
+
+new_repo
+bump v2.0.1
+merge_main
+plan
+want ok 0 "$P" ''
+
+# F1: the version's form.
+for row in 'rc|2.0.1-rc.1' 'two-parts|2.0' 'leading-zero|2.01.0' 'v-twice|v2.0.1' 'empty|' 'space|2.0.1 '; do
+	new_repo
+	raw "${row#*|}"
+	merge_main
+	plan
+	want "${row%%|*}" 1 '' "$F1"
+done
+
+new_repo
+raw "$(printf '2.0.1\r')"
+merge_main
+plan
+want crlf 1 '' "$F1"
+
+# A byte order mark inside the version: jq skips one before the document.
+new_repo
+raw "$(printf '\357\273\2772.0.1')"
+merge_main
+plan
+want bom 1 '' "$F1"
+
+new_repo
+raw "$(printf '2.0.1\n2.0.2')"
+merge_main
+plan
+want two-lines 1 '' "$F1"
+
+# The nothing-to-do exit.
+new_repo
+bump v2.0.1
+merge_main
+git tag v2.0.1
+plan
+want nothing-to-do 0 "tag=v2.0.1${nl}todo=false" 'release: v2.0.1 is already tagged at this commit: nothing to do'
+
+new_repo
+bump v2.0.1
+merge_main
+git tag -a -m x v2.0.1
+plan
+want nothing-to-do-annotated 0 "tag=v2.0.1${nl}todo=false" 'release: v2.0.1 is already tagged at this commit: nothing to do'
+
+# F7 and F8: the tags.
+new_repo
+git tag v2.0.1
+bump v2.0.1
+merge_main
+plan
+want tagged-elsewhere 1 '' "$F7"
+
+new_repo
+git tag v2.0.5
+bump v2.0.1
+merge_main
+plan
+want backwards 1 '' 'release: v2.0.1 is not above v2.0.5, the highest version tagged'
+
+new_repo
+git tag v2.0.9
+bump v2.0.10
+merge_main
+plan
+want numeric 0 "tag=v2.0.10${nl}todo=true" ''
+
+new_repo
+git tag v2.0.10
+bump v2.0.9
+merge_main
+plan
+want numeric-back 1 '' 'release: v2.0.9 is not above v2.0.10, the highest version tagged'
+
+new_repo
+git tag v3.0.0-rc.1
+git tag vfoo
+bump v2.0.1
+merge_main
+plan
+want other-tags-ignored 0 "$P" ''
+
+# F2: the merge method.
+new_repo
+bump v2.0.1
+git checkout -q release
+git merge -q --squash main >/dev/null
+git commit -q -m s
+plan
+want squash 1 '' "$F2"
+
+new_repo
+commit_on release direct
+plan
+want direct-commit 1 '' "$F2"
+
+# x starts before the bump: a branch that contains main would reduce the
+# octopus to a merge of x alone.
+new_repo
+git branch x
+bump v2.0.1
+commit_on x octo
+git checkout -q release
+git merge -q --no-ff --no-edit main x >/dev/null
+plan
+want octopus 1 '' "$F2"
+
+# F5, F6: what was merged.
+new_repo
+git checkout -q -b x main
+fixture v2.0.1
+git add -A
+git commit -q -m x
+git checkout -q release
+git merge -q --no-ff --no-edit x
+plan
+want not-main 1 '' "$F5"
+
+new_repo
+commit_on release extra
+bump v2.0.1
+merge_main
+plan
+want dirty-release 1 '' "$F6"
+
+new_repo
+bump v2.0.1
+c=$(git rev-parse HEAD)
+bump v2.0.2
+git checkout -q release
+git merge -q --no-ff --no-edit "$c"
+plan
+want old-main-commit 0 "$P" ''
+
+# F4, F0: the checkout.
+new_repo
+bump v2.0.1
+merge_main
+RELEASE_MAIN_REF=nosuch plan
+want no-main 1 '' "$F4"
+
+new_repo
+bump v2.0.1
+merge_main
+git clone -q --depth 1 --branch release "file://$T/repo" "$T/shallow"
+cd "$T/shallow"
+plan
+want shallow 1 '' "$F0"
+cd "$T"
+rm -rf "$T/shallow"
+
+# F11: the changelog.
+new_repo
+bump v2.0.1
+grep -v '^## v2\.0\.1 ' CHANGELOG.md >"$T/changelog"
+cp "$T/changelog" CHANGELOG.md
+git commit -q -a -m 'no section'
+merge_main
+plan
+want no-changelog 1 '' 'release: CHANGELOG.md has no section "## v2.0.1 (YYYY-MM-DD)"'
+
+# --pr: the gate on the pull request's test merge commit.
+new_repo
+bump v2.0.1
+merge_main
+RELEASE_PR_HEAD_REF=main RELEASE_PR_HEAD_REPO=o/r GITHUB_REPOSITORY=o/r plan --pr
+want pr-ok 0 "$P" ''
+RELEASE_PR_HEAD_REF=fix RELEASE_PR_HEAD_REPO=o/r GITHUB_REPOSITORY=o/r plan --pr
+want pr-other-branch 1 '' "$F3"
+RELEASE_PR_HEAD_REF=main RELEASE_PR_HEAD_REPO=x/r GITHUB_REPOSITORY=o/r plan --pr
+want pr-fork 1 '' "$F3"
+plan --pr
+want pr-unset 1 '' "$F3"
+
+new_repo
+bump v2.0.1
+merge_main
+git tag v2.0.1
+RELEASE_PR_HEAD_REF=main RELEASE_PR_HEAD_REPO=o/r GITHUB_REPOSITORY=o/r plan --pr
+want pr-tag-at-head 1 '' "$F7"
+
+# --rehearse: F0, F1 and this repository's checks only.
+new_repo
+git tag v2.0.0
+plan --rehearse
+want rehearse 0 "tag=v2.0.0${nl}todo=true" 'release: rehearsal of v2.0.0: nothing will be published'
+
+new_repo
+raw 2.0
+plan --rehearse
+want rehearse-bad-form 1 '' "$F1"
+
+# Usage.
+cd "$T"
+plan --nope
+want usage 2 '' "$USAGE"
+
+finish

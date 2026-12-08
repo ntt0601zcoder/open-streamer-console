@@ -455,6 +455,7 @@ The npm scripts:
 | `npm run e2e`             | `playwright test`, for a runner that has set up the env contract itself.                                                                                                                                                     |
 | `npm run e2e:local`       | The end-to-end suite against a real server, all in Docker.                                                                                                                                                                   |
 | `npm run pack:check`      | Tests `scripts/pack.sh`, then packs `site/` twice and fails unless both tarballs match.                                                                                                                                      |
+| `npm run release:check`   | Tests the release scripts (`scripts/release/*.test.sh`) on throw-away git repositories. Needs `git` and `jq`.                                                                                                                |
 | `npm run ci`              | The same steps as CI's `verify` job, in the same order, `npm audit` included.                                                                                                                                                |
 
 **API types.** `api/openapi.json` is the server's, and `api/SOURCE` names the
