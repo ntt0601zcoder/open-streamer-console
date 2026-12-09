@@ -32,9 +32,14 @@
 # then leaks into every later row. Use env_set, the call, then env_clear.
 # In front of a command that is not a function (VAR=x sh ...) it is fine.
 
-SCRIPTS=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-T=$(mktemp -d)
-trap 'cd / && rm -rf "$T"' EXIT
+SCRIPTS=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
+# T is never empty, whatever the caller's options: without set -e an empty
+# T would turn "$T/repo" into /repo.
+T=$(mktemp -d) || exit 1
+if [ -z "$T" ] || [ ! -d "$T" ]; then
+	exit 1
+fi
+trap 'cd / && rm -rf "${T:?}"' EXIT
 trap 'exit 1' HUP INT TERM
 failures=0
 
@@ -64,7 +69,7 @@ finish() {
 
 new_repo() {
 	cd "$T" || exit 1
-	rm -rf "$T/repo"
+	rm -rf "${T:?}/repo"
 	git init -q -b main "$T/repo"
 	cd "$T/repo" || exit 1
 	git config user.name test

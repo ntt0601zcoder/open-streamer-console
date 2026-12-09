@@ -100,7 +100,7 @@ want version-fails 1 '' "$F1"
 plan --rehearse
 want version-fails-rehearse 1 '' "$F1"
 SCRIPTS=$scripts
-rm -rf "$T/stub"
+rm -rf "${T:?}/stub"
 
 # The nothing-to-do exit.
 new_repo
@@ -164,6 +164,14 @@ merge_main
 plan
 want other-tags-ignored 0 "$P" ''
 
+# top_tag on the refs/tags/... names Task 4's gh_tags gives it.
+if OUT=$(
+	. "$SCRIPTS/lib.sh"
+	printf 'refs/tags/v2.0.9\nrefs/tags/v2.0.10\nrefs/tags/vfoo\n' | top_tag
+); then CODE=0; else CODE=$?; fi
+ERR=''
+want top-tag-refs 0 v2.0.10 ''
+
 # F2: the merge method.
 new_repo
 bump v2.0.1
@@ -188,6 +196,14 @@ git checkout -q release
 git merge -q --no-ff --no-edit main x >/dev/null
 plan
 want octopus 1 '' "$F2"
+
+# F2 before F3: a wrong merge shape from a wrong source is blamed on the shape.
+new_repo
+commit_on release direct
+pr_env fix o/r o/r
+plan --pr
+want pr-not-merge 1 '' "$F2"
+pr_clear
 
 # F5, F6: what was merged.
 new_repo
@@ -225,6 +241,21 @@ plan
 want no-main 1 '' "$F4"
 env_clear RELEASE_MAIN_REF
 
+# RELEASE_MAIN_REF unset: plan.sh's own default, origin/main, in a clone.
+# testlib.sh's plan always gives main, so plan.sh is run directly here.
+new_repo
+bump v2.0.1
+merge_main
+git clone -q "file://$T/repo" "$T/clone"
+cd "$T/clone" || exit 1
+git checkout -q release
+if sh "$SCRIPTS/plan.sh" >"$T/plan.out" 2>"$T/plan.err"; then CODE=0; else CODE=$?; fi
+OUT=$(cat "$T/plan.out")
+ERR=$(cat "$T/plan.err")
+want default-main-ref 0 "$P" ''
+cd "$T" || exit 1
+rm -rf "${T:?}/clone"
+
 new_repo
 bump v2.0.1
 merge_main
@@ -233,7 +264,7 @@ cd "$T/shallow" || exit 1
 plan
 want shallow 1 '' "$F0"
 cd "$T" || exit 1
-rm -rf "$T/shallow"
+rm -rf "${T:?}/shallow"
 
 # F11: the changelog.
 new_repo
@@ -296,6 +327,40 @@ new_repo
 raw 2.0
 plan --rehearse
 want rehearse-bad-form 1 '' "$F1"
+
+new_repo
+bump v2.0.1
+grep -v '^## v2\.0\.1 ' CHANGELOG.md >"$T/changelog"
+cp "$T/changelog" CHANGELOG.md
+git commit -q -a -m 'no section'
+plan --rehearse
+want rehearse-no-changelog 1 '' 'release: CHANGELOG.md has no section "## v2.0.1 (YYYY-MM-DD)"'
+
+# The harness: testlib.sh stops when mktemp fails, also in a caller without
+# set -e, before any command can run on an empty T. rm and git are stubs
+# that only log, so a broken testlib.sh cannot touch /repo even here.
+h=$T/harness
+mkdir -p "$h/release" "$h/bin"
+cp "$SCRIPTS/testlib.sh" "$SCRIPTS/fixture.sh" "$h/release/"
+# shellcheck disable=SC2016 # expanded by the script being written
+printf '%s\n' '. "$(dirname -- "$0")/testlib.sh"' 'echo "T=[$T]"' new_repo 'echo reached' >"$h/release/caller.test.sh"
+for tool in rm git; do
+	# shellcheck disable=SC2016 # expanded by the script being written
+	printf '#!/bin/sh\necho "%s $*" >>"$HARNESS_LOG"\n' "$tool" >"$h/bin/$tool"
+	chmod +x "$h/bin/$tool"
+done
+cd "$h" || exit 1
+if HARNESS_LOG=$h/log TMPDIR=$h/missing PATH="$h/bin:$PATH" sh "$h/release/caller.test.sh" >"$h/out" 2>/dev/null; then
+	CODE=0
+else
+	CODE=$?
+fi
+OUT=$(cat "$h/out")
+ERR=''
+want harness-no-tmp 1 '' -
+if [ -e "$h/log" ]; then bad harness-no-tmp-calls "$(cat "$h/log")"; else ok harness-no-tmp-calls; fi
+cd "$T" || exit 1
+rm -rf "${T:?}/harness"
 
 # Usage.
 cd "$T" || exit 1
