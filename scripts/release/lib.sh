@@ -17,7 +17,10 @@
 #   gh_try ARGS...  runs gh ARGS. Status 0: stdout is gh's. gh failed with
 #                   "(HTTP 404)" on stderr: status 4, no output. Any other
 #                   failure: fail "GitHub could not be read". gh's own
-#                   stderr is never printed.
+#                   stderr is never printed; it is kept in a file in
+#                   RELEASE_WORK, the caller's work directory, which the
+#                   caller removes on exit, a cancelled run included
+#                   (publish.sh), or else in a file of mktemp's.
 #   gh_tip          the head of release
 #   gh_tag V        "<type> <sha>" of the tag V (status 4: no such tag)
 #   gh_tags         the v* tags, as refs/tags/..., one per line
@@ -99,7 +102,11 @@ minor_of() {
 }
 
 gh_try() {
-	_gt_err=$(mktemp) || fail 'GitHub could not be read'
+	if [ -n "${RELEASE_WORK-}" ]; then
+		_gt_err=$(mktemp "$RELEASE_WORK/gh.XXXXXX") || fail 'GitHub could not be read'
+	else
+		_gt_err=$(mktemp) || fail 'GitHub could not be read'
+	fi
 	if _gt_out=$(gh "$@" 2>"$_gt_err"); then
 		rm -f -- "${_gt_err:?}"
 		if [ -n "$_gt_out" ]; then

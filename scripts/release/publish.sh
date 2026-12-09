@@ -13,10 +13,12 @@
 #         RELEASE_TODO  "true" or unset: publish mode; "false": check mode;
 #                       anything else, the empty string included: refused
 #         RELEASE_DRY_RUN=1  publish mode without a write: a refusal from
-#                       GitHub's state is reported and the run goes on
+#                       GitHub's state is reported and the run goes on;
+#                       unset: a real run; anything else, the empty string
+#                       included: refused
 # publish mode:
 #   P1  TAG is vMAJOR.MINOR.PATCH
-#   P2  DIR/dist holds exactly release_assets TAG
+#   P2  DIR/dist holds exactly release_assets TAG, each a regular file
 #   P3  SHA256SUMS matches, and names every other file once; NOTES.md exists
 #   P4  the head of release is GITHUB_SHA
 #   P5  TAG is not tagged, or is tagged at GITHUB_SHA
@@ -47,6 +49,14 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/lib.sh"
 . "$here/repo.sh"
 
+# One work directory (0700) for gh's stderr, removed on any exit: a refusal,
+# a failure or a cancelled run (TERM, INT, HUP).
+work=$(mktemp -d) || fail 'a work directory cannot be made'
+trap 'rm -rf "${work:?}"' EXIT
+trap 'exit 1' HUP INT TERM
+chmod 0700 "$work"
+RELEASE_WORK=$work
+
 if [ -z "${RELEASE_TODO+x}" ]; then
 	mode='publish'
 else
@@ -56,11 +66,13 @@ else
 	*) fail 'the plan job gave no todo' ;;
 	esac
 fi
-case ${RELEASE_DRY_RUN-} in
-'') dry=0 ;;
-1) dry=1 ;;
-*) fail 'RELEASE_DRY_RUN is neither 1 nor unset' ;;
-esac
+if [ -z "${RELEASE_DRY_RUN+x}" ]; then
+	dry=0
+elif [ "$RELEASE_DRY_RUN" = 1 ]; then
+	dry=1
+else
+	fail 'RELEASE_DRY_RUN is neither 1 nor unset'
+fi
 
 tag=${TAG-}
 sha=${GITHUB_SHA-}
@@ -132,6 +144,12 @@ dist=$dir/dist
 # P2. Every file, hidden or not, and nothing else.
 built=$(cd "$dist" 2>/dev/null && ls -A) || built=''
 [ "$built" = "$(release_assets "$tag")" ] || fail 'the assets are not the expected list'
+# The names are release_assets', with no space or glob character.
+for f in $built; do
+	if [ ! -f "$dist/$f" ] || [ -L "$dist/$f" ]; then
+		fail 'an asset is not a regular file'
+	fi
+done
 
 # P3. The hashes, and each other file named once in SHA256SUMS.
 others=$(release_assets "$tag" | grep -vx SHA256SUMS)
@@ -185,7 +203,7 @@ for id in $drafts; do
 done
 
 # P9. Only the HTTP status of gh's stderr is shown.
-err=$(mktemp) || fail 'GitHub refused the release: nothing is published'
+err=$(mktemp "$work/create.XXXXXX") || fail 'GitHub refused the release: nothing is published'
 if ! gh release create "$tag" "$dist"/* --repo "$GH_REPO" --target "$sha" --prerelease --latest=false \
 	--title "$tag" --notes-file "$dir/notes/NOTES.md" >/dev/null 2>"$err"; then
 	status=$(sed -n 's/.*(HTTP \([0-9][0-9][0-9]\)).*/\1/p' "$err" | head -n 1)

@@ -45,7 +45,7 @@ N=$(printf '%s\n' "$ASSETS" | wc -l | tr -d ' ')
 LAST=$(printf '%s\n' "$ASSETS" | tail -n 1)
 
 # The fake first on PATH, the trap second; no credentials anywhere.
-mkdir -p "$T/fakebin" "$T/trapbin" "$T/gh-config"
+mkdir -p "$T/fakebin" "$T/trapbin" "$T/gh-config" "$T/tmp"
 printf '#!/bin/sh\nexec sh "%s/fake-gh.sh" "$@"\n' "$SCRIPTS" >"$T/fakebin/gh"
 printf '#!/bin/sh\necho "$*" >>"%s/real-gh-ran"\nexit 99\n' "$T" >"$T/trapbin/gh"
 chmod 0755 "$T/fakebin/gh" "$T/trapbin/gh"
@@ -91,7 +91,7 @@ fake() {
 # pub [DIR]: runs publish.sh DIR (default T/rel); sets CODE, OUT, ERR and
 # CALLS, the fake's write log.
 pub() {
-	if env PATH="$T/fakebin:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" "${1-$T/rel}" >"$T/pub.out" 2>"$T/pub.err"; then
+	if env TMPDIR="$T/tmp" PATH="$T/fakebin:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" "${1-$T/rel}" >"$T/pub.out" 2>"$T/pub.err"; then
 		CODE=0
 	else
 		CODE=$?
@@ -119,6 +119,18 @@ wantc() {
 	fi
 }
 
+# tmp_empty NAME: ok when nothing is left in TMPDIR, T/tmp.
+tmp_empty() {
+	left=$(ls -A "$T/tmp")
+	if [ -z "$left" ]; then
+		ok "$1"
+	else
+		bad "$1" "[$left]"
+		rm -rf "${T:?}/tmp"
+		mkdir "$T/tmp"
+	fi
+}
+
 # The one create of a run that publishes.
 files=''
 for f in $ASSETS; do
@@ -130,6 +142,7 @@ ROW=ok
 stage
 pub
 wantc ok 0 "$DONE" "$CREATE"
+tmp_empty ok-tmp-empty
 
 ROW=todo-true
 stage
@@ -139,7 +152,7 @@ wantc todo-true 0 "$DONE" "$CREATE"
 
 ROW=usage
 stage
-if env PATH="$T/fakebin:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" >"$T/pub.out" 2>"$T/pub.err"; then
+if env TMPDIR="$T/tmp" PATH="$T/fakebin:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" >"$T/pub.out" 2>"$T/pub.err"; then
 	CODE=0
 else
 	CODE=$?
@@ -224,6 +237,30 @@ printf '%s\n' "$first" >>"$T/rel/dist/SHA256SUMS"
 pub
 wantc sums-twice 1 "$SUMS" ''
 
+# Only regular files are assets: a directory or a symbolic link with the
+# right name is refused before anything reads it.
+ROW=sums-dir
+stage
+rm "$T/rel/dist/SHA256SUMS"
+mkdir "$T/rel/dist/SHA256SUMS"
+pub
+wantc sums-dir 1 'release: an asset is not a regular file' ''
+
+ROW=asset-dir
+stage
+rm "$T/rel/dist/$LAST"
+mkdir "$T/rel/dist/$LAST"
+pub
+wantc asset-dir 1 'release: an asset is not a regular file' ''
+
+ROW=asset-symlink
+stage
+mv "$T/rel/dist/$LAST" "$T/outside"
+ln -s "$T/outside" "$T/rel/dist/$LAST"
+pub
+wantc asset-symlink 1 'release: an asset is not a regular file' ''
+rm -f "$T/outside"
+
 ROW=sums-missing
 stage
 rm "$T/rel/dist/SHA256SUMS"
@@ -295,6 +332,13 @@ fake releases "8 true false v2.0.0${nl}9 true false v2.0.10"
 pub
 wantc other-tag-draft 0 "$DONE" "$CREATE"
 
+# With no tag, P8 deletes the drafts of the tag and never its public release.
+ROW=public-without-tag
+stage
+fake releases "7 false true v2.0.1${nl}8 true false v2.0.1"
+pub
+wantc public-without-tag 0 "$DONE" "DELETE 8${nl}$CREATE"
+
 ROW=delete-fails
 stage
 fake releases "8 true false v2.0.1${nl}9 true false v2.0.1"
@@ -349,6 +393,7 @@ for row in 'read-fails|500' 'read-forbidden|403'; do
 	fake break "${row#*|}"
 	pub
 	wantc "$ROW" 1 "$UNREAD" ''
+	tmp_empty "$ROW (tmp empty)"
 	case $ERR in
 	*HTTP*) bad "$ROW (no HTTP)" "[$ERR]" ;;
 	*) ok "$ROW (no HTTP)" ;;
@@ -565,11 +610,18 @@ env_set RELEASE_DRY_RUN yes
 pub
 wantc dry-run-garbled 1 'release: RELEASE_DRY_RUN is neither 1 nor unset' ''
 
+# An empty value is set, not unset: refused, as an empty RELEASE_TODO is.
+ROW=dry-run-empty
+stage
+env_set RELEASE_DRY_RUN ''
+pub
+wantc dry-run-empty 1 'release: RELEASE_DRY_RUN is neither 1 nor unset' ''
+
 # lib.sh's gh reads, through the fake.
 # lib ARGS...: runs ARGS in a subshell that sourced lib.sh, with the fake on
 # PATH; sets CODE, OUT, ERR.
 lib() {
-	if env PATH="$T/fakebin:$T/trapbin:$PATH" sh -c '. "$1/lib.sh"; shift; "$@"' sh "$SCRIPTS" "$@" >"$T/lib.out" 2>"$T/lib.err"; then
+	if env TMPDIR="$T/tmp" PATH="$T/fakebin:$T/trapbin:$PATH" sh -c '. "$1/lib.sh"; shift; "$@"' sh "$SCRIPTS" "$@" >"$T/lib.out" 2>"$T/lib.err"; then
 		CODE=0
 	else
 		CODE=$?
@@ -666,6 +718,45 @@ stage
 env_set GH_REPO x/y
 lib gh_try api repos/o/r/git/ref/heads/release --jq .object.sha
 want gh-other-repo 1 '' "$UNREAD"
+
+# A run cancelled while gh runs (the runner signals every process of the
+# step): the gh stand-in writes to stderr, then sends TERM to its parent, the
+# shell that runs gh_try, and to publish.sh itself. Nothing is left in TMPDIR.
+ROW=cancelled
+stage
+mkdir -p "$T/hangbin"
+rm -f "$T/hang.pid"
+# shellcheck disable=SC2016 # the $ is for the stand-in, not for printf
+printf '#!/bin/sh\necho "gh: some error text" >&2\ni=0\nwhile [ ! -s "%s/hang.pid" ] && [ "$i" -lt 20 ]; do\n\tsleep 1\n\ti=$((i + 1))\ndone\nkill -TERM "$(cat "%s/hang.pid")" "$PPID"\nexit 1\n' "$T" "$T" >"$T/hangbin/gh"
+chmod 0755 "$T/hangbin/gh"
+env TMPDIR="$T/tmp" PATH="$T/hangbin:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" "$T/rel" >"$T/pub.out" 2>"$T/pub.err" &
+echo "$!" >"$T/hang.pid"
+if wait "$!"; then
+	CODE=0
+else
+	CODE=$?
+fi
+want cancelled 1 - -
+tmp_empty cancelled-tmp-empty
+
+# The same during the create, which publish.sh runs itself: the stand-in
+# answers every read through the fake and stops at "release create".
+ROW=cancelled-create
+stage
+rm -f "$T/hang.pid"
+# shellcheck disable=SC2016 # the $ is for the stand-in, not for printf
+printf '#!/bin/sh\nif [ "$1" != release ]; then\n\texec sh "%s/fake-gh.sh" "$@"\nfi\necho "gh: some error text" >&2\ni=0\nwhile [ ! -s "%s/hang.pid" ] && [ "$i" -lt 20 ]; do\n\tsleep 1\n\ti=$((i + 1))\ndone\nkill -TERM "$(cat "%s/hang.pid")" "$PPID"\nexit 1\n' "$SCRIPTS" "$T" "$T" >"$T/hangbin/gh"
+env TMPDIR="$T/tmp" PATH="$T/hangbin:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" "$T/rel" >"$T/pub.out" 2>"$T/pub.err" &
+echo "$!" >"$T/hang.pid"
+if wait "$!"; then
+	CODE=0
+else
+	CODE=$?
+fi
+want cancelled-create 1 - -
+tmp_empty cancelled-create-tmp-empty
+
+tmp_empty tmp-empty-at-end
 
 if [ -z "$TOKEN_SEEN" ]; then
 	ok no-token-printed
