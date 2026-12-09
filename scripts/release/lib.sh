@@ -12,6 +12,20 @@
 #                   stdout: the highest that is_final, or nothing
 #   minor_of V      prints MAJOR.MINOR of V
 #
+# The GitHub reads, each exactly the gh command below; GH_REPO is owner/name
+# and GH_TOKEN is read by gh alone.
+#   gh_try ARGS...  runs gh ARGS. Status 0: stdout is gh's. gh failed with
+#                   "(HTTP 404)" on stderr: status 4, no output. Any other
+#                   failure: fail "GitHub could not be read". gh's own
+#                   stderr is never printed.
+#   gh_tip          the head of release
+#   gh_tag V        "<type> <sha>" of the tag V (status 4: no such tag)
+#   gh_tags         the v* tags, as refs/tags/..., one per line
+#   gh_releases     "<id> <draft> <prerelease> <tag>", one line per release,
+#                   drafts included when the token can see them
+#   gh_release V    "<draft> <prerelease> <number of assets>" (status 4: none)
+#   gh_latest       the tag of the release marked Latest (status 4: none)
+#
 # Messages name the rule broken, never a host path or a secret.
 
 FINAL='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -82,4 +96,45 @@ top_tag() {
 minor_of() {
 	_mo=${1#v}
 	printf '%s\n' "${_mo%.*}"
+}
+
+gh_try() {
+	_gt_err=$(mktemp) || fail 'GitHub could not be read'
+	if _gt_out=$(gh "$@" 2>"$_gt_err"); then
+		rm -f -- "${_gt_err:?}"
+		if [ -n "$_gt_out" ]; then
+			printf '%s\n' "$_gt_out"
+		fi
+		return 0
+	fi
+	if grep -qF '(HTTP 404)' "$_gt_err"; then
+		rm -f -- "${_gt_err:?}"
+		return 4
+	fi
+	rm -f -- "${_gt_err:?}"
+	fail 'GitHub could not be read'
+}
+
+gh_tip() {
+	gh_try api "repos/$GH_REPO/git/ref/heads/release" --jq .object.sha
+}
+
+gh_tag() {
+	gh_try api "repos/$GH_REPO/git/ref/tags/$1" --jq '.object.type + " " + .object.sha'
+}
+
+gh_tags() {
+	gh_try api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref'
+}
+
+gh_releases() {
+	gh_try api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | "\(.id) \(.draft) \(.prerelease) \(.tag_name)"'
+}
+
+gh_release() {
+	gh_try api "repos/$GH_REPO/releases/tags/$1" --jq '"\(.draft) \(.prerelease) \(.assets | length)"'
+}
+
+gh_latest() {
+	gh_try api "repos/$GH_REPO/releases/latest" --jq .tag_name
 }
