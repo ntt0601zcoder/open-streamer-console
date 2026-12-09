@@ -23,13 +23,13 @@
 set -eu
 
 usage='usage: sh scripts/release/plan.sh [--pr | --rehearse]'
-mode=release
+mode='release'
 case $# in
 0) ;;
 1)
 	case $1 in
-	--pr) mode=pr ;;
-	--rehearse) mode=rehearse ;;
+	--pr) mode='pr' ;;
+	--rehearse) mode='rehearse' ;;
 	*)
 		echo "$usage" >&2
 		exit 2
@@ -54,11 +54,13 @@ merge_msg='the head of release is not a merge commit of main: merge the pull req
 	fail 'the checkout is shallow: fetch the whole history'
 
 # F1. The version as the tree holds it, less the one newline that ends the
-# line: a CR, a space, a byte order mark or a second line is refused.
+# line: a CR, a space, a byte order mark or a second line is refused. A
+# release_version that fails gives an empty or partial version, so F1, and
+# its tool's own message is never printed.
 nl='
 '
 v=$(
-	release_version
+	release_version 2>/dev/null || :
 	printf x
 )
 v=${v%x}

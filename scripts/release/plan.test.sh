@@ -20,6 +20,17 @@ F6='release: release holds content that main does not'
 F7='release: v2.0.1 is already tagged: bump the version on main'
 USAGE='usage: sh scripts/release/plan.sh [--pr | --rehearse]'
 
+# pr_env REF REPO GHREPO: the three --pr variables, exported; pr_clear
+# unsets them (testlib.sh's rule: no assignment in front of a function).
+pr_env() {
+	env_set RELEASE_PR_HEAD_REF "$1"
+	env_set RELEASE_PR_HEAD_REPO "$2"
+	env_set GITHUB_REPOSITORY "$3"
+}
+pr_clear() {
+	env_clear RELEASE_PR_HEAD_REF RELEASE_PR_HEAD_REPO GITHUB_REPOSITORY
+}
+
 # commit_on BRANCH FILE: one commit on BRANCH adding FILE.
 commit_on() {
 	git checkout -q "$1"
@@ -43,6 +54,10 @@ for row in 'rc|2.0.1-rc.1' 'two-parts|2.0' 'leading-zero|2.01.0' 'v-twice|v2.0.1
 	want "${row%%|*}" 1 '' "$F1"
 done
 
+# A raw CR or newline inside a JSON string is invalid JSON: in crlf and
+# two-lines jq cannot read package.json, the version is empty, and F1 comes
+# from that. The json-* rows below give jq the same bytes through JSON
+# escapes, so that is_final and the one-newline strip are what refuse them.
 new_repo
 raw "$(printf '2.0.1\r')"
 merge_main
@@ -61,6 +76,31 @@ raw "$(printf '2.0.1\n2.0.2')"
 merge_main
 plan
 want two-lines 1 '' "$F1"
+
+for row in 'json-cr|2.0.1\r' 'json-trailing-nl|2.0.1\n' 'json-two-lines|2.0.1\n2.0.2'; do
+	new_repo
+	raw "${row#*|}"
+	merge_main
+	plan
+	want "${row%%|*}" 1 '' "$F1"
+done
+
+# release_version itself failing, as the server's `cat VERSION` does with no
+# VERSION file: F1, one line, and the tool's own message is not printed.
+new_repo
+bump v2.0.1
+merge_main
+mkdir "$T/stub"
+cp "$SCRIPTS/lib.sh" "$SCRIPTS/plan.sh" "$T/stub/"
+printf '%s\n' 'release_version() { cat VERSION; }' 'release_checks() { :; }' >"$T/stub/repo.sh"
+scripts=$SCRIPTS
+SCRIPTS=$T/stub
+plan
+want version-fails 1 '' "$F1"
+plan --rehearse
+want version-fails-rehearse 1 '' "$F1"
+SCRIPTS=$scripts
+rm -rf "$T/stub"
 
 # The nothing-to-do exit.
 new_repo
@@ -105,6 +145,16 @@ bump v2.0.9
 merge_main
 plan
 want numeric-back 1 '' 'release: v2.0.9 is not above v2.0.10, the highest version tagged'
+
+# MINOR compared as a number, and the highest tag kept, not the last listed
+# (git tag -l lists v2.10.0 before v2.9.0).
+new_repo
+git tag v2.9.0
+git tag v2.10.0
+bump v2.9.5
+merge_main
+plan
+want numeric-minor 1 '' 'release: v2.9.5 is not above v2.10.0, the highest version tagged'
 
 new_repo
 git tag v3.0.0-rc.1
@@ -170,17 +220,19 @@ want old-main-commit 0 "$P" ''
 new_repo
 bump v2.0.1
 merge_main
-RELEASE_MAIN_REF=nosuch plan
+env_set RELEASE_MAIN_REF nosuch
+plan
 want no-main 1 '' "$F4"
+env_clear RELEASE_MAIN_REF
 
 new_repo
 bump v2.0.1
 merge_main
 git clone -q --depth 1 --branch release "file://$T/repo" "$T/shallow"
-cd "$T/shallow"
+cd "$T/shallow" || exit 1
 plan
 want shallow 1 '' "$F0"
-cd "$T"
+cd "$T" || exit 1
 rm -rf "$T/shallow"
 
 # F11: the changelog.
@@ -193,16 +245,35 @@ merge_main
 plan
 want no-changelog 1 '' 'release: CHANGELOG.md has no section "## v2.0.1 (YYYY-MM-DD)"'
 
+# The heading is there, but not with a date in the form YYYY-MM-DD.
+for row in 'changelog-no-date|## v2.0.1' 'changelog-bad-date|## v2.0.1 (soon)'; do
+	new_repo
+	bump v2.0.1
+	sed "s/^## v2\.0\.1 .*/${row#*|}/" CHANGELOG.md >"$T/changelog"
+	cp "$T/changelog" CHANGELOG.md
+	git commit -q -a -m 'no date'
+	merge_main
+	plan
+	want "${row%%|*}" 1 '' 'release: CHANGELOG.md has no section "## v2.0.1 (YYYY-MM-DD)"'
+done
+
 # --pr: the gate on the pull request's test merge commit.
 new_repo
 bump v2.0.1
 merge_main
-RELEASE_PR_HEAD_REF=main RELEASE_PR_HEAD_REPO=o/r GITHUB_REPOSITORY=o/r plan --pr
+pr_env main o/r o/r
+plan --pr
 want pr-ok 0 "$P" ''
-RELEASE_PR_HEAD_REF=fix RELEASE_PR_HEAD_REPO=o/r GITHUB_REPOSITORY=o/r plan --pr
+pr_env fix o/r o/r
+plan --pr
 want pr-other-branch 1 '' "$F3"
-RELEASE_PR_HEAD_REF=main RELEASE_PR_HEAD_REPO=x/r GITHUB_REPOSITORY=o/r plan --pr
+pr_env main x/r o/r
+plan --pr
 want pr-fork 1 '' "$F3"
+pr_env main '' ''
+plan --pr
+want pr-repo-empty 1 '' "$F3"
+pr_clear
 plan --pr
 want pr-unset 1 '' "$F3"
 
@@ -210,8 +281,10 @@ new_repo
 bump v2.0.1
 merge_main
 git tag v2.0.1
-RELEASE_PR_HEAD_REF=main RELEASE_PR_HEAD_REPO=o/r GITHUB_REPOSITORY=o/r plan --pr
+pr_env main o/r o/r
+plan --pr
 want pr-tag-at-head 1 '' "$F7"
+pr_clear
 
 # --rehearse: F0, F1 and this repository's checks only.
 new_repo
@@ -225,7 +298,7 @@ plan --rehearse
 want rehearse-bad-form 1 '' "$F1"
 
 # Usage.
-cd "$T"
+cd "$T" || exit 1
 plan --nope
 want usage 2 '' "$USAGE"
 

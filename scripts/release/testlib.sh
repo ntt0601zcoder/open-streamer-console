@@ -21,8 +21,16 @@
 #   want NAME CODE OUT ERR
 #                       ok when all three equal the arguments; "-" leaves one
 #                       unchecked
+#   env_set NAME VALUE  sets NAME to VALUE and exports it
+#   env_clear NAME...   unsets each NAME
 #
 # fixture V and fixture_raw TEXT come from this repository's fixture.sh.
+#
+# Rule: never put an assignment in front of a function call (VAR=x plan,
+# LOCK=dev bump). POSIX leaves unspecified whether it outlives the call:
+# dash drops it, bash 3.2 --posix (macOS's /bin/sh) keeps it, and the value
+# then leaks into every later row. Use env_set, the call, then env_clear.
+# In front of a command that is not a function (VAR=x sh ...) it is fine.
 
 SCRIPTS=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 T=$(mktemp -d)
@@ -55,10 +63,10 @@ finish() {
 }
 
 new_repo() {
-	cd "$T"
+	cd "$T" || exit 1
 	rm -rf "$T/repo"
 	git init -q -b main "$T/repo"
-	cd "$T/repo"
+	cd "$T/repo" || exit 1
 	git config user.name test
 	git config user.email test@example.invalid
 	git config commit.gpgsign false
@@ -98,6 +106,14 @@ plan() {
 	fi
 	OUT=$(cat "$T/plan.out")
 	ERR=$(cat "$T/plan.err")
+}
+
+env_set() {
+	export "$1=$2"
+}
+
+env_clear() {
+	unset "$@"
 }
 
 want() {
