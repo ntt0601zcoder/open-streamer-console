@@ -42,7 +42,8 @@ sh "$here/../pack.sh" "$tag" "$dist" "$(pwd)" >/dev/null ||
 	fail 'the site tarball could not be packed'
 
 # The builds of the old release.yml, with the same names. go's own message
-# is not shown: it can hold a host path.
+# is not shown: it can hold a host path. The refusal names the command that
+# shows it.
 for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
 	os=${target%/*}
 	arch=${target#*/}
@@ -53,7 +54,7 @@ for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
 		-ldflags "-s -w -X main.version=$tag" \
 		-o "$dist/osconsole-$tag-$os-$arch$ext" ./cmd/osconsole >/dev/null 2>&1 ||
-		fail "osconsole does not build for $target"
+		fail "osconsole does not build for $target: run CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build ./cmd/osconsole"
 done
 
 if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ]; then

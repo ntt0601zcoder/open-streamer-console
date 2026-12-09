@@ -200,6 +200,10 @@ want notes-bad-tag 1 '' "$F1"
 notes_dir
 run sh "$SCRIPTS/notes.sh" v2.0.1
 want notes-usage 2 '' 'usage: sh scripts/release/notes.sh TAG DIST'
+run sh "$SCRIPTS/notes.sh" '' dist
+want notes-usage-empty-tag 2 '' 'usage: sh scripts/release/notes.sh TAG DIST'
+run sh "$SCRIPTS/notes.sh" v2.0.1 ''
+want notes-usage-empty-dist 2 '' 'usage: sh scripts/release/notes.sh TAG DIST'
 
 # The stand-in for go. It logs each call and, for "go build ... -o FILE",
 # writes FILE as a script that prints "osconsole <the main.version value>".
@@ -405,11 +409,12 @@ mkdir -p "$T/out/dist/stray"
 build v2.0.1 "$T/out"
 want build-extra-dir 1 '' 'release: SHA256SUMS cannot be written: OUT/dist holds something that is not a file'
 
-# go's own message is not printed: it can hold a host path.
+# go's own message is not printed: it can hold a host path. The refusal
+# names the command that shows it.
 build_dir
 echo darwin/arm64 >"$T/fakego/fail"
 build v2.0.1 "$T/out"
-want build-go-fails 1 '' 'release: osconsole does not build for darwin/arm64'
+want build-go-fails 1 '' 'release: osconsole does not build for darwin/arm64: run CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./cmd/osconsole'
 
 if is_host_amd64; then
 	build_dir
