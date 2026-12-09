@@ -70,8 +70,9 @@ jobs:
           retention-days: 7
 
   # osconsole and internal/serve against the site verify built: vet, gofmt
-  # and the race-enabled tests. The module has no dependencies, so there is
-  # no go.sum and nothing to cache.
+  # and the race-enabled tests, then the release build (build.sh), which
+  # publishes nothing. The module has no dependencies, so there is no go.sum
+  # and nothing to cache.
   go:
     needs: verify
     runs-on: ubuntu-24.04
@@ -98,6 +99,8 @@ jobs:
           fi
       - name: go test -race
         run: go test -race -count=1 ./...
+      - name: the release build (nothing is published)
+        run: sh scripts/release/build.sh "v$(jq -r .version package.json)" "$RUNNER_TEMP/release"
 
   # The end-to-end suite (R-CN17, Task 20) in Task 0's image as the job
   # container (amd64; R-CN20), against a real server: the server repo at
