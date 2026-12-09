@@ -3,10 +3,10 @@ name: CI
 # R-CN17. verify builds the site once, with the Node in .nvmrc; later jobs
 # (go, e2e) download it and never rebuild it (I-10). Its steps are the `ci`
 # npm script's, in the same order, ending with scripts/pack.sh run twice
-# (M-12) and the release scripts' tests. release.yml calls this workflow on
-# a tag, so a release runs the same jobs. Actions are pinned by commit, at
-# the newest release at least 14 days old when pinned, with the version
-# beside it.
+# (M-12) and the release scripts' tests.
+# release.yml calls this workflow on a tag, so a release runs the same jobs.
+# Actions are pinned by commit, at the newest release at least 14 days old
+# when pinned, with the version beside it.
 
 on:
   pull_request:
