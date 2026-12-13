@@ -184,7 +184,34 @@ refuse "a VERSION that starts with '-'" sh "$pack" -v1 "$tmp/o1" "$root"
 refuse "an empty VERSION" sh "$pack" "" "$tmp/o1" "$root"
 refuse "a missing OUTDIR" sh "$pack" v1 "$tmp/none" "$root"
 refuse "no arguments" sh "$pack"
-if [ -z "$(find "$tmp/o1" -name '.pack-*')" ]; then ok "no work directory is left behind"; else bad "a work directory is left behind"; fi
+
+# refuse_with WHAT WANT CMD...: ok when CMD fails and prints exactly WANT.
+refuse_with() {
+	what=$1
+	want=$2
+	shift 2
+	if out=$("$@" 2>&1); then
+		bad "$what: packed"
+	elif [ "$out" = "$want" ]; then
+		ok "$what refused: $out"
+	else
+		bad "$what: [$out], want [$want]"
+	fi
+}
+# A directory with the tarball's name in OUTDIR: mv would move the tarball
+# into it, or, when it holds a site.tar.gz directory, print its own message,
+# which names the path.
+mkdir -p "$tmp/o4/open-streamer-console-v1-site.tar.gz" "$tmp/o5/open-streamer-console-v1-site.tar.gz/site.tar.gz"
+refuse_with "a directory with the tarball's name" 'pack: OUTDIR: open-streamer-console-v1-site.tar.gz is a directory' \
+	sh "$pack" v1 "$tmp/o4" "$root"
+if [ -z "$(ls -A "$tmp/o4/open-streamer-console-v1-site.tar.gz")" ]; then
+	ok "nothing is moved into that directory"
+else
+	bad "the tarball was moved into the directory with its name"
+fi
+refuse_with "a directory with the tarball's name that holds site.tar.gz/" 'pack: OUTDIR: open-streamer-console-v1-site.tar.gz is a directory' \
+	sh "$pack" v1 "$tmp/o5" "$root"
+if [ -z "$(find "$tmp/o1" "$tmp/o4" "$tmp/o5" -name '.pack-*')" ]; then ok "no work directory is left behind"; else bad "a work directory is left behind"; fi
 
 if [ "$failures" -ne 0 ]; then
 	echo "pack.test.sh: $failures failed" >&2
