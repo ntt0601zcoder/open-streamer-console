@@ -1,56 +1,61 @@
 name: Release
 
-# R-CN17. A v* tag is checked first (check-tag: the form, and package.json's
-# version), then runs CI's jobs (ci.yml) on the tagged commit, then packs
-# the site verify built (never a rebuild, I-10) into
-# open-streamer-console-<tag>-site.tar.gz, builds osconsole for four
-# platforms with that site embedded, writes SHA256SUMS and publishes a
-# GitHub release, a prerelease for -rc.N. The server pins the tarball by the
-# sha256 in SHA256SUMS (R-CN2, osconsolesync). Actions are pinned as in
-# ci.yml.
+# Cut by merging main into release with a merge commit (README, "Releasing").
+# plan refuses a bad release in seconds; ci runs ci.yml on the merge commit;
+# build makes the six assets with a read-only token; publish creates the tag
+# and the pre-release, or, when the commit is already tagged, checks that its
+# release is public. The user promotes it in the Releases page. A run started
+# by hand is a rehearsal: it publishes nothing.
 
 on:
   push:
-    tags: ["v*"]
+    branches: [release]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.event_name == 'push' && 'release' || 'rehearsal' }}
+  cancel-in-progress: false
+
 jobs:
-  # A mistyped tag fails here, before CI runs.
-  check-tag:
+  plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      TAG: ${{ github.ref_name }}
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      todo: ${{ steps.plan.outputs.todo }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: the tag is a release version, and package.json's
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          MODE: ${{ github.event_name == 'push' && 'release' || 'rehearse' }}
         run: |
-          if ! printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?'; then
-            echo "release: the tag is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N (R-CN18)"
-            exit 1
-          fi
-          version="v$(jq -r .version package.json)"
-          if [ "$TAG" != "$version" ]; then
-            echo "release: the tag is not package.json's version ($version)"
-            exit 1
+          if [ "$MODE" = release ]; then
+            sh scripts/release/plan.sh >> "$GITHUB_OUTPUT"
+          else
+            sh scripts/release/plan.sh --rehearse >> "$GITHUB_OUTPUT"
           fi
 
   ci:
-    needs: check-tag
+    needs: plan
+    if: needs.plan.outputs.todo == 'true'
     uses: ./.github/workflows/ci.yml
 
-  release:
-    needs: ci
+  build:
+    needs: [plan, ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: write
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site
@@ -59,32 +64,58 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: pack the site
-        run: |
-          mkdir dist
-          sh scripts/pack.sh "$TAG" dist
-      - name: build osconsole
-        run: |
-          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
-            os=${target%/*}
-            arch=${target#*/}
-            ext=
-            if [ "$os" = windows ]; then ext=.exe; fi
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=$TAG" \
-              -o "dist/osconsole-$TAG-$os-$arch$ext" ./cmd/osconsole
-          done
-          test "$(./dist/osconsole-$TAG-linux-amd64 -version)" = "osconsole $TAG"
-      - name: SHA256SUMS
-        working-directory: dist
-        run: |
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
-      - name: publish the release
-        env:
+      - run: sh scripts/release/build.sh "$TAG" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publish mode after a build; check mode when plan found the tag at this
+  # commit (todo=false): then publish only proves that the tag has a public
+  # release, and fails if it has none, so such a run is never green and silent.
+  publish:
+    needs: [plan, build]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/release' && needs.plan.result == 'success' && (needs.plan.outputs.todo != 'true' || needs.build.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+      - if: needs.plan.outputs.todo == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          pre=
-          case $TAG in *-rc.*) pre=--prerelease ;; esac
-          gh release create "$TAG" dist/* --verify-tag $pre --title "$TAG" \
-            --notes "Open Streamer console $TAG. Pin the site tarball by its line in SHA256SUMS (osconsolesync -version $TAG -sha256 <hash>)."
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_TODO: ${{ needs.plan.outputs.todo }}
+        run: sh scripts/release/publish.sh "$RUNNER_TEMP/release"
+
+  rehearse:
+    needs: [plan, build]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_DRY_RUN: "1"
+        run: sh scripts/release/publish.sh "$RUNNER_TEMP/release"

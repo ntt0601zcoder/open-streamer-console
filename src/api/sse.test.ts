@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Conn, frame, RESET, settle, streamResponse } from '../test/feed';
 import { hangUntilAborted, json, mockFetch, signInForTest } from '../test/http';
 import { currentSession, signOut } from './session';
-import { eventOf, type FeedEvent, type FeedState, FrameParser, feedPath, openFeed, STALL_MS } from './sse';
+import { eventOf, type FeedEvent, type FeedState, FrameParser, feedPath, openFeed, REARM_MS, STALL_MS } from './sse';
 
 let conns: Conn[];
 let answers: ((init: RequestInit) => Response | Promise<Response>)[];
@@ -181,6 +181,32 @@ describe('openFeed', () => {
     close();
   });
 
+  it('a reset drops the resume point: the next reconnect sends no last_id (server m13)', async () => {
+    const r = recorder();
+    const close = openFeed({ lastId: 'old-9', ...r.o });
+    await settle();
+    expect(last().url).toBe('http://10.0.0.5:8081/api/v1/events?last_id=old-9');
+    // The reset, and the connection drops before any new event.
+    last().push(RESET);
+    await settle();
+    last().end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(conns).toHaveLength(2);
+    expect(last().url).toBe('http://10.0.0.5:8081/api/v1/events');
+    expect(r.resets()).toBe(1);
+    // An event after it is the resume point again.
+    last().push(frame('n-1', 'stream.started'));
+    await settle();
+    last().end();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+    expect(last().url).toBe('http://10.0.0.5:8081/api/v1/events?last_id=n-1');
+    close();
+  });
+
   it('503 is paused-full, tried again after 5 s or Retry-After', async () => {
     const r = recorder();
     answers.push(() => json(503, { error: { code: 'unavailable', message: 'too many event feeds are open' } }));
@@ -269,14 +295,32 @@ describe('openFeed', () => {
 });
 
 describe('the stall watchdog', () => {
+  /**
+   * The browser's AbortSignal.timeout made controllable: fire(ms) moves the
+   * wall clock on by ms and fires the latest one, as the browser does when
+   * its time is up.
+   */
   function watchdogs() {
-    const made: AbortController[] = [];
-    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+    const made: { c: AbortController; ms: number }[] = [];
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
       const c = new AbortController();
-      made.push(c);
+      made.push({ c, ms });
       return c.signal;
     });
-    return { made, spy, latest: () => made.at(-1) as AbortController };
+    return {
+      made,
+      spy,
+      latest: () => made.at(-1)?.c as AbortController,
+      pass: (ms: number) => {
+        now += ms;
+      },
+      fire(ms: number) {
+        now += ms;
+        made.at(-1)?.c.abort(new DOMException('t', 'TimeoutError'));
+      },
+    };
   }
 
   it('a connection silent for 45 s is dropped and resumed with last_id', async () => {
@@ -288,7 +332,7 @@ describe('the stall watchdog', () => {
     expect(STALL_MS).toBe(45_000);
     last().push(frame('b-1', 'x.a'));
     await settle();
-    w.latest().abort(new DOMException('t', 'TimeoutError'));
+    w.fire(STALL_MS);
     await settle();
     expect(conns[0]?.aborted()).toBe(true);
     expect(r.states).toEqual(['open', 'retrying']);
@@ -299,23 +343,56 @@ describe('the stall watchdog', () => {
     close();
   });
 
-  it('every chunk renews it, keep-alives included, and an old one does nothing', async () => {
+  it('a chunk renews it only when it is REARM_MS old, keep-alives included; an old one does nothing (m7)', async () => {
     const w = watchdogs();
     const r = recorder();
     const close = openFeed(r.o);
     await settle();
     const before = w.made.length;
+    // A busy feed: a chunk every 100 ms makes no new timeout until REARM_MS has passed.
+    for (let i = 0; i < 49; i++) {
+      w.pass(100);
+      last().push(': keep-alive\n\n');
+      await settle();
+    }
+    expect(w.made.length).toBe(before);
+    w.pass(100);
     last().push(': keep-alive\n\n');
     await settle();
+    expect(REARM_MS).toBe(5_000);
     expect(w.made.length).toBe(before + 1);
     expect(w.spy).toHaveBeenLastCalledWith(STALL_MS);
-    w.made[before - 1]?.abort();
+    w.made[before - 1]?.c.abort();
     await settle();
     expect(conns[0]?.aborted()).toBe(false);
     expect(r.states).toEqual(['open']);
     close();
     w.latest().abort();
     expect(r.states).toEqual(['open']);
+  });
+
+  it('still drops after exactly 45 s of silence when chunks did not renew it (m7)', async () => {
+    const w = watchdogs();
+    const r = recorder();
+    const close = openFeed(r.o);
+    await settle();
+    // A chunk 3 s after the arm: too soon to renew.
+    w.pass(3_000);
+    last().push(': keep-alive\n\n');
+    await settle();
+    const armed = w.made.length;
+    // The timeout fires 45 s after its arm, 42 s after the chunk: not a stall yet.
+    w.fire(STALL_MS - 3_000);
+    await settle();
+    expect(conns[0]?.aborted()).toBe(false);
+    expect(w.made.length).toBe(armed + 1);
+    expect(w.made.at(-1)?.ms).toBe(3_000);
+    // 45 s after the chunk: the stall.
+    w.fire(3_000);
+    await settle();
+    expect(conns[0]?.aborted()).toBe(true);
+    expect(r.states).toEqual(['open', 'retrying']);
+    close();
   });
 
   it('a server that never answers stalls too', async () => {
@@ -325,7 +402,7 @@ describe('the stall watchdog', () => {
     const close = openFeed(r.o);
     await settle();
     expect(w.made).toHaveLength(1);
-    w.latest().abort();
+    w.fire(STALL_MS);
     await settle();
     expect(r.states).toEqual(['retrying']);
     await vi.advanceTimersByTimeAsync(1000);

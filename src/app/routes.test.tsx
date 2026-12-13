@@ -1,13 +1,28 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
+import { StrictMode, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useSession } from '../api/queries';
 import { signIn, signOut } from '../api/session';
 import { json, ME, mockFetch, SERVER } from '../test/http';
 import { signInAs } from '../test/render';
 import { App } from './App';
 import { clearKeptRoute, peekKeptRoute } from './kept';
+import { peekRescue, useLeaveGuard } from './leaveGuard';
 import { allowed, landingFor, ROUTES } from './routes';
+
+function Editing() {
+  useLeaveGuard({ key: 'draft', dirty: true, ask: () => ({ title: 't', body: 'b' }), rescue: () => 'mine' });
+  return null;
+}
+
+/** A dirty editor until the session ends, as a page's is: the shell unmounts it then. */
+function Draft() {
+  const s = useSession();
+  const ended = useRef(false);
+  if (s === null) ended.current = true;
+  return s !== null && !ended.current ? <Editing /> : null;
+}
 
 /** One concrete path per route of the table, plus an unknown one. */
 const SAMPLES: Record<string, string> = {
@@ -135,6 +150,47 @@ describe('role routing', () => {
     });
     await waitFor(() => expect(hashPath()).toBe('/streams/cam1'));
     expect(peekKeptRoute()).toBeNull();
+  });
+
+  it('a draft rescued at expiry survives landing on its page, and is dropped landing elsewhere (m9)', async () => {
+    // Landing back on the draft's page: kept for its editor.
+    await signInAs('editor');
+    go('/streams/cam1');
+    const first = render(
+      <>
+        <App />
+        <Draft />
+      </>,
+    );
+    await screen.findByRole('heading', { level: 1 });
+    act(() => signOut('expired'));
+    await waitFor(() => expect(hashPath()).toBe('/login'));
+    await act(async () => {
+      await signInAs('editor');
+    });
+    await waitFor(() => expect(hashPath()).toBe('/streams/cam1'));
+    expect(peekRescue('draft')).toBe('mine');
+    first.unmount();
+    signOut('user');
+
+    // Landing elsewhere (here the kept route is gone): dropped.
+    await signInAs('editor');
+    go('/streams/cam1');
+    render(
+      <>
+        <App />
+        <Draft />
+      </>,
+    );
+    await screen.findByRole('heading', { level: 1 });
+    act(() => signOut('expired'));
+    await waitFor(() => expect(hashPath()).toBe('/login'));
+    clearKeptRoute();
+    await act(async () => {
+      await signInAs('editor');
+    });
+    await waitFor(() => expect(hashPath()).toBe('/'));
+    await waitFor(() => expect(peekRescue('draft')).toBeUndefined());
   });
 
   it('under StrictMode, signing in still returns to the kept route', async () => {

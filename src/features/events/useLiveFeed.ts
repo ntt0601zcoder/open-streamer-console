@@ -12,7 +12,8 @@ import {
 } from '../../api/feedHub';
 import { setFeedState } from '../../api/freshness';
 import { useSession } from '../../api/queries';
-import { type Invalidator, invalidationsFor, makeInvalidator } from './invalidate';
+import { refreshSession } from '../../api/session';
+import { type Invalidator, makeInvalidator } from './invalidate';
 
 /** The most events a tab keeps to show, newest first. */
 export const RECENT_MAX = 500;
@@ -35,11 +36,21 @@ const IDLE: LiveFeedSnapshot = { state: 'closed', recent: [], total: 0, filter: 
 /**
  * One tab's live feed for one (server, user): it joins the shared feed
  * (joinFeed) taking every family, LEADER_TYPES, so that each event
- * invalidates the reads it changes (invalidationsFor, coalesced) whatever
+ * invalidates the reads it changes (invalidationsFor, coalesced, and only
+ * marked stale while the tab is hidden) whatever
  * this tab shows. The filter applies only to what it keeps to show
  * (recent), so changing it opens no connection and changes no other tab.
+ *
  * A reset, and every return to 'open' (the feed may have missed events
- * while it was not open), invalidate everything.
+ * while it was not open), invalidate everything. The first 'open' after
+ * the feed starts does not (m10): the pages read everything as they
+ * mounted, at sign-in. Unless it follows a drop (retrying, paused-full,
+ * unavailable), which may hide a gap.
+ *
+ * The session itself (role, mint list, endpoints) is read again
+ * (refreshSession, I3) on the same occasions, and on config.applied and
+ * server.started: a config apply can change the user's role, and a
+ * restart the listeners' ports.
  */
 export class LiveFeed {
   private snap: LiveFeedSnapshot;
@@ -48,6 +59,9 @@ export class LiveFeed {
   private queue: FeedEvent[] = [];
   private flushing = false;
   private stopped = false;
+  // Whether the feed has been open, or dropped, since it started: until then an open is the first.
+  private settled = false;
+  private refresh: () => void;
 
   constructor(
     private o: {
@@ -57,8 +71,11 @@ export class LiveFeed {
       env?: HubEnv;
       onChange?(): void;
       onState?(s: FeedState): void;
+      /** Reads the session again; refreshSession by default. */
+      refresh?(): void;
     },
   ) {
+    this.refresh = o.refresh ?? (() => void refreshSession());
     const env = o.env ?? browserEnv();
     this.o.env = env;
     this.snap = { ...IDLE, perTab: env.locks === null };
@@ -72,7 +89,7 @@ export class LiveFeed {
       user: this.o.user,
       filter: [...LEADER_TYPES],
       onEvent: (e) => this.onEvent(e),
-      onReset: () => this.inv.all(),
+      onReset: () => this.catchUp(),
       onState: (s) => this.onState(s),
       onPerTab: () => this.set({ perTab: true }),
     });
@@ -99,15 +116,26 @@ export class LiveFeed {
     this.o.onChange?.();
   }
 
+  /** Everything may have changed: every read, and the session. */
+  private catchUp() {
+    this.inv.all();
+    this.refresh();
+  }
+
   private onState(s: FeedState) {
     const was = this.snap.state;
     this.set({ state: s });
     this.o.onState?.(s);
-    if (s === 'open' && was !== 'open') this.inv.all();
+    if (s === 'retrying' || s === 'paused-full' || s === 'unavailable') this.settled = true;
+    if (s !== 'open' || was === 'open') return;
+    // The first open after the start: what the pages read at sign-in is current (m10).
+    if (this.settled) this.catchUp();
+    this.settled = true;
   }
 
   private onEvent(e: FeedEvent) {
-    this.inv.add(invalidationsFor(e));
+    if (e.type === 'config.applied' || e.type === 'server.started') this.refresh();
+    this.inv.event(e);
     if (!matches(this.snap.filter, e.type)) return;
     // Events of one chunk land in one update.
     this.queue.push(e);
@@ -197,11 +225,12 @@ export function useLiveFeed(): LiveFeedView {
   const client = useQueryClient();
   const server = s?.server.url;
   const user = s?.user;
-  const role = s?.role;
+  // Whether this session reads the feed: a refreshed role between viewer and editor keeps the same feed.
+  const reader = s !== null && s.role !== 'token';
   useEffect(() => {
-    if (server === undefined || user === undefined || role === undefined || role === 'token') return;
+    if (server === undefined || user === undefined || !reader) return;
     return acquire(server, user, client);
-  }, [server, user, role, client]);
+  }, [server, user, reader, client]);
   const snap = useSyncExternalStore(subscribe, snapshot, snapshot);
   const setFilter = useCallback((types: string[]) => current?.feed.setFilter(types), []);
   return { ...snap, setFilter };

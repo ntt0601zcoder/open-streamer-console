@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status, Stream } from '../../api/queries';
-import { signOut } from '../../api/session';
+import { refreshSession, signOut } from '../../api/session';
 import { json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { EXTERNAL_ONLY } from './choose';
@@ -89,6 +89,27 @@ describe('PlayPanel', () => {
     // The URLs: hls (2), dash and srt; rtmp is off for this stream.
     expect(screen.getByText('srt://10.0.0.5:9999?streamid=live/cam1')).toBeInTheDocument();
     expect(screen.queryByText(/rtmp:\/\//)).toBeNull();
+  });
+
+  it('changed endpoints, read again by refreshSession, update the play URLs (I3)', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(500, {}));
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, srt: true })} status={status()} />);
+    expect(screen.getByText('srt://10.0.0.5:9999?streamid=live/cam1')).toBeInTheDocument();
+    // The server restarted with other ports; the live feed reads /me again.
+    mockFetch(() =>
+      json(200, {
+        name: 'alice',
+        role: 'editor',
+        streams: ['cam1'],
+        version: '2.0.0',
+        endpoints: { ...ENDPOINTS, http: 8180, srt: 9998 },
+      }),
+    );
+    await act(() => refreshSession());
+    expect(screen.getByText('srt://10.0.0.5:9998?streamid=live/cam1')).toBeInTheDocument();
+    expect(screen.getByText('http://10.0.0.5:8180/live/cam1/hls/index.m3u8')).toBeInTheDocument();
+    expect(screen.queryByText(/:9999\?/)).toBeNull();
   });
 
   it('switches the format and the served name', async () => {

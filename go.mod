@@ -1,5 +1,5 @@
 module github.com/ntt0601zcoder/open-streamer-console
 
-go 1.26.11
+go 1.26.12
 
 ignore ./node_modules

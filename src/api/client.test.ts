@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hangUntilAborted, headerOf, json, mockFetch, SERVER, signInForTest } from '../test/http';
 import { installXhr } from '../test/xhr';
+import { activityHeld } from './activity';
 import { ApiError, api, apiBlob, feedRequest, retryAfterOf, uploadWithProgress } from './client';
 import { currentSession, onSession, signOut } from './session';
 
@@ -28,7 +29,20 @@ describe('api', () => {
     expect(headerOf(c?.init ?? {}, 'Authorization')).toBe(`Basic ${btoa('alice:correct horse')}`);
     expect(c?.init.credentials).toBe('omit');
     expect(c?.init.cache).toBe('no-store');
+    expect(c?.init.redirect).toBe('error');
     expect(c?.init.method).toBe('GET');
+  });
+
+  it('never follows a redirect: the browser fails it, and that is unreachable (m5)', async () => {
+    // What fetch does with redirect 'error' when the server answers 30x.
+    const { calls } = mockFetch((_url, init) => {
+      if (init.redirect === 'error') throw new TypeError('Failed to fetch');
+      return json(200, {});
+    });
+    await expect(api('/api/v1/streams', { method: 'PUT', json: {} })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(calls[0]?.init.redirect).toBe('error');
+    await feedRequest('/api/v1/events', new AbortController().signal).catch(() => {});
+    expect(calls[1]?.init.redirect).toBe('error');
   });
 
   it('parses errors of the form {error:{code,message,errors}}', async () => {
@@ -295,5 +309,31 @@ describe('uploadWithProgress', () => {
       uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), { signal: done.signal, onProgress: () => {} }),
     ).rejects.toBe('already');
     expect(SERVER.url).toBe('http://10.0.0.5:8081');
+  });
+
+  it('holds activity while it runs, whatever way it ends (m8)', async () => {
+    const xhr = installXhr();
+    expect(activityHeld()).toBe(false);
+    const ok = uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), { onProgress: () => {} });
+    expect(activityHeld()).toBe(true);
+    xhr.last().respond(201, '{}', { 'Content-Type': 'application/json' });
+    await ok;
+    expect(activityHeld()).toBe(false);
+
+    const failed = uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), { onProgress: () => {} });
+    expect(activityHeld()).toBe(true);
+    xhr.last().onerror?.();
+    await expect(failed).rejects.toMatchObject({ code: 'unreachable' });
+    expect(activityHeld()).toBe(false);
+
+    const ac = new AbortController();
+    const cut = uploadWithProgress('/api/v1/assets/a.png', new Blob(['x']), {
+      signal: ac.signal,
+      onProgress: () => {},
+    });
+    expect(activityHeld()).toBe(true);
+    ac.abort(new DOMException('cancel', 'AbortError'));
+    await expect(cut).rejects.toMatchObject({ name: 'AbortError' });
+    expect(activityHeld()).toBe(false);
   });
 });

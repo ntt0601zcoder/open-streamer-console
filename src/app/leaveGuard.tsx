@@ -23,6 +23,10 @@ import { navigateNow, setLeaveGate, splitHash } from './hashLocation';
  * tab's memory instead, and the editor takes it back after signing in
  * again as the same user on the same server (peekRescue). Sign out and
  * Switch server, which asked, keep nothing.
+ *
+ * A rescued draft may hold a typed secret, so it is kept no longer than
+ * it can be of use (m9): RESCUE_TTL_MS, and only until the same user signs
+ * in again and lands on a page other than the draft's (settleRescues).
  */
 
 export interface LeaveAsk {
@@ -51,7 +55,40 @@ let signedIn: { server: string; user: string } | null = (() => {
   const s = currentSession();
   return s === null ? null : { server: s.server.url, user: s.user };
 })();
-const rescued = new Map<string, { server: string; user: string; value: unknown }>();
+/** How long a rescued draft is kept: an hour. */
+export const RESCUE_TTL_MS = 60 * 60_000;
+
+interface Rescued {
+  server: string;
+  user: string;
+  /** The hash path the editor was on; '' when not known. */
+  page: string;
+  /** Date.now() when the session ended. */
+  at: number;
+  value: unknown;
+}
+
+const rescued = new Map<string, Rescued>();
+let purgeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Drops the drafts older than RESCUE_TTL_MS, and sets the timer for the next. */
+function purge() {
+  if (purgeTimer !== undefined) clearTimeout(purgeTimer);
+  purgeTimer = undefined;
+  const now = Date.now();
+  let next = Number.POSITIVE_INFINITY;
+  for (const [k, r] of rescued) {
+    const left = r.at + RESCUE_TTL_MS - now;
+    if (left <= 0 || left > RESCUE_TTL_MS) rescued.delete(k);
+    else next = Math.min(next, left);
+  }
+  if (next !== Number.POSITIVE_INFINITY) purgeTimer = setTimeout(purge, next);
+}
+
+function forgetAll() {
+  rescued.clear();
+  purge();
+}
 
 /** The guard that holds a leave now: none without a host, while passing, or signed out. */
 function holding(): Entry | undefined {
@@ -135,21 +172,26 @@ onSession((s, reason) => {
   if (s !== null) {
     signedIn = { server: s.server.url, user: s.user };
     for (const [k, r] of rescued) if (r.server !== s.server.url || r.user !== s.user) rescued.delete(k);
+    purge();
     return;
   }
   if ((reason === 'expired' || reason === 'idle') && signedIn !== null) {
+    const page = typeof location === 'undefined' ? '' : splitHash(location.hash)[0];
+    const at = Date.now();
     for (const g of guards.values()) {
       const value = g.rescue();
-      if (value !== undefined) rescued.set(g.key, { ...signedIn, value });
+      if (value !== undefined) rescued.set(g.key, { ...signedIn, page, at, value });
     }
+    purge();
   } else {
-    rescued.clear();
+    forgetAll();
   }
   signedIn = null;
 });
 
-/** What the editor under key kept when the session ended, if this is the same server and user. */
+/** What the editor under key kept when the session ended, if this is the same server and user, within RESCUE_TTL_MS. */
 export function peekRescue<T>(key: string): T | undefined {
+  purge();
   const s = currentSession();
   const r = rescued.get(key);
   if (s === null || r === undefined || r.server !== s.server.url || r.user !== s.user) return undefined;
@@ -159,6 +201,17 @@ export function peekRescue<T>(key: string): T | undefined {
 /** Forgets what key kept, once its editor has taken it. */
 export function dropRescue(key: string): void {
   rescued.delete(key);
+  purge();
+}
+
+/**
+ * The page the user landed on after signing in (the shell calls it as it
+ * mounts): a draft kept on another page is dropped, since its editor is
+ * not there to take it (m9).
+ */
+export function settleRescues(path: string): void {
+  for (const [k, r] of rescued) if (r.page !== '' && r.page !== path) rescued.delete(k);
+  purge();
 }
 
 /**

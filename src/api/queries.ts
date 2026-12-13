@@ -68,11 +68,11 @@ export function keyOf(
   return [s.server.url, s.user, ...tail];
 }
 
-/** Marks every query under tail stale for the current session. */
-export function invalidate(tail: QueryKeyTail): Promise<void> {
+/** Marks every query under tail stale for the current session, in client (the app's by default). */
+export function invalidate(tail: QueryKeyTail, client: QueryClient = queryClient): Promise<void> {
   const s = currentSession();
   if (s === null) return Promise.resolve();
-  return queryClient.invalidateQueries({ queryKey: keyOf(s, tail) });
+  return client.invalidateQueries({ queryKey: keyOf(s, tail) });
 }
 
 const seg = encodeURIComponent;
@@ -137,7 +137,6 @@ function useVersioned<T>(tail: QueryKeyTail, path: string): UseQueryResult<Versi
   });
 }
 
-export type Me = Got<'/api/v1/me'>;
 export type StreamList = Got<'/api/v1/streams'>;
 export type StatusList = Got<'/api/v1/status'>;
 export type Stream = Got<'/api/v1/streams/{name}'>;
@@ -150,7 +149,6 @@ export type VodListing = Got<'/api/v1/vod/{mount}/files'>;
 export type ConfigStatus = Got<'/api/v1/config/status'>;
 export type Webhooks = Got<'/api/v1/webhooks'>;
 
-export const useMe = () => useApi<Me>(['me'], '/api/v1/me');
 export const useStreams = (o?: ReadOptions) => useApi<StreamList>(['streams'], '/api/v1/streams', o);
 export const useStatuses = (o?: ReadOptions) => useApi<StatusList>(['status'], '/api/v1/status', o);
 export const useStream = (name: string) => useVersioned<Stream>(['stream', name], `/api/v1/streams/${seg(name)}`);

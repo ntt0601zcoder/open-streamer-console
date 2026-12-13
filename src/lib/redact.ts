@@ -51,14 +51,21 @@ export function secretName(name: string, afterStreamIdMark = false): boolean {
   );
 }
 
-// userinfo: scheme://<anything but / ? # @>@
-const USERINFO = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#@]*@/;
+// userinfo: scheme://…@, to the last @ before the first / ? or #, so a
+// password that holds an @ (rtmp://user:p@ss@host/) is masked whole.
+const USERINFO = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/;
 // name=value, where the name starts the text or follows a separator, raw
-// or percent-escaped, and the value runs to the next separator. That
+// or percent-escaped, and the value runs to the next raw separator. That
 // covers a query, a path, a fragment and an SRT stream ID raw or escaped
 // (?streamid=#!::r=a/b?token=t,m=publish).
-const PAIR =
-  /(^|[?&,;:#/]|%3[Ff]|%26|%2[Cc]|%3[Bb]|%3[Aa]|%23|%2[Ff])([A-Za-z0-9_.-]+)(=|%3[Dd])((?:(?!%26|%2[Cc]|%3[Bb]|%23|%3[Ff])[^&,;#?\s])*)/g;
+const PAIR = /(^|[?&,;:#/]|%3[Ff]|%26|%2[Cc]|%3[Bb]|%3[Aa]|%23|%2[Ff])([A-Za-z0-9_.-]+)(=|%3[Dd])([^&,;#?\s]*)/g;
+// An escaped separator ends a value only inside a stream ID, where the
+// pairs themselves are escaped (%26 and the rest). Elsewhere it is part of
+// the value: ?password=a%26b is masked whole.
+const ESCAPED_SEP = /%26|%2[Cc]|%3[Bb]|%23|%3[Ff]/;
+// A bare name=value in text that is no URL ("token=abc"): the name follows
+// the start of the text or a character that cannot be in a name.
+const BARE_PAIR = /(^|[^A-Za-z0-9_.%-])([A-Za-z0-9_.-]+)=([^\s&,;"'<>]*)/g;
 // The start of an SRT access-control stream ID, #!::, raw or escaped.
 const STREAMID_MARK = /(#|%23)(?:!|%21)(?::|%3[Aa]){2}/g;
 // MediaMTX's stream ID, read:<path>:<user>:<pass> or publish:…, raw or
@@ -83,9 +90,10 @@ function streamIdRegions(s: string): [number, number][] {
 }
 
 /**
- * u with every secret value masked (R-CN9), as the server's redact.URL
- * judges a secret:
- * - the userinfo, whole;
+ * u with every secret value masked (R-CN9). It is a second layer: the
+ * server redacts first, and its redact.URL is stricter. This takes the
+ * same secret names (secretName) and masks:
+ * - the userinfo, whole, to its last @;
  * - the value of each pair whose name is a credential (secretName: token=,
  *   passphrase=, wmsAuthSign=, …), in the query, the path, the fragment and
  *   an SRT stream ID, raw or escaped; after #!:: also s=;
@@ -108,8 +116,12 @@ export function redactUrl(u: string): string {
     const nameAt = m.index + sep.length;
     const marked = regions.some(([a, b]) => nameAt > a && nameAt < b);
     if (secretName(name, marked)) {
+      let value = whole.slice(valueAt - m.index);
+      const cut = marked ? value.search(ESCAPED_SEP) : -1;
+      if (cut >= 0) value = value.slice(0, cut);
       out += s.slice(at, valueAt) + MASK;
-      at = m.index + whole.length;
+      at = valueAt + value.length;
+      re.lastIndex = at;
     } else {
       // A plain value is read again: a pair may hide inside it (r=live/token=t).
       re.lastIndex = valueAt;
@@ -118,7 +130,27 @@ export function redactUrl(u: string): string {
   return out + s.slice(at);
 }
 
-/** Every URL in free text, passed through redactUrl (R-CN9: every message shown is redacted). */
+const URL_IN_TEXT = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
+
+/** A bare name=value outside any URL, its value masked when the name is a secret's. */
+function redactBare(text: string): string {
+  return text.replace(BARE_PAIR, (whole, pre: string, name: string) =>
+    secretName(name) ? `${pre}${name}=${MASK}` : whole,
+  );
+}
+
+/**
+ * Every URL in free text passed through redactUrl, and every bare
+ * name=value outside them whose name is a secret's masked too ("token=abc"
+ * becomes "token=xxxxx") (R-CN9: every message shown is redacted).
+ */
 export function redactText(s: string): string {
-  return s.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, (u) => redactUrl(u));
+  let out = '';
+  let at = 0;
+  for (const m of s.matchAll(URL_IN_TEXT)) {
+    const i = m.index ?? 0;
+    out += redactBare(s.slice(at, i)) + redactUrl(m[0]);
+    at = i + m[0].length;
+  }
+  return out + redactBare(s.slice(at));
 }

@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { signOut } from '../api/session';
+import { signInForTest } from '../test/http';
 import { TOAST_MS, ToastProvider, useAnnounce, useToast } from './Toasts';
 
 function Pusher() {
@@ -93,5 +95,33 @@ describe('Toasts', () => {
   it('useToast outside the provider is an error', () => {
     vi.spyOn(globalThis, 'reportError').mockImplementation(() => {});
     expect(() => render(<Bare />)).toThrow(/ToastProvider/);
+  });
+
+  it('a sign-out clears every toast, its timers and the announcement (I2)', async () => {
+    await signInForTest();
+    const user = userEvent.setup();
+    const st = vi.spyOn(globalThis, 'clearTimeout');
+    render(
+      <ToastProvider>
+        <Pusher />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'ok' }));
+    await user.click(screen.getByRole('button', { name: 'err' }));
+    await user.click(screen.getByRole('button', { name: 'say' }));
+    const region = document.querySelector('[aria-live]') as HTMLElement;
+    expect(region).toHaveTextContent('Saved: applied as live');
+    const before = st.mock.calls.length;
+    act(() => signOut('idle'));
+    expect(region).toHaveTextContent(/^$/);
+    expect(region.querySelectorAll('.toast')).toHaveLength(0);
+    // The ok toast's dismiss timer went with it.
+    expect(st.mock.calls.length).toBe(before + 1);
+    // A later sign-in starts empty, and new toasts show as before.
+    await signInForTest();
+    expect(region).toHaveTextContent(/^$/);
+    await user.click(screen.getByRole('button', { name: 'ok' }));
+    expect(region).toHaveTextContent('Saved: applied as live');
+    signOut('user');
   });
 });

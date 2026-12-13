@@ -6,10 +6,10 @@ import type { Session } from '../api/session';
 import { useLiveFeed } from '../features/events/useLiveFeed';
 import { Login } from '../pages/Login';
 import { ToastProvider } from '../ui/Toasts';
-import { useHashRoute } from './hashLocation';
+import { splitHash, useHashRoute } from './hashLocation';
 import { restartIdle, stopIdle } from './idleControl';
 import { clearKeptRoute } from './kept';
-import { useLeaveGuardHost } from './leaveGuard';
+import { settleRescues, useLeaveGuardHost } from './leaveGuard';
 import { Nav } from './Nav';
 import { Go, GoAfterSignIn, RequireRole, ToLogin } from './RequireRole';
 import { landingFor, matchPath } from './routes';
@@ -48,10 +48,13 @@ function Screen() {
   const session = useSession();
   const [location] = useLocation();
 
+  // Keyed by who is signed in, not by the session object: refreshSession
+  // replaces that object, and must not count as input for the idle timer.
+  const who = session === null ? null : `${session.server.url}\n${session.user}`;
   useEffect(() => {
-    if (session === null) stopIdle();
+    if (who === null) stopIdle();
     else restartIdle();
-  }, [session]);
+  }, [who]);
 
   const onLogin = location === '/login';
   useEffect(() => {
@@ -76,9 +79,12 @@ function Shell({ session }: { session: Session }) {
   const first = useRef(true);
   const m = matchPath(location);
 
-  // Signed in and past GoAfterSignIn: the kept route has served its purpose.
+  // Signed in and past GoAfterSignIn: the kept route has served its purpose, and a draft
+  // kept on another page than this one has no editor to take it (m9).
+  const landing = useRef(location);
   useEffect(() => {
     clearKeptRoute();
+    settleRescues(splitHash(`#${landing.current}`)[0]);
   }, []);
 
   const title = m === null ? 'No page here' : m.route.title(m.params);

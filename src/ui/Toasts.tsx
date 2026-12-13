@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { onSession } from '../api/session';
 import { redactText } from '../lib/redact';
 import { Icon } from './icons';
 
@@ -22,6 +23,7 @@ const ToastCtx = createContext<Ctx | null>(null);
  * The console's one aria-live="polite" region (R-CN16): toasts, and
  * announcements of async results that need no toast (useAnnounce).
  * Errors that block a view use ErrorBanner (role="alert") instead.
+ * Every sign-out (user, idle, expired, switch) empties it.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<{ id: number; text: string; tone: ToastTone }[]>([]);
@@ -57,11 +59,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setSaid((s) => (s === text ? `${text}\u00a0` : text));
   }, []);
 
+  // Sign-out clears everything (R-CN7): no toast or announcement of one
+  // session is left on the login page, or carried into the next session.
   useEffect(() => {
     const t = timers.current;
-    return () => {
+    const clearAll = () => {
       for (const id of t.values()) clearTimeout(id);
       t.clear();
+    };
+    const off = onSession((s) => {
+      if (s !== null) return;
+      clearAll();
+      setToasts([]);
+      setSaid('');
+    });
+    return () => {
+      off();
+      clearAll();
     };
   }, []);
 

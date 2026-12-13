@@ -2,14 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, Router, useLocation } from 'wouter';
 import { currentSession, type Session, signOut } from '../api/session';
 import { signInAs } from '../test/render';
 import { ToastProvider } from '../ui/Toasts';
 import { navigateHash, navigateNow, useHashRoute } from './hashLocation';
 import { peekSignOutReason } from './kept';
-import { LeaveGuardHost, peekRescue, requestLeave, useLeaveGuard } from './leaveGuard';
+import { LeaveGuardHost, peekRescue, RESCUE_TTL_MS, requestLeave, settleRescues, useLeaveGuard } from './leaveGuard';
 import { Slate } from './Slate';
 
 const ASK = { title: 'Leave without saving?', body: 'Your edits to cam1 are not saved.' };
@@ -176,6 +176,43 @@ describe('the leave guard', () => {
     // As another user they are gone.
     signOut('expired');
     await signInAs('editor', undefined, { name: 'bob' });
+    expect(peekRescue('test')).toBeUndefined();
+  });
+
+  it('a rescued draft is dropped after an hour (m9)', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    mount(session);
+    act(() => signOut('expired'));
+    expect(RESCUE_TTL_MS).toBe(60 * 60_000);
+    now += RESCUE_TTL_MS - 1;
+    await signInAs('editor');
+    expect(peekRescue('test')).toEqual({ draft: 'mine' });
+    now += 1;
+    expect(peekRescue('test')).toBeUndefined();
+  });
+
+  it('the hour runs on a timer too, so an unclaimed draft leaves memory (m9)', async () => {
+    mount(session);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      act(() => signOut('idle'));
+      vi.advanceTimersByTime(RESCUE_TTL_MS);
+      vi.useRealTimers();
+      await signInAs('editor');
+      expect(peekRescue('test')).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('signing in again and landing elsewhere drops the draft; landing on its page keeps it (m9)', async () => {
+    mount(session);
+    act(() => signOut('expired'));
+    await signInAs('editor');
+    settleRescues('/edit');
+    expect(peekRescue('test')).toEqual({ draft: 'mine' });
+    settleRescues('/streams');
     expect(peekRescue('test')).toBeUndefined();
   });
 

@@ -1,4 +1,4 @@
-import { bindSession, type Credential, retryAfterOf } from './client';
+import { api, bindSession, type Credential, retryAfterOf } from './client';
 import type { components } from './schema';
 import { anySignal } from './signals';
 
@@ -142,7 +142,7 @@ function superseded(): DOMException {
 
 /**
  * Signs in to server with GET /api/v1/me (R-CN7): Basic, credentials
- * 'omit', cache 'no-store', a 10 s timeout and no X-Requested-By. On 200
+ * 'omit', cache 'no-store', redirect 'error', a 10 s timeout and no X-Requested-By. On 200
  * the credential is kept in memory and the session is published, unless a
  * later signIn or a signOut began meanwhile: then nothing changes and it
  * rejects with an AbortError. signal cancels it the same way, with its
@@ -178,6 +178,8 @@ export async function signIn(
       headers: { Authorization: header },
       credentials: 'omit',
       cache: 'no-store',
+      // The API never redirects: a 30x must not take the password to another origin (m5).
+      redirect: 'error',
       signal: signal === undefined ? timeout : anySignal([signal, timeout]),
     });
   } catch {
@@ -247,11 +249,55 @@ export function signOut(reason: SignOutReason): void {
   notify(reason);
 }
 
+// Each refreshSession takes the next number; only the latest commits.
+let refreshes = 0;
+
+/** Whether a and b say the same of the user and the server: role, mint list, version and endpoints. */
+function sameSession(a: Session, b: Session): boolean {
+  return (
+    a.role === b.role &&
+    a.version === b.version &&
+    JSON.stringify(a.streams) === JSON.stringify(b.streams) &&
+    JSON.stringify(a.endpoints) === JSON.stringify(b.endpoints)
+  );
+}
+
+/**
+ * Reads GET /api/v1/me again with the held credential (I3) and, when the
+ * role, the mint list, the version or the endpoints changed, replaces the
+ * session (same server and user) and notifies. A config apply can demote
+ * the user, and a restart can move the listeners; the live feed calls this
+ * on a reset, on config.applied and server.started, and on each return to
+ * open. It never rejects: a failure keeps the session as it is, except a
+ * 401, which signs out as every request's does. A sign-out, a new sign-in
+ * or a later refresh while it waits drops its answer.
+ */
+export async function refreshSession(): Promise<void> {
+  const cred = credential;
+  if (cred === null || session === null) return;
+  const mine = ++refreshes;
+  let me: unknown;
+  try {
+    me = (await api<unknown>('/api/v1/me')).data;
+  } catch {
+    return;
+  }
+  if (mine !== refreshes || credential !== cred || session === null) return;
+  const next = sessionOf(session.server, me);
+  if (next === null || next.user !== session.user || sameSession(session, next)) return;
+  session = next;
+  notify();
+}
+
 export function currentSession(): Session | null {
   return session;
 }
 
-/** Calls cb on every sign-in (with the session) and sign-out (null and the reason); returns the unsubscribe. */
+/**
+ * Calls cb on every sign-in and every change refreshSession makes (with the
+ * session), and on every sign-out (null and the reason); returns the
+ * unsubscribe.
+ */
 export function onSession(cb: (s: Session | null, reason?: SignOutReason) => void): () => void {
   listeners.add(cb);
   return () => {
