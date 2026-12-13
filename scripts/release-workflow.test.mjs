@@ -14,6 +14,19 @@ const rel = read('release.yml');
 const gate = read('release-gate.yml');
 const ci = read('ci.yml');
 
+// The actions the workflows may use: the four pins of Global Constraints,
+// each with its version comment, and the called CI.
+const PINS = [
+  'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+  'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0',
+  'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2',
+  'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+  './.github/workflows/ci.yml',
+];
+
+// ifs(text): every "if:" line, whole, in file order.
+const ifs = (text) => text.split('\n').filter((l) => /^\s+(- )?if:/.test(l));
+
 // job(text, name): the lines of one job, from "  <name>:" to the next line
 // that starts with two spaces and a letter. A missing job throws, so no
 // assertion on it can pass for want of text.
@@ -37,13 +50,20 @@ describe('job()', () => {
 
 describe('release.yml', () => {
   it('runs on a push to release and by hand, never on a tag', () => {
-    expect(rel).toMatch(/^on:\n {2}push:\n {4}branches: \[release\]\n {2}workflow_dispatch:\n/m);
+    expect(rel).toMatch(/^on:\n {2}push:\n {4}branches: \[release\]\n {2}workflow_dispatch:\n\n/m);
+    expect(rel.match(/^"?on"?:/gm)).toHaveLength(1);
     expect(rel).not.toMatch(/^\s+tags:/m);
   });
   it('is read-only except publish', () => {
-    expect(rel).toMatch(/^permissions:\n {2}contents: read\n/m);
+    // Two permissions blocks: the top one reads contents and nothing else,
+    // publish's writes contents and nothing else. No other job has one, so
+    // every other job inherits the top one; no write-all, no other scope.
+    expect(rel.match(/permissions/g)).toHaveLength(2);
+    expect(rel).toMatch(/^permissions:\n {2}contents: read\n\n/m);
+    expect(job(rel, 'publish')).toMatch(/\n {4}permissions:\n {6}contents: write\n {4}steps:\n/);
     expect(rel.match(/contents: write/g)).toHaveLength(1);
-    expect(job(rel, 'publish')).toMatch(/permissions:\n {6}contents: write\n/);
+    expect(rel.match(/: *write\b/g)).toHaveLength(1);
+    expect(rel + gate).not.toMatch(/write-all|read-all/);
   });
   it('never cancels a release', () => {
     expect(rel).toContain(
@@ -58,7 +78,7 @@ describe('release.yml', () => {
     expect(job(rel, 'publish')).toMatch(
       /- if: needs\.plan\.outputs\.todo == 'true'\n\s+uses: actions\/download-artifact@/,
     );
-    expect(job(rel, 'rehearse')).toContain("if: github.event_name == 'workflow_dispatch'");
+    expect(job(rel, 'rehearse').split('\n')).toContain("    if: github.event_name == 'workflow_dispatch'");
     expect(job(rel, 'rehearse')).toContain('RELEASE_DRY_RUN: "1"');
     expect(job(rel, 'rehearse')).not.toContain('contents: write');
   });
@@ -74,7 +94,7 @@ describe('release.yml', () => {
     expect(rel.match(/persist-credentials: false/g)).toHaveLength(checkouts);
   });
   it('skips the build when plan says there is nothing to do', () => {
-    expect(job(rel, 'ci')).toContain("if: needs.plan.outputs.todo == 'true'");
+    expect(job(rel, 'ci').split('\n')).toContain("    if: needs.plan.outputs.todo == 'true'");
     expect(job(rel, 'build')).toContain('needs: [plan, ci]');
     expect(job(rel, 'rehearse')).not.toContain('RELEASE_TODO');
   });
@@ -109,6 +129,20 @@ describe('release.yml wiring', () => {
       expect(j).toContain('run: sh scripts/release/publish.sh "$RUNNER_TEMP/release"');
     }
   });
+  it('has these conditions and no other, each whole', () => {
+    // build has none: it runs only when ci succeeded, and ci only when
+    // plan has something to do.
+    expect(ifs(rel)).toEqual([
+      "    if: needs.plan.outputs.todo == 'true'",
+      "    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/release' && needs.plan.result == 'success' && (needs.plan.outputs.todo != 'true' || needs.build.result == 'success') }}",
+      "      - if: needs.plan.outputs.todo == 'true'",
+      "    if: github.event_name == 'workflow_dispatch'",
+    ]);
+    expect(ifs(job(rel, 'ci'))).toHaveLength(1);
+    expect(ifs(job(rel, 'publish'))).toHaveLength(2);
+    expect(ifs(job(rel, 'rehearse'))).toHaveLength(1);
+    expect(ifs(gate)).toEqual([]);
+  });
   it('gives the token only to the two steps that call gh, never as a secret', () => {
     expect(rel.match(/GH_TOKEN: \$\{\{ github\.token \}\}/g)).toHaveLength(2);
     expect(rel.match(/GH_TOKEN/g)).toHaveLength(2);
@@ -140,11 +174,13 @@ describe('release-gate.yml', () => {
     expect(g).toContain('persist-credentials: false');
     expect(g).toContain('RELEASE_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}');
     expect(g).toContain('run: sh scripts/release/plan.sh --pr');
-    expect(gate).toMatch(/^permissions:\n {2}contents: read\n/m);
-    expect(gate).not.toMatch(/contents: write|GH_TOKEN|pull_request_target/);
+    expect(gate.match(/permissions/g)).toHaveLength(1);
+    expect(gate).toMatch(/^permissions:\n {2}contents: read\n\n/m);
+    expect(gate).not.toMatch(/: *write\b|GH_TOKEN|pull_request_target/);
   });
   it('runs on pull requests into release only, as release-gate', () => {
-    expect(gate).toMatch(/^on:\n {2}pull_request:\n {4}branches: \[release\]\n/m);
+    expect(gate).toMatch(/^on:\n {2}pull_request:\n {4}branches: \[release\]\n\n/m);
+    expect(gate.match(/^"?on"?:/gm)).toHaveLength(1);
     expect(gate).toMatch(/^ {2}release-gate:\n/m);
   });
   it('passes the source through env, never inside a script', () => {
@@ -159,10 +195,13 @@ describe('release-gate.yml', () => {
 });
 
 describe('both', () => {
-  it('pin every action by commit', () => {
-    for (const m of (rel + gate).matchAll(/uses: (\S+)/g)) {
-      if (!m[1].startsWith('./')) expect(m[1]).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
-    }
+  it('pin every action by commit, at the four pins of Global Constraints', () => {
+    const uses = [...(rel + gate).matchAll(/uses:(.*)$/gm)].map((m) => m[1]);
+    expect(uses.length).toBeGreaterThan(0);
+    for (const u of uses) expect(PINS.map((p) => ` ${p}`)).toContain(u);
+  });
+  it('check out the commit of the run, from this repository', () => {
+    expect(rel + gate).not.toMatch(/^\s+(ref|repository):/m);
   });
   it('know no release candidate', () => {
     expect(rel + gate).not.toMatch(/-rc|prerelease=|check-tag|ref_name/);
