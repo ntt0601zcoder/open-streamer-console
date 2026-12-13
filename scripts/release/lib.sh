@@ -103,9 +103,9 @@ minor_of() {
 
 gh_try() {
 	if [ -n "${RELEASE_WORK-}" ]; then
-		_gt_err=$(mktemp "$RELEASE_WORK/gh.XXXXXX") || fail 'GitHub could not be read'
+		_gt_err=$(mktemp "$RELEASE_WORK/gh.XXXXXX" 2>/dev/null) || fail 'GitHub could not be read'
 	else
-		_gt_err=$(mktemp) || fail 'GitHub could not be read'
+		_gt_err=$(mktemp 2>/dev/null) || fail 'GitHub could not be read'
 	fi
 	if _gt_out=$(gh "$@" 2>"$_gt_err"); then
 		rm -f -- "${_gt_err:?}"

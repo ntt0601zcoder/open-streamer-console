@@ -51,7 +51,7 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 # One work directory (0700) for gh's stderr, removed on any exit: a refusal,
 # a failure or a cancelled run (TERM, INT, HUP).
-work=$(mktemp -d) || fail 'a work directory cannot be made'
+work=$(mktemp -d 2>/dev/null) || fail 'a work directory cannot be made'
 trap 'rm -rf "${work:?}"' EXIT
 trap 'exit 1' HUP INT TERM
 chmod 0700 "$work"
@@ -203,7 +203,7 @@ for id in $drafts; do
 done
 
 # P9. Only the HTTP status of gh's stderr is shown.
-err=$(mktemp "$work/create.XXXXXX") || fail 'GitHub refused the release: nothing is published'
+err=$(mktemp "$work/create.XXXXXX" 2>/dev/null) || fail 'GitHub refused the release: nothing is published'
 if ! gh release create "$tag" "$dist"/* --repo "$GH_REPO" --target "$sha" --prerelease --latest=false \
 	--title "$tag" --notes-file "$dir/notes/NOTES.md" >/dev/null 2>"$err"; then
 	status=$(sed -n 's/.*(HTTP \([0-9][0-9][0-9]\)).*/\1/p' "$err" | head -n 1)

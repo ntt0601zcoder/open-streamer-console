@@ -46,6 +46,10 @@ LAST=$(printf '%s\n' "$ASSETS" | tail -n 1)
 
 # The fake first on PATH, the trap second; no credentials anywhere.
 mkdir -p "$T/fakebin" "$T/trapbin" "$T/gh-config" "$T/tmp"
+# RUN_TMP: the TMPDIR of pub and lib; only the TMPDIR rows change it.
+# RUN_BIN: the gh pub runs, the fake but in work-gone.
+RUN_TMP=$T/tmp
+RUN_BIN=$T/fakebin
 printf '#!/bin/sh\nexec sh "%s/fake-gh.sh" "$@"\n' "$SCRIPTS" >"$T/fakebin/gh"
 printf '#!/bin/sh\necho "$*" >>"%s/real-gh-ran"\nexit 99\n' "$T" >"$T/trapbin/gh"
 chmod 0755 "$T/fakebin/gh" "$T/trapbin/gh"
@@ -91,7 +95,7 @@ fake() {
 # pub [DIR]: runs publish.sh DIR (default T/rel); sets CODE, OUT, ERR and
 # CALLS, the fake's write log.
 pub() {
-	if env TMPDIR="$T/tmp" PATH="$T/fakebin:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" "${1-$T/rel}" >"$T/pub.out" 2>"$T/pub.err"; then
+	if env TMPDIR="$RUN_TMP" PATH="$RUN_BIN:$T/trapbin:$PATH" sh "$SCRIPTS/publish.sh" "${1-$T/rel}" >"$T/pub.out" 2>"$T/pub.err"; then
 		CODE=0
 	else
 		CODE=$?
@@ -621,7 +625,7 @@ wantc dry-run-empty 1 'release: RELEASE_DRY_RUN is neither 1 nor unset' ''
 # lib ARGS...: runs ARGS in a subshell that sourced lib.sh, with the fake on
 # PATH; sets CODE, OUT, ERR.
 lib() {
-	if env TMPDIR="$T/tmp" PATH="$T/fakebin:$T/trapbin:$PATH" sh -c '. "$1/lib.sh"; shift; "$@"' sh "$SCRIPTS" "$@" >"$T/lib.out" 2>"$T/lib.err"; then
+	if env TMPDIR="$RUN_TMP" PATH="$T/fakebin:$T/trapbin:$PATH" sh -c '. "$1/lib.sh"; shift; "$@"' sh "$SCRIPTS" "$@" >"$T/lib.out" 2>"$T/lib.err"; then
 		CODE=0
 	else
 		CODE=$?
@@ -718,6 +722,62 @@ stage
 env_set GH_REPO x/y
 lib gh_try api repos/o/r/git/ref/heads/release --jq .object.sha
 want gh-other-repo 1 '' "$UNREAD"
+
+# A TMPDIR that is missing or not writable: mktemp's own message names the
+# directory, so only the release: line is printed.
+ROW=tmpdir-missing
+stage
+RUN_TMP=$T/nosuch
+pub
+RUN_TMP=$T/tmp
+wantc tmpdir-missing 1 'release: a work directory cannot be made' ''
+
+ROW=tmpdir-readonly
+stage
+mkdir -p "$T/ro"
+chmod 0500 "$T/ro"
+if [ -w "$T/ro" ]; then
+	ok 'tmpdir-readonly (skipped: root writes to a 0500 directory)'
+else
+	RUN_TMP=$T/ro
+	pub
+	RUN_TMP=$T/tmp
+	wantc tmpdir-readonly 1 'release: a work directory cannot be made' ''
+fi
+chmod 0700 "$T/ro"
+
+# lib.sh alone, outside publish.sh: its gh stderr file goes in TMPDIR.
+ROW=lib-tmpdir-missing
+stage
+fake tag-v2.0.1 "commit $SHA1"
+RUN_TMP=$T/nosuch
+lib gh_tag v2.0.1
+RUN_TMP=$T/tmp
+want lib-tmpdir-missing 1 '' "$UNREAD"
+
+# Under publish.sh: in RELEASE_WORK.
+ROW=lib-work-missing
+stage
+fake tag-v2.0.1 "commit $SHA1"
+env_set RELEASE_WORK "$T/nosuch"
+lib gh_tag v2.0.1
+env_clear RELEASE_WORK
+want lib-work-missing 1 '' "$UNREAD"
+
+# The work directory gone before the create (the DELETE of a draft is the
+# last gh call before it): the create's mktemp fails, and only the release:
+# line is printed.
+ROW=work-gone
+stage
+fake releases "8 true false v2.0.1"
+mkdir -p "$T/gonebin"
+# shellcheck disable=SC2016 # the $ is for the stand-in, not for printf
+printf '#!/bin/sh\nsh "%s/fake-gh.sh" "$@"\nc=$?\nif [ "$2" = -X ] && [ "$3" = DELETE ]; then\n\td="%s/tmp"\n\trm -rf "${d:?}"/tmp.*\nfi\nexit "$c"\n' "$SCRIPTS" "$T" >"$T/gonebin/gh"
+chmod 0755 "$T/gonebin/gh"
+RUN_BIN=$T/gonebin
+pub
+RUN_BIN=$T/fakebin
+wantc work-gone 1 'release: GitHub refused the release: nothing is published' 'DELETE 8'
 
 # A run cancelled while gh runs (the runner signals every process of the
 # step): the gh stand-in writes to stderr, then sends TERM to its parent, the
