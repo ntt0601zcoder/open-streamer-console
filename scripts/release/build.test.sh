@@ -366,6 +366,24 @@ for row in 'rc|v2.0.1-rc.1' 'no-v|2.0.1' 'empty|'; do
 	want "build-bad-tag-${row%%|*}" 1 '' "$F1"
 done
 
+# An OUT that cannot be made: only the release: line, never mkdir's own
+# message (GNU mkdir names the path).
+build_dir
+mkdir -p "$T/ro"
+chmod 0500 "$T/ro"
+if [ -w "$T/ro" ]; then
+	ok 'build-out-unwritable (skipped: root writes to a 0500 directory)'
+else
+	build v2.0.1 "$T/ro/out"
+	want build-out-unwritable 1 '' 'release: OUT/dist and OUT/notes cannot be made'
+	if [ -z "$(go_log)" ]; then
+		ok build-out-unwritable-no-go
+	else
+		bad build-out-unwritable-no-go "[$(go_log)]"
+	fi
+fi
+chmod 0700 "$T/ro"
+
 build_dir
 build v2.0.1
 want build-usage 2 '' 'usage: sh scripts/release/build.sh TAG OUT'

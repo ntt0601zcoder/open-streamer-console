@@ -33,7 +33,9 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 is_final "$tag" || fail 'the version is not vMAJOR.MINOR.PATCH'
 
-mkdir -p -- "$out/dist" "$out/notes"
+# mkdir's own message is not shown: GNU mkdir names the path.
+mkdir -p -- "$out/dist" "$out/notes" 2>/dev/null ||
+	fail 'OUT/dist and OUT/notes cannot be made'
 dist=$out/dist
 
 # pack.sh prints the tarball's path, a host path: it is not shown. Its own
