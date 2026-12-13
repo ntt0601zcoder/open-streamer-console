@@ -19,7 +19,7 @@ checked out there (during M6b, the `m6b/impl` worktree). `scripts/e2e-local.sh`:
 
 1. builds `site/` in `node:<.nvmrc>-bookworm` unless it is newer than every source;
 2. builds `openstreamer`, `osconsole` and `e2e/harness` in
-   `golang:1.26.11-bookworm` into `.e2e-bin/` (Go's caches go to
+   `golang:1.26.12-bookworm` into `.e2e-bin/` (Go's caches go to
    `OSC_E2E_CACHE`, by default `~/.cache/open-streamer-console-e2e`);
 3. runs the harness on the host, which writes `.e2e-bin/e2e-env.json`;
 4. runs `npx playwright test` in the pinned image with that file;
