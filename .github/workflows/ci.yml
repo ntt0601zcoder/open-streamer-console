@@ -4,7 +4,8 @@ name: CI
 # (go, e2e) download it and never rebuild it (I-10). Its steps are the `ci`
 # npm script's, in the same order, ending with scripts/pack.sh run twice
 # (M-12) and the release scripts' tests.
-# release.yml calls this workflow on a tag, so a release runs the same jobs.
+# release.yml calls this workflow on the merge commit at the head of release,
+# so a release runs the same jobs.
 # Actions are pinned by commit, at the newest release at least 14 days old
 # when pinned, with the version beside it.
 
@@ -18,8 +19,11 @@ on:
 permissions:
   contents: read
 
+# In a call from release.yml, github.workflow and github.event_name are the
+# caller's (Release, push or workflow_dispatch), so a release's CI, a
+# rehearsal's and main's own CI never cancel one another.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
