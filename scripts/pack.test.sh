@@ -211,7 +211,13 @@ else
 fi
 refuse_with "a directory with the tarball's name that holds site.tar.gz/" 'pack: OUTDIR: open-streamer-console-v1-site.tar.gz is a directory' \
 	sh "$pack" v1 "$tmp/o5" "$root"
-if [ -z "$(find "$tmp/o1" "$tmp/o4" "$tmp/o5" -name '.pack-*')" ]; then ok "no work directory is left behind"; else bad "a work directory is left behind"; fi
+# A VERSION that makes the tarball's name longer than a file name may be:
+# -d is false, and mv's own message names the path.
+mkdir -p "$tmp/o6"
+refuse_with "a VERSION too long for a file name" 'pack: OUTDIR: the tarball cannot be written' \
+	sh "$pack" "v$(printf '%0240d' 1)" "$tmp/o6" "$root"
+
+if [ -z "$(find "$tmp/o1" "$tmp/o4" "$tmp/o5" "$tmp/o6" -name '.pack-*')" ]; then ok "no work directory is left behind"; else bad "a work directory is left behind"; fi
 
 if [ "$failures" -ne 0 ]; then
 	echo "pack.test.sh: $failures failed" >&2
