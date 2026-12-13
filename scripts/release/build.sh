@@ -39,6 +39,14 @@ mkdir -p -- "$out/dist" "$out/notes" 2>/dev/null ||
 # mkdir -p succeeds on a directory that exists but cannot be written; the
 # later writes' messages (pack.sh's mktemp, the notes' redirection) name it.
 [ -w "$out/dist" ] && [ -w "$out/notes" ] || fail 'OUT/dist and OUT/notes cannot be written'
+# The shell's message for a NOTES.md that cannot be made names the path
+# (OUT/notes cannot be entered; NOTES.md is read-only or a directory), so
+# it is made here with that message dropped. true, not ":": dash exits
+# with status 2 on a failed redirection of a special built-in.
+true 2>/dev/null >"$out/notes/NOTES.md" || fail 'OUT/notes/NOTES.md cannot be written'
+# A dist that can be written but not read would be refused later as one
+# that holds something that is not a file.
+[ -r "$out/dist" ] || fail 'OUT/dist cannot be read'
 dist=$out/dist
 
 # pack.sh prints the tarball's path, a host path: it is not shown. Its own
@@ -70,7 +78,8 @@ else
 fi
 
 # A SHA256SUMS of an earlier run would be hashed into the new one.
-rm -f -- "${dist:?}/SHA256SUMS"
+rm -f -- "${dist:?}/SHA256SUMS" 2>/dev/null ||
+	fail 'SHA256SUMS cannot be written: OUT/dist holds something that is not a file'
 (cd "$dist" && sha256sum -- * >SHA256SUMS) 2>/dev/null ||
 	fail 'SHA256SUMS cannot be written: OUT/dist holds something that is not a file'
 

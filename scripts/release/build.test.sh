@@ -384,6 +384,21 @@ else
 fi
 chmod 0700 "$T/ro"
 
+# refused NAME TEXT: the row NAME wants exit 1 with TEXT alone on stderr, no
+# host path, and no go build: OUT is judged before pack.sh and go run.
+refused() {
+	want "$1" 1 '' "$2"
+	case "$OUT$ERR" in
+	*"$T"*) bad "$1-no-path" "[$OUT] [$ERR]" ;;
+	*) ok "$1-no-path" ;;
+	esac
+	if [ -z "$(go_log)" ]; then
+		ok "$1-no-go"
+	else
+		bad "$1-no-go" "[$(go_log)]"
+	fi
+}
+
 # An OUT/dist or OUT/notes that exists but cannot be written: mkdir -p
 # succeeds on it, so the refusal comes before pack.sh's mktemp or the notes'
 # redirection, whose messages name the path.
@@ -392,17 +407,62 @@ for d in dist notes; do
 	mkdir -p "$T/out/dist" "$T/out/notes"
 	chmod 0500 "$T/out/$d"
 	if [ -w "$T/out/$d" ]; then
+		chmod 0700 "$T/out/$d"
 		ok "build-$d-unwritable (skipped: root writes to a 0500 directory)"
 	else
 		build v2.0.1 "$T/out"
-		want "build-$d-unwritable" 1 '' 'release: OUT/dist and OUT/notes cannot be written'
-		case "$OUT$ERR" in
-		*"$T"*) bad "build-$d-unwritable-no-path" "[$OUT] [$ERR]" ;;
-		*) ok "build-$d-unwritable-no-path" ;;
-		esac
+		chmod 0700 "$T/out/$d"
+		refused "build-$d-unwritable" 'release: OUT/dist and OUT/notes cannot be written'
 	fi
-	chmod 0700 "$T/out/$d"
 done
+
+# A NOTES.md that cannot be made in an OUT/notes that can be written:
+# OUT/notes cannot be entered, or NOTES.md is read-only or a directory. The
+# shell's message for the notes' redirection names the path.
+build_dir
+mkdir -p "$T/out/dist" "$T/out/notes"
+chmod 0200 "$T/out/notes"
+if (cd "$T/out/notes") 2>/dev/null; then
+	chmod 0700 "$T/out/notes"
+	ok 'build-notes-unenterable (skipped: root enters a 0200 directory)'
+else
+	build v2.0.1 "$T/out"
+	chmod 0700 "$T/out/notes"
+	refused build-notes-unenterable 'release: OUT/notes/NOTES.md cannot be written'
+fi
+build_dir
+mkdir -p "$T/out/notes"
+echo old >"$T/out/notes/NOTES.md"
+chmod 0444 "$T/out/notes/NOTES.md"
+if [ -w "$T/out/notes/NOTES.md" ]; then
+	ok 'build-notes-readonly (skipped: root writes to a 0444 file)'
+else
+	build v2.0.1 "$T/out"
+	refused build-notes-readonly 'release: OUT/notes/NOTES.md cannot be written'
+fi
+build_dir
+mkdir -p "$T/out/notes/NOTES.md"
+build v2.0.1 "$T/out"
+refused build-notes-dir 'release: OUT/notes/NOTES.md cannot be written'
+
+# An OUT/dist that can be written but not read: its list cannot be taken.
+build_dir
+mkdir -p "$T/out/dist"
+chmod 0300 "$T/out/dist"
+if [ -r "$T/out/dist" ]; then
+	chmod 0700 "$T/out/dist"
+	ok 'build-dist-unreadable (skipped: root reads a 0300 directory)'
+else
+	build v2.0.1 "$T/out"
+	chmod 0700 "$T/out/dist"
+	refused build-dist-unreadable 'release: OUT/dist cannot be read'
+fi
+
+# A SHA256SUMS that is a directory: rm's own message names the path.
+build_dir
+mkdir -p "$T/out/dist/SHA256SUMS"
+build v2.0.1 "$T/out"
+want build-sums-dir 1 '' 'release: SHA256SUMS cannot be written: OUT/dist holds something that is not a file'
 
 build_dir
 build v2.0.1
