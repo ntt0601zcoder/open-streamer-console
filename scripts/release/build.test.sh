@@ -384,6 +384,26 @@ else
 fi
 chmod 0700 "$T/ro"
 
+# An OUT/dist or OUT/notes that exists but cannot be written: mkdir -p
+# succeeds on it, so the refusal comes before pack.sh's mktemp or the notes'
+# redirection, whose messages name the path.
+for d in dist notes; do
+	build_dir
+	mkdir -p "$T/out/dist" "$T/out/notes"
+	chmod 0500 "$T/out/$d"
+	if [ -w "$T/out/$d" ]; then
+		ok "build-$d-unwritable (skipped: root writes to a 0500 directory)"
+	else
+		build v2.0.1 "$T/out"
+		want "build-$d-unwritable" 1 '' 'release: OUT/dist and OUT/notes cannot be written'
+		case "$OUT$ERR" in
+		*"$T"*) bad "build-$d-unwritable-no-path" "[$OUT] [$ERR]" ;;
+		*) ok "build-$d-unwritable-no-path" ;;
+		esac
+	fi
+	chmod 0700 "$T/out/$d"
+done
+
 build_dir
 build v2.0.1
 want build-usage 2 '' 'usage: sh scripts/release/build.sh TAG OUT'

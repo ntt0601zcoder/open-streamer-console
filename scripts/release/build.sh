@@ -36,6 +36,9 @@ is_final "$tag" || fail 'the version is not vMAJOR.MINOR.PATCH'
 # mkdir's own message is not shown: GNU mkdir names the path.
 mkdir -p -- "$out/dist" "$out/notes" 2>/dev/null ||
 	fail 'OUT/dist and OUT/notes cannot be made'
+# mkdir -p succeeds on a directory that exists but cannot be written; the
+# later writes' messages (pack.sh's mktemp, the notes' redirection) name it.
+[ -w "$out/dist" ] && [ -w "$out/notes" ] || fail 'OUT/dist and OUT/notes cannot be written'
 dist=$out/dist
 
 # pack.sh prints the tarball's path, a host path: it is not shown. Its own
