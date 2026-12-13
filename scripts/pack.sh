@@ -96,5 +96,8 @@ LC_ALL=C tar -C "$work/stage" --format=ustar --null --no-recursion --verbatim-fi
 	--sort=name --hard-dereference --mtime=@0 --owner=0 --group=0 --numeric-owner \
 	-cf "$work/site.tar" || fail "tar failed"
 gzip -n -9 <"$work/site.tar" >"$work/site.tar.gz" || fail "gzip failed"
-mv -f "$work/site.tar.gz" "$out/$name" || fail "OUTDIR: the tarball cannot be written"
+# mv would move the tarball into a directory of that name, or print its own
+# message, which names the path.
+[ ! -d "$out/$name" ] || fail "OUTDIR: $name is a directory"
+mv -f -- "$work/site.tar.gz" "$out/$name" 2>/dev/null || fail "OUTDIR: the tarball cannot be written"
 echo "$out/$name"

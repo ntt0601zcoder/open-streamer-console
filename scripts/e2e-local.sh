@@ -6,7 +6,7 @@
 #      osv2-console-build-<pid>), unless site/ is newer than every source;
 #   2. builds openstreamer (from OSV2_SERVER_DIR, default ../open-streamer,
 #      at whatever is checked out there), osconsole and the harness in
-#      golang:1.26.11-bookworm (osv2-console-gobuild-<pid>), into .e2e-bin/,
+#      golang:1.26.12-bookworm (osv2-console-gobuild-<pid>), into .e2e-bin/,
 #      with Go's caches in OSC_E2E_CACHE (default
 #      ${XDG_CACHE_HOME:-~/.cache}/open-streamer-console-e2e), outside the
 #      tree so that gofmt -l . never walks the module cache;
@@ -30,7 +30,7 @@ UIDGID="$(id -u):$(id -g)"
 
 # The Task 0 image, pinned by digest (the plan's Probe, P6).
 PW_IMAGE='mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579'
-GO_IMAGE='golang:1.26.11-bookworm'
+GO_IMAGE='golang:1.26.12-bookworm'
 NODE_IMAGE="node:$(tr -d '[:space:]' < .nvmrc)-bookworm"
 
 fail() {

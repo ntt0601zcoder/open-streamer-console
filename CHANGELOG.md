@@ -36,7 +36,8 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ### Changed
 
-- **Releases.** A release tag must name a commit on `main`.
+- **Releases.** A release is cut by merging `main` into `release`; it is a
+  pre-release until promoted. Release candidates (`-rc.N`) are gone.
 
 ## v2.0.0 (2026-12-07)
 

@@ -3,9 +3,11 @@ name: CI
 # R-CN17. verify builds the site once, with the Node in .nvmrc; later jobs
 # (go, e2e) download it and never rebuild it (I-10). Its steps are the `ci`
 # npm script's, in the same order, ending with scripts/pack.sh run twice
-# (M-12). release.yml calls this workflow on a tag, so a release runs the
-# same jobs. Actions are pinned by commit, at the newest release at least
-# 14 days old when pinned, with the version beside it.
+# (M-12) and the release scripts' tests.
+# release.yml calls this workflow on the merge commit at the head of release,
+# so a release runs the same jobs.
+# Actions are pinned by commit, at the newest release at least 14 days old
+# when pinned, with the version beside it.
 
 on:
   pull_request:
@@ -17,8 +19,11 @@ on:
 permissions:
   contents: read
 
+# In a call from release.yml, github.workflow and github.event_name are the
+# caller's (Release, push or workflow_dispatch), so a release's CI, a
+# rehearsal's and main's own CI never cancel one another.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -57,6 +62,8 @@ jobs:
       # compared (M-12).
       - name: pack twice, one sha256
         run: npm run pack:check
+      - name: the release scripts
+        run: npm run release:check
       # Hidden files (site/.gitkeep, site/.vite/) stay out of the artifact,
       # which is upload-artifact's default.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -67,8 +74,9 @@ jobs:
           retention-days: 7
 
   # osconsole and internal/serve against the site verify built: vet, gofmt
-  # and the race-enabled tests. The module has no dependencies, so there is
-  # no go.sum and nothing to cache.
+  # and the race-enabled tests, then the release build (build.sh), which
+  # publishes nothing. The module has no dependencies, so there is no go.sum
+  # and nothing to cache.
   go:
     needs: verify
     runs-on: ubuntu-24.04
@@ -95,6 +103,8 @@ jobs:
           fi
       - name: go test -race
         run: go test -race -count=1 ./...
+      - name: the release build (nothing is published)
+        run: sh scripts/release/build.sh "v$(jq -r .version package.json)" "$RUNNER_TEMP/release"
 
   # The end-to-end suite (R-CN17, Task 20) in Task 0's image as the job
   # container (amd64; R-CN20), against a real server: the server repo at
