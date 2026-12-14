@@ -12,6 +12,8 @@ import { deleteStream, kickPublisher, makePermanent, refreshStream } from '../fe
 import { ConfigView } from '../features/streams/config/ConfigView';
 import type { LiveFacts } from '../features/streams/config/values';
 import { DocumentView } from '../features/streams/DocumentView';
+import { HealthBadge } from '../features/streams/HealthBadge';
+import { failedOf, type Health, healthOf, NO_HEALTH, useInputMemos } from '../features/streams/health';
 import { NowCard } from '../features/streams/NowCard';
 import { StateAction } from '../features/streams/StateAction';
 import { StreamGone } from '../features/streams/StreamGone';
@@ -29,11 +31,17 @@ const LIVE = { live: true } as const;
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 const seg = encodeURIComponent;
 
-/** The live read the page shares with its cards: the status, its time, and whether the last read failed. */
+/**
+ * The live read the page shares with its cards: the status, its time,
+ * whether the last read failed, the inputs seen failing and the label
+ * (health.ts, from the input memory the Streams list shares).
+ */
 interface LiveRead {
   status: Status | undefined;
   at: number;
   failed: boolean;
+  inputsFailed: readonly number[];
+  health: Health;
 }
 
 /**
@@ -53,10 +61,15 @@ export function StreamDetail({ name }: { name: string }) {
   const raw = useStream(name);
   const resolved = useResolved(name);
   const status = useStatus(name, LIVE);
+  const memos = useInputMemos();
+  // Noting a read is idempotent, so it may run in render.
+  const memo = status.data === undefined ? undefined : memos.note(status.data);
   const live: LiveRead = {
     status: status.data,
     at: status.dataUpdatedAt,
     failed: status.errorUpdatedAt > status.dataUpdatedAt,
+    inputsFailed: failedOf(status.data, memo),
+    health: status.data === undefined ? NO_HEALTH : healthOf(status.data, memo),
   };
 
   const runtime = is404(raw.error) && status.data?.runtime === true;
@@ -111,13 +124,14 @@ function StreamsLink() {
 }
 
 /**
- * The page header: the name, then the lamp, how long it has been up, the
- * Runtime badge and the template; the role's actions at the end, with the
+ * The page header: the name, then the lamp, Exhausted or Degraded, how
+ * long it has been up, the Runtime badge and the template; the role's actions at the end, with the
  * DVR link first when the stream records and the role may open that page.
  */
 function Head({
   name,
   state,
+  health,
   since,
   template,
   runtime,
@@ -126,6 +140,7 @@ function Head({
 }: {
   name: string;
   state: LampState;
+  health: Health;
   since: string | null | undefined;
   template: string;
   runtime: boolean;
@@ -156,6 +171,7 @@ function Head({
     >
       <div className="sd-meta">
         <StatusLamp state={state} />
+        {state !== 'disabled' && <HealthBadge health={health} />}
         {since !== null && since !== undefined && state !== 'disabled' && (
           <span className="badge sd-uptime" title={`Up since ${formatDateTime(since)}`}>
             {`up ${formatSince(since)}`}
@@ -199,7 +215,7 @@ function Body({
   live: LiveRead;
   runtime: boolean;
 }) {
-  const facts: LiveFacts = { status: live.status, failed: [] };
+  const facts: LiveFacts = { status: live.status, failed: live.inputsFailed };
   return (
     <>
       <div className="row row-cards sd-top">
@@ -215,7 +231,14 @@ function Body({
           )}
         </div>
         <div className="col-xl-4">
-          <NowCard name={name} status={live.status} statusAt={live.at} statusFailed={live.failed} resolved={resolved} />
+          <NowCard
+            name={name}
+            status={live.status}
+            statusAt={live.at}
+            statusFailed={live.failed}
+            failed={live.inputsFailed}
+            resolved={resolved}
+          />
         </div>
       </div>
       <ConfigView name={name} raw={raw} resolved={resolved} live={facts} runtime={runtime} />
@@ -254,6 +277,7 @@ function ConfiguredDetail({
       <Head
         name={name}
         state={stateOf(live.status, raw.disabled === true)}
+        health={live.health}
         since={live.status?.since}
         template={raw.template ?? ''}
         runtime={false}
@@ -401,6 +425,7 @@ function RuntimeDetail({ name, resolved, live }: { name: string; resolved: Strea
       <Head
         name={name}
         state={stateOf(live.status, false)}
+        health={live.health}
         since={live.status?.since}
         template={template}
         runtime

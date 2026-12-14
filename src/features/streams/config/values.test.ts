@@ -186,6 +186,37 @@ describe('viewOf', () => {
     expect(viewOf('inputs', { name: 'a' }, NO_LIVE, EP).empty).toBe('No inputs: the stream has nothing to read.');
   });
 
+  it('an input in live.failed reads Failed unless in use', () => {
+    const s: Stream = { name: 'a', inputs: [{ url: 'u1' }, { url: 'u2' }, { url: 'u3' }] };
+    const cells = (v: SectionView) => {
+      const at = v.table?.columns.findIndex((c) => c.id === 'state') ?? -1;
+      return v.table?.rows.map((r) => r.cells[at]) ?? [];
+    };
+    const none = viewOf(
+      'inputs',
+      s,
+      {
+        status: status('a', {
+          state: 'no_input',
+          active_input: -1,
+          last_error: 'input 2: dial rtmp://h/live?token=abc refused',
+          last_error_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+        }),
+        failed: [0, 2],
+      },
+      EP,
+    );
+    expect(cells(none).map((c) => c?.text)).toEqual(['Failed', 'Standby', 'Failed']);
+    expect(cells(none)[0]?.icon).toBe('warn');
+    expect(cells(none)[1]?.icon).toBeUndefined();
+    // The input the last error names says why, redacted, and when.
+    expect(cells(none)[2]?.title).toBe('dial rtmp://h/live?token=xxxxx refused, 5 min ago');
+    expect(cells(none)[0]?.title).toBeUndefined();
+    // An input in use is In use, whatever an old read said.
+    const using = viewOf('inputs', s, { status: status('a', { active_input: 0 }), failed: [0] }, EP);
+    expect(col(using, 'state')).toEqual(['In use', 'Standby', 'Standby']);
+  });
+
   it('INPUT_COLUMNS, PUSH_COLUMNS and RUNG_COLUMNS carry the FIELD_PATHS of their fields', () => {
     const paths = (cols: readonly { path?: string }[]) => cols.flatMap((c) => (c.path === undefined ? [] : [c.path]));
     expect(paths(INPUT_COLUMNS)).toEqual(FIELD_PATHS.filter((p) => p.startsWith('inputs[].')));

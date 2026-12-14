@@ -1,6 +1,7 @@
 import type { Status, StreamList } from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { type OutputName, servedOutputs } from '../play/urls';
+import { failedOf, type Health, healthOf, type InputMemo } from './health';
 
 /**
  * One line of the Streams list: a configured stream (from /streams'
@@ -21,9 +22,18 @@ export interface StreamRow {
   outputs: OutputName[];
   /** Live play sessions over every output. */
   viewers: number;
-  /** Redacted. */
+  /** Redacted; kept for the sort and the filter. */
   lastError?: string;
+  /** The row's whole status, read by the State, Input and Health cells. */
+  status?: Status;
+  /** The inputs seen failing (health.ts), for status's inputs. */
+  failed?: readonly number[];
+  /** Exhausted or Degraded, or no label (health.ts). */
+  health?: Health;
 }
+
+/** Notes a status in the shared input memory and returns the stream's memo (useInputMemos().note). */
+export type NoteStatus = (st: Status) => InputMemo;
 
 export type RowState = StreamRow['state'];
 
@@ -55,8 +65,13 @@ export function viewersOf(st: Status): number {
   return n;
 }
 
-function fromStatus(row: StreamRow, st: Status | undefined): StreamRow {
+function fromStatus(row: StreamRow, st: Status | undefined, note: NoteStatus | undefined): StreamRow {
   if (st === undefined) return row;
+  row.status = st;
+  const memo = note?.(st);
+  row.failed = failedOf(st, memo);
+  // A disabled stream is never labelled; its status is stopped anyway.
+  row.health = row.disabled ? { label: null, reasons: [] } : healthOf(st, memo);
   if (!row.disabled) row.state = st.state;
   const input = st.active_input >= 0 ? st.inputs[st.active_input] : undefined;
   if (input !== undefined) row.activeInput = redactUrl(input);
@@ -86,8 +101,10 @@ function base(name: string, kind: StreamRow['kind'], disabled: boolean, template
  * yet is stopped. A runtime stream that /status reports before /streams
  * does (an auto-publish between the two reads) is shown; a configured
  * name that /streams no longer lists (deleted between them) is not.
+ * note, when given, feeds each status to the shared input memory, whose
+ * memo gives the row its failed inputs and its Exhausted label.
  */
-export function buildRows(list: StreamList, statuses: Status[]): StreamRow[] {
+export function buildRows(list: StreamList, statuses: Status[], note?: NoteStatus): StreamRow[] {
   const byName = new Map<string, Status>();
   for (const st of statuses) byName.set(st.name, st);
   const rows: StreamRow[] = [];
@@ -96,17 +113,17 @@ export function buildRows(list: StreamList, statuses: Status[]): StreamRow[] {
     const name = s.name ?? '';
     if (name === '' || seen.has(name)) continue;
     seen.add(name);
-    rows.push(fromStatus(base(name, 'configured', s.disabled === true, s.template), byName.get(name)));
+    rows.push(fromStatus(base(name, 'configured', s.disabled === true, s.template), byName.get(name), note));
   }
   for (const r of list.runtime) {
     if (seen.has(r.name)) continue;
     seen.add(r.name);
-    rows.push(fromStatus(base(r.name, 'runtime', false, r.template), byName.get(r.name)));
+    rows.push(fromStatus(base(r.name, 'runtime', false, r.template), byName.get(r.name), note));
   }
   for (const st of statuses) {
     if (seen.has(st.name) || st.runtime !== true) continue;
     seen.add(st.name);
-    rows.push(fromStatus(base(st.name, 'runtime', false, st.template), st));
+    rows.push(fromStatus(base(st.name, 'runtime', false, st.template), st, note));
   }
   return rows.sort((a, b) => nameOrder.compare(a.name, b.name));
 }

@@ -97,7 +97,15 @@
 }
 
 .st-state .st-sub {
-  margin-top: 0.125rem;
+  margin-top: 0.25rem;
+}
+
+/* The lamp, then Exhausted or Degraded beside it, on one line. */
+.st-lamps {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.375rem;
 }
 
 /* Protocols: one quiet chip per output that is on. */
@@ -125,12 +133,24 @@
   padding-inline-start: 1.5rem;
 }
 
-.st-input > span {
+.st-input .st-url {
   display: block;
+  max-width: 30ch;
+  margin-top: 0.125rem;
   overflow: hidden;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Health: the last error on one line under its part and time, then restarts, then the push chips. */
+.stream-table .st-health {
+  min-width: 14rem;
+  max-width: 24rem;
+}
+
+.st-health > * + * {
+  margin-top: 0.25rem;
 }
 
 .st-actions {
@@ -143,6 +163,101 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
+}
+
+/* ---- Stream health (Task 8a): the derived label, the last error, the inputs, the pushes. ---- */
+
+/* Exhausted and Degraded keep Tabler's -lt badge, its tone set to the lamp's word colour (the
+   tally and standby tones darkened, or lightened in the dark theme), so the word is AA on its tint. */
+.health-badge {
+  gap: 0.25rem;
+  letter-spacing: 0;
+}
+
+.health-badge[data-health="exhausted"] {
+  --tblr-red: color-mix(in srgb, var(--os-tally) 75%, #000);
+}
+
+.health-badge[data-health="degraded"] {
+  --tblr-yellow: color-mix(in srgb, var(--os-standby) 75%, #000);
+}
+
+[data-bs-theme="dark"] .health-badge[data-health="exhausted"] {
+  --tblr-red: color-mix(in srgb, var(--os-tally) 85%, #fff);
+}
+
+[data-bs-theme="dark"] .health-badge[data-health="degraded"] {
+  --tblr-yellow: color-mix(in srgb, var(--os-standby) 85%, #fff);
+}
+
+/* The last error: its part and time on a line, the text under them. */
+.last-error {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.last-error-head {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.last-error-time {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.last-error-text {
+  overflow-wrap: anywhere;
+}
+
+.last-error--compact .last-error-text {
+  display: block;
+  max-width: 24rem;
+  font-size: 0.8125rem;
+  overflow-wrap: normal;
+}
+
+/* The inputs: the dots, then the words that carry the meaning. */
+.input-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+}
+
+.input-state--compact {
+  flex-wrap: nowrap;
+  gap: 0.125rem 0.5rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+/* One chip per push; a push with failures keeps the chip's shape and says so in words. */
+.push-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.badge.push-chip[data-state="connected"] {
+  --tblr-badge-color: var(--tblr-body-color);
+}
+
+.push-states {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.push-error {
+  display: block;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
 }
 
 /* Narrower screens drop the input, then the protocols, rather than scroll the page. */
@@ -159,6 +274,11 @@
 
   .stream-table .st-sub {
     max-width: 18ch;
+  }
+
+  /* A phone stacks Exhausted or Degraded under the lamp, so it shows without scrolling. */
+  .st-lamps {
+    flex-wrap: wrap;
   }
 
   .streams .toolbar-count {
@@ -314,13 +434,6 @@
   gap: 0.875rem;
 }
 
-.now-inputs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.625rem;
-}
-
 /* One dot per input: filled for the one in use, a ring for the others (the words say which). */
 .input-dots {
   display: inline-flex;
@@ -339,15 +452,15 @@
   border-color: var(--os-program);
 }
 
+/* Seen failing: a ring in the lamp's red (the words say how many). */
+.input-dot[data-failed] {
+  border-color: var(--os-tally);
+}
+
 .now-chips {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 0.375rem;
-}
-
-.now-error {
-  display: block;
-  overflow-wrap: anywhere;
 }
 
 /* Tabler's datagrid titles are its mid grey, under 4.5:1; the secondary text colour is AA. */

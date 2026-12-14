@@ -1,43 +1,19 @@
 import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Status, Stream } from '../../api/queries';
-import { redactText, redactUrl } from '../../lib/redact';
 import { Card } from '../../ui/Card';
-import { formatAgo, formatCount, formatDateTime, formatSince } from '../../ui/format';
+import { formatCount, formatDateTime, formatSince } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { Sparkline } from '../../ui/Sparkline';
 import { type LampState, StatusLamp } from '../../ui/StatusLamp';
 import { pushPoint } from '../dashboard/series';
 import type { OutputName } from '../play/urls';
 import { codecText } from './config/values';
+import { InputDots } from './InputDots';
+import { LastError } from './LastError';
 import { OUTPUT_LABEL, viewersOf } from './rows';
 import { Thumbnail } from './Thumbnail';
 
 const STALE = 'The last status read failed: the line stops at the last good read.';
-
-/** One dot per input, the one in use filled; the words beside them carry the meaning. */
-function InputDots({ status }: { status: Status }) {
-  const n = status.inputs.length;
-  const active = status.active_input;
-  const words = active >= 0 && active < n ? `Input ${active + 1} of ${n}` : 'No input in use';
-  return (
-    <div className="now-inputs">
-      <span className="input-dots" role="img" aria-label={words === 'No input in use' ? words : `${words} in use`}>
-        {status.inputs.map((url, i) => (
-          <span
-            // Inputs are positional: the index is the input's identity.
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above.
-            key={i}
-            className="input-dot"
-            data-active={i === active ? 'true' : 'false'}
-            title={`Input ${i + 1}: ${redactUrl(url)}`}
-          />
-        ))}
-      </span>
-      <span>{words}</span>
-      <span className="text-secondary">{`${formatCount(status.input_switches)} ${status.input_switches === 1 ? 'switch' : 'switches'}`}</span>
-    </div>
-  );
-}
 
 /** A labelled line of the card. */
 function Item({ title, children }: { title: string; children: ReactNode }) {
@@ -52,8 +28,9 @@ function Item({ title, children }: { title: string; children: ReactNode }) {
 /**
  * What the stream is doing now, beside its player: the lamp and since
  * when, its viewers with a sparkline of the last reads, the inputs as
- * dots, the tracks as chips, its generation, the last error and, when the
- * stream makes one, its latest thumbnail.
+ * dots (a failed one ringed in red), the tracks as chips, its generation
+ * (the rebuilds and restarts), the last error with the part it came from
+ * and, when the stream makes one, its latest thumbnail.
  *
  * status is the page's live read and statusAt its dataUpdatedAt: a point
  * is added once per new read, at most SERIES_MAX, in this component's
@@ -65,12 +42,15 @@ export function NowCard({
   status,
   statusAt,
   statusFailed,
+  failed,
   resolved,
 }: {
   name: string;
   status: Status | undefined;
   statusAt: number;
   statusFailed: boolean;
+  /** The inputs seen failing (health.ts). */
+  failed: readonly number[];
   resolved: Stream;
 }): JSX.Element {
   const interval = resolved.thumbnail?.interval_sec ?? 0;
@@ -96,7 +76,6 @@ export function NowCard({
     );
 
   const outputs = Object.entries(status.sessions);
-  const lastError = status.last_error ?? '';
   return (
     <Card title="Now" className="now-card">
       {interval > 0 && <Thumbnail name={name} intervalSec={interval} />}
@@ -139,7 +118,7 @@ export function NowCard({
 
       <div className="datagrid now-grid">
         <Item title="Inputs">
-          <InputDots status={status} />
+          <InputDots status={status} failed={failed} />
         </Item>
         <Item title="Tracks">
           {status.tracks.length === 0 ? (
@@ -158,20 +137,9 @@ export function NowCard({
         <Item title="Generation">
           {`${formatCount(status.generation)} · ${formatCount(status.rebuilds)} rebuilt for edits · ${formatCount(status.restarts)} restarted after failures`}
         </Item>
-        {lastError !== '' && (
-          <Item title="Last error">
-            <span className="now-error">{redactText(lastError)}</span>
-            {status.last_error_at !== undefined && (
-              <time
-                className="text-secondary now-sub"
-                dateTime={status.last_error_at}
-                title={formatDateTime(status.last_error_at)}
-              >
-                {formatAgo(status.last_error_at)}
-              </time>
-            )}
-          </Item>
-        )}
+        <Item title="Last error">
+          <LastError status={status} />
+        </Item>
       </div>
     </Card>
   );

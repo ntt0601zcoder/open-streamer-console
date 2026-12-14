@@ -1,6 +1,7 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { api } from '../../api/client';
+import type { Status } from '../../api/queries';
 import { invalidate, useSession } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
@@ -8,10 +9,15 @@ import { Card } from '../../ui/Card';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorBanner } from '../../ui/ErrorBanner';
-import { formatCount } from '../../ui/format';
+import { formatCount, formatDateTime, formatSince } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { StatusLamp } from '../../ui/StatusLamp';
 import { useAnnounce, useToast } from '../../ui/Toasts';
+import { useNow } from '../../ui/useNow';
+import { HealthBadge } from './HealthBadge';
+import { InputDots } from './InputDots';
+import { LastError } from './LastError';
+import { PushStates } from './PushStates';
 import { RowThumb } from './RowThumb';
 import { nameOrder, OUTPUT_LABEL, type RowState, type StreamRow, stateRank } from './rows';
 
@@ -58,6 +64,35 @@ function countText(shown: number, total: number): string {
   return shown === total ? `${formatCount(total)} ${noun}` : `${formatCount(shown)} of ${formatCount(total)} ${noun}`;
 }
 
+const sameList = <T,>(a: readonly T[] | undefined, b: readonly T[] | undefined, eq = (x: T, y: T) => x === y) =>
+  a === b || (a !== undefined && b !== undefined && a.length === b.length && a.every((x, i) => eq(x, b[i] as T)));
+
+type StatusPush = NonNullable<Status['pushes']>[number];
+const samePush = (a: StatusPush, b: StatusPush) =>
+  a.id === b.id &&
+  a.target === b.target &&
+  a.state === b.state &&
+  a.connects === b.connects &&
+  a.failures === b.failures &&
+  a.last_error === b.last_error;
+
+/** Whether two reads show the same in the State, Input and Health cells. */
+function sameStatus(a: Status | undefined, b: Status | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return (
+    a.since === b.since &&
+    a.restarts === b.restarts &&
+    a.rebuilds === b.rebuilds &&
+    a.last_error === b.last_error &&
+    a.last_error_at === b.last_error_at &&
+    a.active_input === b.active_input &&
+    a.input_switches === b.input_switches &&
+    sameList(a.inputs, b.inputs) &&
+    sameList(a.pushes, b.pushes, samePush)
+  );
+}
+
 function sameRow(a: StreamRow, b: StreamRow): boolean {
   return (
     a === b ||
@@ -72,12 +107,51 @@ function sameRow(a: StreamRow, b: StreamRow): boolean {
       a.served.length === b.served.length &&
       a.served.every((s, i) => s === b.served[i]) &&
       a.outputs.length === b.outputs.length &&
-      a.outputs.every((o, i) => o === b.outputs[i]))
+      a.outputs.every((o, i) => o === b.outputs[i]) &&
+      sameStatus(a.status, b.status) &&
+      sameList(a.failed, b.failed) &&
+      a.health?.label === b.health?.label &&
+      sameList(a.health?.reasons, b.health?.reasons))
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
+
+/** The State cell's second line: how long it has been up, or between runs; nothing when stopped. */
+function Uptime({ r, now }: { r: StreamRow; now: Date }) {
+  const st = r.status;
+  if (st === undefined || r.state === 'stopped' || r.state === 'disabled') return null;
+  if (st.since === null) return <div className="st-sub text-secondary">between runs</div>;
+  return (
+    <div className="st-sub text-secondary">
+      <time
+        dateTime={st.since}
+        title={`Up since ${formatDateTime(st.since)}`}
+      >{`up ${formatSince(st.since, now)}`}</time>
+    </div>
+  );
+}
+
+/** The Health cell: the last error, the restarts and rebuilds when there were any, and each push. */
+function HealthCell({ st, now }: { st: Status; now: Date }) {
+  const churn = st.restarts > 0 || st.rebuilds > 0;
+  return (
+    <>
+      <LastError status={st} now={now} compact />
+      {churn && (
+        <div className="st-sub text-secondary">
+          {`${plural(st.restarts, 'restart', 'restarts')} · ${plural(st.rebuilds, 'rebuild', 'rebuilds')}`}
+        </div>
+      )}
+      <PushStates status={st} compact />
+    </>
   );
 }
 
 interface RowProps {
   r: StreamRow;
+  /** A minute tick: a row redraws its relative times then even when nothing else changed. */
+  now: number;
   canDelete: boolean;
   onDelete(name: string): void;
 }
@@ -89,7 +163,8 @@ interface RowProps {
  */
 const Row = memo(
   function Row({ r, canDelete, onDelete }: RowProps) {
-    const quiet = r.state === 'running' || r.lastError === undefined;
+    // The clock at this render: a new read renders the row at once, and the now prop redraws it each minute.
+    const at = new Date();
     return (
       <tr data-name={r.name}>
         <td className="st-thumb">
@@ -105,12 +180,11 @@ const Row = memo(
           {r.template !== undefined && <div className="st-sub text-secondary mono">{r.template}</div>}
         </td>
         <td className="st-state">
-          <StatusLamp state={r.state} />
-          {!quiet && (
-            <div className="st-sub st-error text-secondary" title={r.lastError}>
-              {r.lastError}
-            </div>
-          )}
+          <span className="st-lamps">
+            <StatusLamp state={r.state} />
+            {r.health !== undefined && <HealthBadge health={r.health} />}
+          </span>
+          <Uptime r={r} now={at} />
         </td>
         <td className="st-protocols">
           <span className="st-chips">
@@ -123,12 +197,14 @@ const Row = memo(
         </td>
         <td className="num">{formatCount(r.viewers)}</td>
         <td className="st-input">
+          {r.status !== undefined && <InputDots status={r.status} failed={r.failed ?? []} compact />}
           {r.activeInput !== undefined && (
-            <span className="mono text-secondary" title={r.activeInput}>
+            <span className="st-url mono text-secondary" title={r.activeInput}>
               {r.activeInput}
             </span>
           )}
         </td>
+        <td className="st-health">{r.status !== undefined && <HealthCell st={r.status} now={at} />}</td>
         {canDelete && (
           <td className="st-actions">
             {r.kind === 'configured' && (
@@ -146,7 +222,7 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.canDelete === b.canDelete && a.onDelete === b.onDelete && sameRow(a.r, b.r),
+  (a, b) => a.now === b.now && a.canDelete === b.canDelete && a.onDelete === b.onDelete && sameRow(a.r, b.r),
 );
 
 function SortHeader({
@@ -182,7 +258,10 @@ function SortHeader({
  * sorted by name, state or viewers. A filter change says the new count
  * through the console's polite region. Each row shows the stream's
  * thumbnail (RowThumb: only rows on screen read theirs), its template,
- * state, protocols, viewers and input. Editors get Delete on a configured
+ * state with Exhausted or Degraded and its uptime, protocols, viewers, the
+ * input dots, and its health: the last error with its part and time,
+ * restarts and rebuilds, and each push (Task 8a). Relative times follow a
+ * clock read each minute. Editors get Delete on a configured
  * stream; a runtime stream has no record to delete. New stream is the
  * page's action (Streams).
  */
@@ -195,6 +274,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>();
   const [deleting, setDeleting] = useState<string | null>(null);
   const q = useDeferredValue(text.trim().toLowerCase());
+  const now = useNow(60_000);
 
   const indexed = useMemo(() => rows.map((r) => ({ r, hay: haystack(r) })), [rows]);
   const shown = useMemo(() => {
@@ -238,7 +318,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
     setKind('');
   };
 
-  const cols = can.write ? 7 : 6;
+  const cols = can.write ? 8 : 7;
   return (
     <Card flush className="streams">
       <div className="card-body border-bottom toolbar">
@@ -292,6 +372,9 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
               <th scope="col" className="st-input">
                 Input
               </th>
+              <th scope="col" className="st-health">
+                Health<span className="visually-hidden">: last error, restarts and pushes</span>
+              </th>
               {can.write && (
                 <th scope="col" className="st-actions">
                   <span className="visually-hidden">Actions</span>
@@ -318,7 +401,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
                 </td>
               </tr>
             ) : (
-              shown.map((r) => <Row key={r.name} r={r} canDelete={can.write} onDelete={onDelete} />)
+              shown.map((r) => <Row key={r.name} r={r} now={now} canDelete={can.write} onDelete={onDelete} />)
             )}
           </tbody>
         </table>

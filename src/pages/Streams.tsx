@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link } from 'wouter';
 import { useStatuses, useStreams } from '../api/queries';
 import { useCan } from '../app/useCan';
+import { useInputMemos } from '../features/streams/health';
 import { buildRows } from '../features/streams/rows';
 import { StreamTable } from '../features/streams/StreamTable';
 import { ErrorBanner } from '../ui/ErrorBanner';
@@ -15,18 +16,22 @@ const LIVE = { live: true } as const;
  * the runtime array, and one /status read for every state (R-CN11), both
  * read again as the live feed reports changes (every 5 s while it is down),
  * only while the tab is visible. A failed refresh keeps
- * the last rows under the error. An editor's action is New stream.
+ * the last rows under the error. Each read also feeds the input memory
+ * behind the Exhausted label. An editor's action is New stream.
  */
 export function Streams() {
   const can = useCan();
   const streams = useStreams(LIVE);
   const statuses = useStatuses(LIVE);
+  const memos = useInputMemos();
+  // Each read is noted in the input memory the stream page shares (health.ts): noting is
+  // idempotent, so doing it while rendering is safe.
   const rows = useMemo(
     () =>
       streams.data !== undefined && statuses.data !== undefined
-        ? buildRows(streams.data, statuses.data.streams)
+        ? buildRows(streams.data, statuses.data.streams, memos.note)
         : undefined,
-    [streams.data, statuses.data],
+    [streams.data, statuses.data, memos.note],
   );
   const error = streams.error ?? statuses.error;
   const retry = () => {

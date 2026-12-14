@@ -1,13 +1,18 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
+import { status } from '../../test/streams';
+import { formatDateTime } from '../../ui/format';
 import type { StreamRow } from './rows';
 import { StreamTable } from './StreamTable';
 
-afterEach(() => signOut('user'));
+afterEach(() => {
+  signOut('user');
+  vi.useRealTimers();
+});
 
 const row = (name: string, o: Partial<StreamRow> = {}): StreamRow => ({
   name,
@@ -74,14 +79,22 @@ describe('StreamTable', () => {
     ).toBeVisible();
   });
 
-  it('cells: thumbnail, link with the template under it, lamp, protocols, viewers, input, last error', async () => {
+  it('cells: thumbnail, link with the template under it, lamp, protocols, viewers, input, health', async () => {
     await signInAs('viewer');
     renderUi(<StreamTable rows={ROWS} />);
     expect(
       within(table())
         .getAllByRole('columnheader')
         .map((th) => th.textContent),
-    ).toEqual(['Thumbnail', 'Name', 'State', 'Protocols', 'Viewers', 'Input']);
+    ).toEqual([
+      'Thumbnail',
+      'Name',
+      'State',
+      'Protocols',
+      'Viewers',
+      'Input',
+      'Health: last error, restarts and pushes',
+    ]);
     const link = screen.getByRole('link', { name: 'cam1' });
     expect(link).toHaveAttribute('href', '/streams/cam1');
     expect(link).toHaveClass('mono');
@@ -93,7 +106,108 @@ describe('StreamTable', () => {
     expect(cam1.querySelector('td.num')).toHaveTextContent(/^12$/);
     const cam2 = screen.getByRole('link', { name: 'cam2' }).closest('tr') as HTMLElement;
     expect(cam2).toHaveTextContent('no input');
-    expect(cam2).toHaveTextContent('input 1: timeout');
+  });
+
+  // The rows of a stream that is up 3 h 12 min, read at 11:12.
+  const NOW = new Date('2026-12-07T11:12:00Z');
+  const HEALTHY = status('cam3', {
+    since: '2026-12-07T08:00:00Z',
+    inputs: ['rtmp://u:pw@one.example/a', 'rtsp://two.example/b', 'srt://three.example:9000'],
+    active_input: 1,
+    input_switches: 4,
+    restarts: 2,
+    rebuilds: 1,
+    last_error: 'input 0: dial http://one.example/a.m3u8?token=abc failed',
+    last_error_at: '2026-12-07T11:07:00Z',
+    pushes: [
+      { id: 'a1', target: 'rtmp://yt.example/live/xxxxx', state: 'connected', connects: 1, failures: 0 },
+      { id: 'b2', target: 'rtmp://tw.example/app/xxxxx', state: 'backoff', connects: 0, failures: 3 },
+    ],
+  });
+  const DEAD = status('cam4', {
+    state: 'no_input',
+    since: '2026-12-07T08:00:00Z',
+    active_input: -1,
+    last_error: 'input 0: refused',
+    last_error_at: '2026-12-07T11:11:55Z',
+  });
+  const healthRows: StreamRow[] = [
+    row('cam3', { status: HEALTHY, activeInput: 'rtsp://two.example/b' }),
+    row('cam4', {
+      state: 'no_input',
+      status: DEAD,
+      failed: [0],
+      health: { label: 'exhausted', reasons: ['Every input failed since the stream last had one in use.'] },
+    }),
+    row('cam5', { state: 'backoff', status: status('cam5', { state: 'backoff', since: null, active_input: -1 }) }),
+    row('cam6', { state: 'stopped', status: status('cam6', { state: 'stopped', since: null, active_input: -1 }) }),
+  ];
+  const tr = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
+  const cell = (name: string, cls: string) => tr(name).querySelector(`td.${cls}`) as HTMLElement;
+
+  it('the State cell shows the lamp word, Exhausted, and "up 3 h 12 min"', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={healthRows} />);
+    const state = cell('cam4', 'st-state');
+    expect(state).toHaveTextContent('no input');
+    expect(within(state).getByText('Exhausted')).toBeInTheDocument();
+    expect(state.querySelector('.badge.bg-red-lt')).not.toBeNull();
+    const up = within(state).getByText('up 3 h 12 min');
+    expect(up).toHaveAttribute('title', `Up since ${formatDateTime('2026-12-07T08:00:00Z')}`);
+    expect(cell('cam3', 'st-state')).toHaveTextContent('up 3 h 12 min');
+    expect(cell('cam3', 'st-state').querySelector('.bg-red-lt, .bg-yellow-lt')).toBeNull();
+    expect(cell('cam5', 'st-state')).toHaveTextContent('between runs');
+    // A stopped stream is not between runs: the lamp says it all.
+    expect(cell('cam6', 'st-state')).toHaveTextContent(/^stopped$/);
+  });
+
+  it('the Health cell shows the part, the redacted error, "5 min ago", the restarts and rebuilds, and the push chips', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={healthRows} />);
+    const health = cell('cam3', 'st-health');
+    expect(within(health).getByText('Input 1')).toHaveClass('os-chip');
+    expect(health).toHaveTextContent('dial http://one.example/a.m3u8?token=xxxxx failed');
+    expect(health.innerHTML).not.toContain('abc');
+    expect(within(health).getByText('5 min ago')).toHaveAttribute('title', formatDateTime('2026-12-07T11:07:00Z'));
+    expect(health).toHaveTextContent('2 restarts · 1 rebuild');
+    expect(health).toHaveTextContent('Push 1: connected');
+    expect(health).toHaveTextContent('Push 2: backoff · 3 failures');
+    expect(cell('cam4', 'st-health')).toHaveTextContent('just now');
+    // Nothing to say: an empty cell, no "0 restarts".
+    expect(cell('cam5', 'st-health').textContent).toBe('');
+  });
+
+  it('the Input cell shows the dots and "Input 2 of 3 · 4 switches"', async () => {
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={healthRows} />);
+    const input = cell('cam3', 'st-input');
+    expect(input.querySelectorAll('.input-dot')).toHaveLength(3);
+    expect(input).toHaveTextContent('Input 2 of 3 · 4 switches');
+    expect(input).toHaveTextContent('rtsp://two.example/b');
+    expect(input.innerHTML).not.toContain('pw@');
+    const dead = cell('cam4', 'st-input');
+    expect(dead).toHaveTextContent('No input in use · 1 of 1 failed');
+    expect(dead.querySelector('.input-dot[data-failed]')).not.toBeNull();
+  });
+
+  it('a refresh with a new status object but the same values keeps the row elements; a new error renders it', async () => {
+    await signInAs('viewer');
+    const { rerender } = renderUi(<StreamTable rows={healthRows} />);
+    const before = tr('cam3');
+    rerender(<StreamTable rows={healthRows.map((r) => ({ ...r, status: r.status && structuredClone(r.status) }))} />);
+    expect(tr('cam3')).toBe(before);
+    rerender(
+      <StreamTable
+        rows={healthRows.map((r) =>
+          r.name === 'cam3' && r.status ? { ...r, status: { ...r.status, last_error: 'transcoder: exited 1' } } : r,
+        )}
+      />,
+    );
+    expect(cell('cam3', 'st-health')).toHaveTextContent('Transcoder');
   });
 
   it('protocol chips list the outputs on', async () => {

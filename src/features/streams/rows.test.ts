@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { status, streamList } from '../../test/streams';
+import { type InputMemo, noteStatus } from './health';
 import { buildRows, STATE_ORDER, stateRank } from './rows';
 
 describe('buildRows', () => {
@@ -72,6 +73,31 @@ describe('buildRows', () => {
     expect(rows[0]?.activeInput).toBe('rtsp://xxxxx@b/y?token=xxxxx');
     expect(rows[0]?.served).toEqual(['cam1', 'cam1-alias']);
     expect(rows[0]?.lastError).toBe('input 2: dial rtsp://xxxxx@b/y: timeout');
+  });
+
+  it('a row carries its status, the inputs seen failing and its label, through the memory', () => {
+    const memos = new Map<string, InputMemo>();
+    const note = (st: Parameters<typeof noteStatus>[1]) => {
+      const m = noteStatus(memos.get(st.name), st);
+      memos.set(st.name, m);
+      return m;
+    };
+    const dead = status('cam1', { state: 'no_input', active_input: -1, last_error: 'input 0: refused' });
+    const rows = buildRows(
+      streamList([{ name: 'cam1' }, { name: 'cam2', disabled: true }]),
+      [dead, status('cam2', { state: 'stopped', active_input: -1 })],
+      note,
+    );
+    expect(rows[0]?.status).toBe(dead);
+    expect(rows[0]?.failed).toEqual([0]);
+    expect(rows[0]?.health?.label).toBe('exhausted');
+    expect(rows[1]?.health).toEqual({ label: null, reasons: [] });
+    // Without the memory, no failure is known: no Exhausted, but Degraded still shows.
+    const plain = buildRows(streamList([{ name: 'cam1' }]), [dead]);
+    expect(plain[0]?.failed).toEqual([]);
+    expect(plain[0]?.health?.label).toBeNull();
+    const backup = buildRows(streamList([{ name: 'cam1' }]), [status('cam1', { inputs: ['a', 'b'], active_input: 1 })]);
+    expect(backup[0]?.health?.label).toBe('degraded');
   });
 
   it('no active input is none', () => {

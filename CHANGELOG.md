@@ -23,6 +23,11 @@ follow `vMAJOR.MINOR.PATCH`.
   never lands in the 8 s retention is about to prune.
 - **Disable/Enable** on the stream page, an uptime badge, input dots and
   track chips.
+- **Streams** and the stream page show the last error with the part it
+  came from and its time, restarts and rebuilds, uptime, input dots and
+  push states. A stream is marked **Exhausted** when every input has
+  failed, or **Degraded** when it runs on a backup input or an encoder fell
+  back.
 
 ### Changed
 

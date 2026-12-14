@@ -172,6 +172,21 @@ describe('ConfigView', () => {
     expect(all(container)).not.toMatch(/hunter|secret/);
   });
 
+  it('an input in live.failed reads Failed with the warn icon in the Inputs table', async () => {
+    await signInAs('viewer');
+    const live: LiveFacts = {
+      status: status('cam1', { state: 'no_input', active_input: -1, inputs: ['a', 'b'], last_error: 'input 1: eof' }),
+      failed: [1],
+    };
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={live} runtime={false} />);
+    const table = within(screen.getByRole('region', { name: 'Inputs' })).getByRole('table');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('Standby');
+    const failed = within(rows[1] as HTMLElement).getByText('Failed');
+    expect(failed.querySelector('svg')).not.toBeNull();
+    expect(failed).toHaveAttribute('title', 'eof');
+  });
+
   it('a missing listener shows its warning beside the output', async () => {
     // ME's endpoints have http and rtmp only: SRT, which is on, has no listener.
     await signInAs('editor');

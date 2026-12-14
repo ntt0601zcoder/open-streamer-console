@@ -213,6 +213,42 @@ test.describe('Disable and Enable', () => {
 });
 
 /**
+ * Task 8a: a stream whose only input is refused (nothing listens on port 9)
+ * is marked Exhausted, on the list and on its page, with its last error's
+ * part and time. The stream is made for this test alone, with no output.
+ */
+test.describe('Stream health', () => {
+  let name = '';
+
+  test.beforeEach(async ({ otherEditor }) => {
+    name = `osc-ex-${Date.now().toString(36)}`;
+    const made = await otherEditor.request.put(`/api/v1/streams/${name}`, {
+      data: JSON.stringify({ inputs: [{ url: 'http://127.0.0.1:9/osc.m3u8' }] }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(made.status()).toBe(201);
+  });
+
+  test.afterEach(async ({ otherEditor }) => {
+    await otherEditor.request.delete(`/api/v1/streams/${name}`);
+  });
+
+  test('a stream whose only input fails shows Exhausted and its last error', async ({ page }) => {
+    await go(page, '/streams');
+    const row = page.getByRole('table', { name: 'Streams' }).locator(`tr[data-name="${name}"]`);
+    await expect(row.locator('td.st-state')).toContainText('Exhausted', { timeout: 30_000 });
+    const health = row.locator('td.st-health');
+    await expect(health.getByText('Input 1', { exact: true })).toBeVisible();
+    await expect(health.locator('time')).toHaveText(/(ago|just now)$/);
+
+    await row.getByRole('link', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await expect(page.locator('.sd-meta')).toContainText('Exhausted');
+    await expect(page.getByRole('region', { name: 'Now' })).toContainText('No input in use · 1 of 1 failed');
+  });
+});
+
+/**
  * Carry 4 (T12): the list's Delete sends no If-Match, and the real server
  * takes it. The stream is made for this test alone, through otherEditor.
  */

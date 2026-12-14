@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { POLL_MS } from '../api/queries';
 import { signOut } from '../api/session';
 import { recordsDvr } from '../features/play/dvrWindow';
+import { forgetInputMemos } from '../features/streams/health';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { fakeServer, RAW, RESOLVED } from '../test/streamServer';
@@ -13,6 +14,7 @@ import { StreamDetail } from './StreamDetail';
 
 afterEach(() => {
   signOut('user');
+  forgetInputMemos();
   vi.useRealTimers();
 });
 
@@ -234,6 +236,47 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     renderUi(<StreamDetail name="cam1" />);
     await screen.findByRole('region', { name: 'Now' });
     expect(screen.queryByText(/^up /)).toBeNull();
+  });
+
+  it('the header shows Degraded beside the lamp for a stream running on input 2', async () => {
+    await signInAs('viewer');
+    fakeServer({
+      status: status('cam1', {
+        template: 'cams',
+        inputs: ['rtmp://a.example/x', 'rtmp://b.example/y'],
+        active_input: 1,
+      }),
+    });
+    renderUi(<StreamDetail name="cam1" />);
+    const meta = (await screen.findByText('Degraded')).closest('.sd-meta') as HTMLElement;
+    expect(meta).not.toBeNull();
+    const badges = [...meta.querySelectorAll('.badge')];
+    const lamp = badges.findIndex((b) => b.classList.contains('lamp'));
+    const label = badges.findIndex((b) => b.textContent?.startsWith('Degraded'));
+    expect(label).toBe(lamp + 1);
+    expect(meta).toHaveTextContent('On input 2, a backup: input 1 is not in use.');
+  });
+
+  it('a stream whose only input fails reads Exhausted in the header and the Now card', async () => {
+    await signInAs('viewer');
+    fakeServer({
+      status: status('cam1', {
+        template: 'cams',
+        state: 'starting',
+        active_input: -1,
+        last_error: 'input 0: refused',
+        last_error_at: '2026-12-07T08:00:00Z',
+      }),
+    });
+    renderUi(<StreamDetail name="cam1" />);
+    const meta = (await screen.findByText('Exhausted')).closest('.sd-meta');
+    expect(meta).not.toBeNull();
+    const now = screen.getByRole('region', { name: 'Now' });
+    expect(now).toHaveTextContent('No input in use · 1 of 1 failed');
+    expect(within(now).getByText('Input 1')).toHaveClass('os-chip');
+    // The Inputs card reads Failed for it.
+    const inputs = screen.getByRole('region', { name: 'Inputs' });
+    expect(within(inputs).getByText('Failed')).toBeInTheDocument();
   });
 
   it('the documents are in a closed details', async () => {

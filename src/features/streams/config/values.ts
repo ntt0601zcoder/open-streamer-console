@@ -1,9 +1,10 @@
 import type { Status, Stream } from '../../../api/queries';
 import type { components } from '../../../api/schema';
 import { redactText, redactUrl } from '../../../lib/redact';
-import { formatCount } from '../../../ui/format';
+import { formatAgo, formatCount } from '../../../ui/format';
 import type { IconName } from '../../../ui/icons';
 import { ALL_OUTPUTS, type Endpoints } from '../../play/urls';
+import { inputOf, partOf } from '../health';
 import { OUTPUT_LABEL } from '../rows';
 import { LISTENER_REFUSED, listenerGap } from './listeners';
 import type { SectionId } from './sections';
@@ -25,7 +26,7 @@ type Push = components['schemas']['Push'];
 type Rendition = components['schemas']['Rendition'];
 type StatusPush = components['schemas']['StatusPush'];
 
-/** The live facts merged into the cards. failed: the inputs that failed (Task 8a fills it). */
+/** The live facts merged into the cards. failed: the inputs seen failing (health.ts). */
 export interface LiveFacts {
   status: Status | undefined;
   failed: readonly number[];
@@ -213,12 +214,32 @@ function leafCell(path: string, item: object, key: string, o: { mono?: boolean; 
   return cell;
 }
 
+/**
+ * An input's State cell: In use, Failed (seen failing, and not in use), or
+ * Standby. The input the last error names says why and when in title.
+ */
+function inputState(i: number, live: LiveFacts): ViewCell {
+  const st = live.status;
+  const cell: ViewCell =
+    st?.active_input === i
+      ? { text: 'In use' }
+      : live.failed.includes(i)
+        ? { text: 'Failed', icon: 'warn' }
+        : { text: 'Standby' };
+  const err = st?.last_error;
+  if (err !== undefined && inputOf(err) === i) {
+    const at = st?.last_error_at;
+    cell.title = `${partOf(err).text}${at === undefined ? '' : `, ${formatAgo(at)}`}`;
+  }
+  return cell;
+}
+
 export const INPUT_COLUMNS: readonly ViewColumn<Input>[] = [
   { id: 'input', header: 'Input', cell: (_, i) => ({ text: `Input ${i + 1}` }) },
   {
     id: 'state',
     header: 'State',
-    cell: (_, i, live) => ({ text: live.status?.active_input === i ? 'In use' : 'Standby' }),
+    cell: (_, i, live) => inputState(i, live),
   },
   {
     id: 'url',
