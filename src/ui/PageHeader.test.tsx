@@ -29,7 +29,7 @@ describe('PageHeader', () => {
     expect(col?.firstElementChild).toHaveClass('page-pretitle');
     expect(col?.lastElementChild).toHaveTextContent('12 streams');
     const action = screen.getByRole('button', { name: 'New stream' });
-    expect(action.closest('.btn-list')?.closest('.col-auto.ms-auto')).not.toBeNull();
+    expect(action.closest('.col-auto.ms-auto > .btn-list')).not.toBeNull();
   });
 
   it('with no pretitle or actions writes neither', () => {

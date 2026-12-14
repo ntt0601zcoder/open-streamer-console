@@ -26,7 +26,7 @@ export function Card({
 }) {
   const titleId = useId();
   const H = level === 3 ? 'h3' : 'h2';
-  const head = title !== undefined || actions !== undefined;
+  const head = title !== undefined || subtitle !== undefined || actions !== undefined;
   return (
     <section
       id={id}

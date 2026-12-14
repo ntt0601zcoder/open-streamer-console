@@ -31,7 +31,10 @@
   --tblr-btn-variant-darken: color-mix(in oklab, var(--os-tally) 85%, #fff);
 }
 
-/* A small button inside a table row: Tabler's compact size, 26 px tall. */
+/* Two small sizes, on purpose. Button size="sm" is Tabler's .btn-sm, 32 px
+   tall, for card actions and toolbars. .btn--compact is the console's
+   in-row variant, 26 px tall, so a button inside a table row keeps the
+   row compact; use it only there. */
 .btn--compact {
   --tblr-btn-padding-y: 0.25rem;
   --tblr-btn-padding-x: 0.5rem;

@@ -49,6 +49,13 @@ describe('Card', () => {
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
   });
 
+  it('a subtitle alone still gets a header', () => {
+    const { container } = render(<Card subtitle="Last 24 h">body</Card>);
+    expect(container.querySelector('.card-header .card-subtitle')).toHaveTextContent('Last 24 h');
+    expect(container.querySelector('.card-title')).toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
+  });
+
   it('an untitled card has no header and is no region', () => {
     const { container } = render(<Card>plain</Card>);
     expect(container.querySelector('.card-header')).toBeNull();

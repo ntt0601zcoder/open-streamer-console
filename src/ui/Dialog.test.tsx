@@ -77,6 +77,13 @@ describe('Dialog', () => {
     expect(opener).toHaveFocus();
   });
 
+  it('opening focuses the first control of the body, not Close in the header', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('button', { name: 'Inside' })).toHaveFocus();
+  });
+
   it('the Close button closes and returns focus', async () => {
     const user = userEvent.setup();
     render(<Harness />);
