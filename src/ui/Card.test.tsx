@@ -1,0 +1,58 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { Card } from './Card';
+
+describe('Card', () => {
+  it('a titled card is a region named by its title', () => {
+    const { container } = render(
+      <Card title="Outputs" subtitle="What the stream serves" actions={<button type="button">Edit</button>}>
+        <p>HLS, DASH</p>
+      </Card>,
+    );
+    const region = screen.getByRole('region', { name: 'Outputs' });
+    expect(region.tagName).toBe('SECTION');
+    expect(region).toHaveClass('card');
+    const h2 = screen.getByRole('heading', { level: 2, name: 'Outputs' });
+    expect(h2).toHaveClass('card-title');
+    expect(h2.closest('.card-header')).not.toBeNull();
+    expect(container.querySelector('.card-header .card-subtitle')).toHaveTextContent('What the stream serves');
+    expect(screen.getByRole('button', { name: 'Edit' }).closest('.card-header .card-actions')).not.toBeNull();
+    expect(screen.getByText('HLS, DASH').closest('.card-body')).not.toBeNull();
+  });
+
+  it('flush puts children outside .card-body', () => {
+    const { container } = render(
+      <Card title="Ranges" flush id="ranges" className="dvr-card">
+        <table className="table card-table">
+          <tbody>
+            <tr>
+              <td>row</td>
+            </tr>
+          </tbody>
+        </table>
+      </Card>,
+    );
+    expect(container.querySelector('.card-body')).toBeNull();
+    const card = container.querySelector('section.card');
+    expect(card).toHaveAttribute('id', 'ranges');
+    expect(card).toHaveClass('dvr-card');
+    expect(card?.querySelector(':scope > table.card-table')).not.toBeNull();
+  });
+
+  it('level 3 makes an h3', () => {
+    render(
+      <Card title="Ingest" level={3}>
+        x
+      </Card>,
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'Ingest' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+  });
+
+  it('an untitled card has no header and is no region', () => {
+    const { container } = render(<Card>plain</Card>);
+    expect(container.querySelector('.card-header')).toBeNull();
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.getByText('plain')).toHaveClass('card-body');
+  });
+});

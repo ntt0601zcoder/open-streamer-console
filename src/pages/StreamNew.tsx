@@ -129,7 +129,7 @@ export function StreamNew() {
           <Button variant="primary" busy={busy} onClick={() => void create()}>
             Create stream
           </Button>
-          <Link href="/streams" className="btn btn--quiet">
+          <Link href="/streams" className="btn btn-ghost-secondary btn--quiet">
             Cancel
           </Link>
         </div>

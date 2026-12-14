@@ -1,5 +1,4 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
-import { Icon } from './icons';
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -51,7 +50,7 @@ function OpenDialog({
     // The first field or action of the content, unless one asks for focus.
     const first =
       d.querySelector<HTMLElement>('[data-autofocus]') ??
-      d.querySelector<HTMLElement>(`.dialog-body :is(${FOCUSABLE})`) ??
+      d.querySelector<HTMLElement>(`.modal-body :is(${FOCUSABLE})`) ??
       d.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
     return () => {
@@ -87,7 +86,7 @@ function OpenDialog({
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className="os-dialog"
       aria-labelledby={titleId}
       aria-modal="true"
       onKeyDown={(e) => {
@@ -98,16 +97,17 @@ function OpenDialog({
         }
       }}
     >
-      <div className="dialog-head">
-        <h2 id={titleId} className="dialog-title">
-          {title}
-        </h2>
-        <button type="button" className="btn btn--quiet btn--icon" aria-label="Close" onClick={() => close.current()}>
-          <Icon name="close" />
-        </button>
+      {/* Tabler's modal classes go on wrappers, never on the <dialog>: .modal-content is display:flex, which would show a closed one. */}
+      <div className="modal-content">
+        <div className="modal-header">
+          <h2 id={titleId} className="modal-title">
+            {title}
+          </h2>
+          <button type="button" className="btn-close" aria-label="Close" onClick={() => close.current()} />
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer !== undefined && <div className="modal-footer">{footer}</div>}
       </div>
-      <div className="dialog-body">{children}</div>
-      {footer !== undefined && <div className="dialog-foot">{footer}</div>}
     </dialog>
   );
 }

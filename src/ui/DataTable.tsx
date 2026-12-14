@@ -14,7 +14,8 @@ export interface Column<T> {
 export type SortDir = 'ascending' | 'descending';
 
 /**
- * A full-width table with a sticky header (R-CN15). Sortable headers are
+ * A full-width table with a sticky header (R-CN15), in Tabler's markup:
+ * a card-table, so it runs to the edges of the card that holds it. Sortable headers are
  * buttons, and the sorted one carries aria-sort. With no rows it shows
  * empty in place of the body. The caption names the table; it is visually
  * hidden unless showCaption is set, because a page heading usually says
@@ -28,6 +29,7 @@ export function DataTable<T>({
   caption,
   showCaption = false,
   initialSort,
+  dense = false,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -36,6 +38,8 @@ export function DataTable<T>({
   caption: string;
   showCaption?: boolean;
   initialSort?: { key: string; dir: SortDir };
+  /** Tabler's compact rows (table-sm). */
+  dense?: boolean;
 }) {
   const [sort, setSort] = useState(initialSort);
   const sorted = useMemo(() => {
@@ -50,8 +54,8 @@ export function DataTable<T>({
     setSort((s) => ({ key, dir: s?.key === key && s.dir === 'ascending' ? 'descending' : 'ascending' }));
 
   return (
-    <div className="table-wrap">
-      <table className="table">
+    <div className="table-responsive table-wrap">
+      <table className={dense ? 'table table-vcenter card-table table-sm' : 'table table-vcenter card-table'}>
         <caption className={showCaption ? 'table-caption' : 'visually-hidden'}>{caption}</caption>
         <thead>
           <tr>

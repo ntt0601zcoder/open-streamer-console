@@ -498,7 +498,10 @@
   grid-column: 1 / -1;
 }
 
+/* Beside the row's fields, even when a headers note follows them. */
 .sform-remove {
+  grid-row: 1;
+  grid-column: 3;
   margin-top: 26px;
 }
 
@@ -588,7 +591,7 @@
 }
 
 /* The 412 merge view needs room for two documents side by side. */
-.dialog:has(.diff) {
+.os-dialog:has(.diff) {
   width: min(1100px, calc(100vw - 2 * var(--space-4)));
 }
 
@@ -602,7 +605,9 @@
   }
 
   .sform-remove {
-    margin-top: 0;
+    grid-row: 2;
+    grid-column: 2;
+    margin-top: 26px;
   }
 }
 

@@ -46,6 +46,21 @@ function Gone() {
   );
 }
 
+/** A dialog with an actions row. */
+function WithFooter() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      <Dialog open={open} title="Ask" onClose={() => setOpen(false)} footer={<button type="button">Go</button>}>
+        <p>Sure?</p>
+      </Dialog>
+    </>
+  );
+}
+
 describe('Dialog', () => {
   it('Esc closes, focus returns', async () => {
     const user = userEvent.setup();
@@ -70,6 +85,32 @@ describe('Dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText('Body text')).toBeNull();
     expect(opener).toHaveFocus();
+  });
+
+  it('the <dialog> carries no modal class; its content is in .modal-content', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete cam1' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveClass('os-dialog');
+    expect(dialog.className).not.toMatch(/\bmodal/);
+    const content = dialog.querySelector(':scope > .modal-content');
+    expect(content).not.toBeNull();
+    const title = screen.getByRole('heading', { level: 2, name: 'Delete cam1' });
+    expect(title).toHaveClass('modal-title');
+    expect(title.closest('.modal-header')?.parentElement).toBe(content);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toHaveClass('btn-close');
+    expect(close.closest('.modal-header')).not.toBeNull();
+    expect(screen.getByText('Body text').closest('.modal-body')?.parentElement).toBe(content);
+  });
+
+  it('the footer goes in .modal-footer', async () => {
+    const user = userEvent.setup();
+    render(<WithFooter />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('button', { name: 'Go' }).closest('.modal-content > .modal-footer')).not.toBeNull();
   });
 
   it('renders no content while closed', () => {

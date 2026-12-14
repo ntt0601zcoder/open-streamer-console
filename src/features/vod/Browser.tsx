@@ -298,7 +298,7 @@ function Folder({ mount, dir }: { mount: string; dir: string }) {
             <span className="media-actions-row">
               <Link
                 href={inputHref(e.input)}
-                className="btn btn--quiet btn--compact"
+                className="btn btn-ghost-secondary btn--quiet btn--compact"
                 aria-label={`Use as input: ${e.path}`}
               >
                 Use as input

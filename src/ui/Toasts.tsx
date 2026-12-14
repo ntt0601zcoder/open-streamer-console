@@ -88,16 +88,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <span className="visually-hidden">{said}</span>
           {toasts.map((t) => (
             <div key={t.id} className="toast show" data-tone={t.tone}>
-              <Icon name={t.tone === 'ok' ? 'check' : 'warn'} />
-              <span className="toast-text">{t.text}</span>
-              <button
-                type="button"
-                className="btn btn--quiet btn--icon"
-                aria-label={`Dismiss: ${t.text}`}
-                onClick={() => dismiss(t.id)}
-              >
-                <Icon name="close" size={16} />
-              </button>
+              <div className="toast-body">
+                <Icon name={t.tone === 'ok' ? 'check' : 'warn'} />
+                <span className="toast-text">{t.text}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost-secondary btn-icon btn-sm toast-dismiss"
+                  aria-label={`Dismiss: ${t.text}`}
+                  onClick={() => dismiss(t.id)}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
             </div>
           ))}
         </div>

@@ -203,7 +203,7 @@ export function Dashboard() {
               title="No streams yet."
               action={
                 can.write ? (
-                  <Link href="/new-stream" className="btn btn--primary">
+                  <Link href="/new-stream" className="btn btn-primary btn--primary">
                     <Icon name="plus" />
                     New stream
                   </Link>

@@ -58,6 +58,26 @@ describe('Toasts', () => {
     expect(document.querySelectorAll('[role="alert"]')).toHaveLength(0);
   });
 
+  it('each toast is shown (.toast.show)', async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <Pusher />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'ok' }));
+    await user.click(screen.getByRole('button', { name: 'err' }));
+    const toasts = document.querySelectorAll('.toasts .toast');
+    expect(toasts).toHaveLength(2);
+    for (const t of toasts) {
+      expect(t).toHaveClass('toast', 'show');
+      expect(t.querySelector('.toast-body')).not.toBeNull();
+    }
+    expect(toasts[0]).toHaveAttribute('data-tone', 'ok');
+    expect(toasts[1]).toHaveAttribute('data-tone', 'error');
+    expect(toasts[0]?.querySelector('.toast-body')).toHaveTextContent('Saved: applied as live');
+  });
+
   it('toast and announcement text is redacted (R-CN9)', async () => {
     const user = userEvent.setup();
     render(

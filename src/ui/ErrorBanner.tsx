@@ -18,8 +18,10 @@ export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?(): vo
   const role = useSession()?.role;
   const details = error instanceof ApiError && !(error.status === 403) ? error.details : [];
   return (
-    <div className="banner" data-tone="error" role="alert">
-      <Icon name="warn" />
+    <div className="alert alert-danger banner" data-tone="error" role="alert">
+      <span className="alert-icon" aria-hidden="true">
+        <Icon name="warn" />
+      </span>
       <div className="banner-body">
         <p>{messageOf(error, role)}</p>
         {details.length > 0 && (

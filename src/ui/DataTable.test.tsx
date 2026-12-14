@@ -78,4 +78,17 @@ describe('DataTable', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute('aria-sort', 'ascending');
   });
+
+  it('dense adds table-sm; the table has table-vcenter and card-table', () => {
+    const { container, rerender } = render(
+      <DataTable rows={ROWS} columns={COLUMNS} rowKey={(r) => r.name} empty="None" caption="Streams" />,
+    );
+    const table = screen.getByRole('table', { name: 'Streams' });
+    expect(table).toHaveClass('table', 'table-vcenter', 'card-table');
+    expect(table).not.toHaveClass('table-sm');
+    expect(table.parentElement).toHaveClass('table-responsive', 'table-wrap');
+    rerender(<DataTable rows={[]} columns={COLUMNS} rowKey={(r) => r.name} empty="None" caption="Streams" dense />);
+    expect(screen.getByRole('table', { name: 'Streams' })).toHaveClass('table-sm');
+    expect(container.querySelector('td.table-empty')).toHaveTextContent('None');
+  });
 });

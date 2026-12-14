@@ -7,7 +7,7 @@ export interface Tab {
 }
 
 /**
- * ARIA tabs (R-CN14: our own). One tab stop; arrows, Home and End move
+ * ARIA tabs (R-CN14: our own) in Tabler's nav-tabs markup. One tab stop; arrows, Home and End move
  * and select (automatic activation). Only the selected panel is rendered.
  * Controlled with selected and onSelect, or on its own.
  */
@@ -16,11 +16,14 @@ export function Tabs({
   tabs,
   selected,
   onSelect,
+  inCard = false,
 }: {
   label: string;
   tabs: Tab[];
   selected?: string;
   onSelect?(id: string): void;
+  /** In a card's header: Tabler's card-header-tabs. */
+  inCard?: boolean;
 }) {
   const base = useId();
   const [own, setOwn] = useState(tabs[0]?.id ?? '');
@@ -49,7 +52,12 @@ export function Tabs({
   const active = tabs.find((t) => t.id === current) ?? tabs[0];
   return (
     <div className="tabs">
-      <div className="tablist" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+      <div
+        className={inCard ? 'nav nav-tabs card-header-tabs tablist' : 'nav nav-tabs tablist'}
+        role="tablist"
+        aria-label={label}
+        onKeyDown={onKeyDown}
+      >
         {tabs.map((t) => {
           const on = t.id === active?.id;
           return (
@@ -66,7 +74,7 @@ export function Tabs({
               // Only the selected panel exists, so only its tab points at one.
               aria-controls={on ? `${base}-panel-${t.id}` : undefined}
               tabIndex={on ? 0 : -1}
-              className="tab"
+              className={on ? 'nav-link active' : 'nav-link'}
               onClick={() => choose(t.id, false)}
             >
               {t.label}

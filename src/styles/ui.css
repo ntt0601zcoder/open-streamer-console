@@ -1,134 +1,164 @@
-/* The UI primitives (src/ui). Plain CSS on the tokens (R-CN14, R-CN15).
-   Every control is at least 24 px (R-CN16's target); most are 32 px. */
+/* The UI primitives (src/ui) on Tabler (R-CN14, R-CN15 as amended
+   2026-12-14). Tabler's own classes (.btn, .card, .table, .alert, .badge,
+   .nav-tabs, .nav-segmented, .modal-*, .toast, .empty) keep Tabler's look;
+   this file styles only the console's own classes and hooks, through
+   Tabler's variables, so both themes follow data-bs-theme. Where a Tabler
+   colour falls under WCAG AA on its surface, the console's hook sets an AA
+   one (R-CN16). Every control is at least 24 px (R-CN16's target). */
 
 .icon {
   flex: none;
 }
 
-/* Buttons */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: var(--control);
-  min-width: var(--target);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
+/* Buttons: Tabler's .btn; the variant hooks only fix what AA needs. */
 
-.btn:hover {
-  background: var(--row-hover);
-}
-
-.btn--primary {
-  border-color: var(--tblr-primary);
-  background: var(--tblr-primary);
-  color: var(--tblr-primary-fg, #fff);
-}
-
-.btn--primary:hover {
-  background: var(--tblr-primary);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.btn--danger {
-  border-color: var(--tally);
-  background: var(--tally);
-  color: var(--surface);
-}
-
-.btn--danger:hover {
-  background: var(--tally);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
+/* Tabler's ghost-secondary text is its mid grey, under 4.5:1 on a tinted
+   surface; the console's quiet action reads in the secondary text colour. */
 .btn--quiet {
-  border-color: transparent;
-  background: transparent;
+  --tblr-btn-color: var(--tblr-secondary-color);
 }
 
-.btn--icon {
-  width: var(--control);
-  padding: 0;
+/* Tabler's red under white text is about 4.4:1; the console's tally red is
+   AA in both themes, with dark text on the light red of the dark theme. */
+.btn--danger {
+  --tblr-btn-variant: var(--os-tally);
+  --tblr-btn-variant-fg: #fff;
+  --tblr-btn-variant-darken: color-mix(in oklab, var(--os-tally) 85%, #000);
 }
 
-/* A small button inside a table row: the 24 px target, less padding. */
+[data-bs-theme="dark"] .btn--danger {
+  --tblr-btn-variant-fg: oklch(20.46% 0 0deg);
+  --tblr-btn-variant-darken: color-mix(in oklab, var(--os-tally) 85%, #fff);
+}
+
+/* A small button inside a table row: Tabler's compact size, 26 px tall. */
 .btn--compact {
-  min-height: var(--target);
-  padding: 0 var(--space-2);
+  --tblr-btn-padding-y: 0.25rem;
+  --tblr-btn-padding-x: 0.5rem;
+  --tblr-btn-font-size: 0.75rem;
+  --tblr-btn-line-height: 1rem;
+  --tblr-btn-icon-size: 1rem;
+  --tblr-btn-border-radius: var(--tblr-border-radius-sm);
 }
 
-.btn:disabled,
+/* A busy button stays focusable (aria-disabled), so it is drawn as disabled by hand. */
 .btn[aria-disabled="true"] {
   cursor: not-allowed;
-  opacity: 0.55;
-  text-decoration: none;
+  opacity: var(--tblr-btn-disabled-opacity);
 }
 
-/* Form controls */
+/* Form controls: .input is Tabler's .form-control, select.input its .form-select.
+   Their edges are Tabler's mid grey, not its pale border: a control's
+   boundary needs 3:1 against the page (WCAG 1.4.11), and the pale one is
+   about 1.3:1 (gray-500 is 4.7:1 on white, 3.4:1 on the dark surface). */
+:root {
+  --os-control-edge: var(--tblr-gray-500);
+}
+
 .input {
-  min-height: var(--control);
+  --tblr-control-padding-y: var(--tblr-btn-input-padding-y);
+  --tblr-control-padding-x: var(--tblr-btn-input-padding-x);
+  --tblr-control-border-color: var(--os-control-edge);
+  --tblr-control-bg: var(--tblr-bg-forms);
+  display: block;
   width: 100%;
   max-width: 48ch;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
+  min-height: calc(
+    var(--tblr-btn-input-line-height) +
+    var(--tblr-control-padding-y) *
+    2 +
+    var(--tblr-border-width) *
+    2
+  );
+  padding: var(--tblr-control-padding-y) var(--tblr-control-padding-x);
+  font-family: var(--tblr-body-font-family);
+  font-size: var(--tblr-btn-input-font-size);
+  font-weight: 400;
+  line-height: var(--tblr-btn-input-line-height);
+  color: var(--tblr-body-color);
+  appearance: none;
+  background-color: var(--tblr-control-bg);
+  background-clip: padding-box;
+  border: var(--tblr-border-width) solid var(--tblr-control-border-color);
+  border-radius: var(--tblr-btn-input-border-radius);
+  box-shadow: var(--tblr-shadow-input);
+  transition: border-color 0.15s ease-in-out;
+}
+
+.input:focus {
+  border-color: color-mix(in oklab, var(--tblr-white) 50%, var(--tblr-primary));
+}
+
+.input::placeholder {
+  color: var(--tblr-secondary-color);
+  opacity: 1;
+}
+
+.input:disabled,
+.input[readonly] {
+  color: var(--tblr-secondary-color);
+  background-color: var(--tblr-bg-forms-disabled);
 }
 
 select.input {
-  padding-right: var(--space-5);
+  --tblr-select-chevron: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='oklch%2855.55%25 0 0deg%29' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  padding-inline-end: calc(var(--tblr-control-padding-x) * 2 + 16px);
+  background-image: var(--tblr-select-chevron);
+  background-repeat: no-repeat;
+  background-position: right var(--tblr-control-padding-x) center;
+  background-size: 16px 12px;
+}
+
+[data-bs-theme="dark"] select.input {
+  --tblr-select-chevron: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='oklch%2892.19%25 0 0deg%29' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
 }
 
 .input--mono {
   font-family: var(--mono);
 }
 
-.input[readonly] {
-  background: var(--paper);
-}
-
+/* Tabler's .is-invalid: the red border, plus the console's inner stripe so
+   the state is not colour alone. */
 .input[aria-invalid="true"] {
-  border-color: var(--tally);
-  box-shadow: inset 3px 0 0 var(--tally);
+  --tblr-control-border-color: var(--os-tally);
+  box-shadow: inset 3px 0 0 var(--os-tally);
 }
 
 .field {
   display: grid;
-  gap: var(--space-1);
+  gap: 0.25rem;
   justify-items: start;
 }
 
+/* .form-label */
 .field-label,
 legend {
-  font-weight: 600;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-medium);
 }
 
+/* .form-hint */
 .field-hint {
-  color: var(--muted);
-  font-size: var(--fs-12);
+  margin: 0;
+  font-size: 0.875em;
+  color: var(--tblr-secondary-color);
 }
 
+/* .invalid-feedback, shown as a block; the text in the AA tally red. */
 .field-error {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: var(--space-1);
-  color: var(--tally);
+  gap: 0.25rem;
+  width: 100%;
+  margin: 0;
+  font-size: 0.875em;
+  color: var(--os-tally);
 }
 
 .secret {
   display: flex;
-  gap: var(--space-2);
+  gap: 0.5rem;
   width: 100%;
   max-width: 48ch;
 }
@@ -142,25 +172,82 @@ fieldset {
 .radios {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-1);
+  gap: 0.5rem 1.5rem;
+  margin-top: 0.25rem;
 }
 
-.radio {
+/* .radio and .check: Tabler's .form-check, on the console's label-around markup. */
+.radio,
+.check {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0.5rem;
   min-height: var(--target);
+  cursor: pointer;
+}
+
+.radio input,
+.check input {
+  position: relative;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  appearance: none;
+  background-color: var(--tblr-bg-forms);
+  border: var(--tblr-border-width) solid var(--os-control-edge);
+  box-shadow: var(--tblr-shadow-input);
+  cursor: pointer;
 }
 
 .radio input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--signal);
+  border-radius: 50%;
 }
 
-/* Tally lamps: the shape in the state's colour, the word in ink. Never blinks. */
+.check input {
+  border-radius: var(--tblr-border-radius);
+}
+
+.radio input::before,
+.check input::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background-color: #fff;
+  opacity: 0;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  pointer-events: none;
+}
+
+.radio input::before {
+  mask-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3ccircle r='3' fill='black' cx='8' cy='8' /%3e%3c/svg%3e");
+}
+
+.check input::before {
+  mask-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M4 8.5l2.5 2.5l5.5 -5.5'/%3e%3c/svg%3e");
+}
+
+.radio input:checked,
+.check input:checked {
+  background-color: var(--tblr-primary);
+  border-color: var(--tblr-primary);
+}
+
+.radio input:checked::before,
+.check input:checked::before {
+  opacity: 1;
+}
+
+.radio input:disabled,
+.check input:disabled {
+  cursor: not-allowed;
+  opacity: var(--tblr-control-disabled-opacity, 0.5);
+}
+
+/* Tally lamps: the shape in the state's colour and the word, never colour
+   alone, never blinking. On their own (a cell, a list) the word is in ink. */
 .lamp {
   display: inline-flex;
   align-items: center;
@@ -173,50 +260,91 @@ fieldset {
 }
 
 .lamp[data-tone="program"] svg {
-  color: var(--program);
+  color: var(--os-program);
 }
 
 .lamp[data-tone="standby"] svg {
-  color: var(--standby);
+  color: var(--os-standby);
 }
 
 .lamp[data-tone="tally"] svg {
-  color: var(--tally);
+  color: var(--os-tally);
 }
 
 .lamp[data-tone="off"] svg {
-  color: var(--off);
+  color: var(--os-off);
 }
 
 .lamp[data-tone="muted"] {
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
 }
 
-/* Tables: full width, sticky header (R-CN15). */
+/* StatusLamp is a Tabler badge in its tone: the shape in the tone's colour
+   (R-CN15's values) on a 12 % tint of it. R-CN15's colours are under 4.5:1
+   for small text on their own tint (the grey even on white), so the word is
+   the tone darkened by a quarter in the light theme and lightened by 15 %
+   in the dark one: 4.9:1 and up, on a table header's tint included. */
+.lamp.badge {
+  --lamp-tone: var(--tblr-secondary-color);
+  --lamp-word: color-mix(in srgb, var(--lamp-tone) 75%, #000);
+  --tblr-badge-color: var(--lamp-word);
+  gap: 0.375rem;
+  letter-spacing: 0;
+  background: color-mix(in srgb, var(--lamp-tone) 12%, transparent);
+}
+
+[data-bs-theme="dark"] .lamp.badge {
+  --lamp-word: color-mix(in srgb, var(--lamp-tone) 85%, #fff);
+}
+
+.lamp.badge[data-tone="program"] {
+  --lamp-tone: var(--os-program);
+}
+
+.lamp.badge[data-tone="standby"] {
+  --lamp-tone: var(--os-standby);
+}
+
+.lamp.badge[data-tone="tally"] {
+  --lamp-tone: var(--os-tally);
+}
+
+.lamp.badge[data-tone="off"] {
+  --lamp-tone: var(--os-off);
+}
+
+.lamp.badge[data-tone="muted"] {
+  --lamp-tone: var(--tblr-secondary-color);
+  --lamp-word: var(--tblr-secondary-color);
+}
+
+/* A plain Tabler badge ("Runtime", a metric's type) draws its word in
+   Tabler's mid grey, under 4.5:1 on its own fill; the secondary text
+   colour is AA. A coloured badge (bg-*, text-*) keeps its own. */
+.badge:not(.lamp, [class*="bg-"], [class*="text-"]) {
+  --tblr-badge-color: var(--tblr-secondary-color);
+}
+
+/* Tables: Tabler's card-table, with a sticky header where the page scrolls (R-CN15). */
 .table-wrap {
   width: 100%;
 }
 
-.table th,
-.table td {
-  padding: var(--space-2) var(--space-3);
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid var(--rule);
+/* Tabler's .table-responsive scrolls sideways, which would pin the sticky
+   header to the box instead of the page; it scrolls only on a narrow screen. */
+@media (min-width: 641px) {
+  .table-wrap.table-responsive {
+    overflow-x: visible;
+  }
 }
 
-.table thead th {
+/* Tabler's header grey is under 4.5:1 on its tint; the secondary text colour is AA. */
+.table-wrap .table thead th {
+  vertical-align: middle;
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--paper);
-  border-bottom: 1px solid var(--off);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.table tbody tr:hover {
-  background: var(--row-hover);
+  color: var(--tblr-secondary-color);
 }
 
 .table .num {
@@ -225,200 +353,254 @@ fieldset {
 
 .table-caption {
   caption-side: top;
-  padding-bottom: var(--space-2);
+  padding: 0 0 0.5rem;
+  color: var(--tblr-body-color);
+  font-weight: var(--tblr-font-weight-semibold);
   text-align: left;
-  font-weight: 700;
 }
 
-.table-empty {
-  padding: var(--space-6) var(--space-3);
-  color: var(--muted);
+/* No rows: the message (and its way forward) in the middle of the table, as Tabler's .empty. */
+.table-wrap .table .table-empty {
+  padding: 2.5rem 0.75rem;
+  color: var(--tblr-secondary-color);
+  text-align: center;
 }
 
+/* A sort button looks like the header it sits in. */
 .sort {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 0.25rem;
   min-height: var(--target);
   padding: 0;
   border: 0;
   background: none;
-  font-weight: inherit;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sort:hover {
+  color: var(--tblr-body-color);
 }
 
 .num .sort {
   flex-direction: row-reverse;
 }
 
-/* Tabs */
+/* Tabs: Tabler's nav-tabs. The inactive tab reads in the AA secondary text colour. */
 .tablist {
-  display: flex;
-  gap: var(--space-1);
-  border-bottom: 1px solid var(--rule);
+  --tblr-nav-link-color: var(--tblr-secondary-color);
+  --tblr-nav-link-hover-color: var(--tblr-body-color);
+  gap: 0.25rem;
 }
 
-.tab {
-  min-height: 36px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: none;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.tab[aria-selected="true"] {
-  border-bottom-color: var(--signal);
-  color: var(--ink);
+.tablist .nav-link {
+  min-height: 2.25rem;
+  font-weight: var(--tblr-font-weight-medium);
 }
 
 .tabpanel {
-  padding-top: var(--space-4);
+  padding-top: 1rem;
 }
 
-/* Dialogs: native <dialog>; the 120 ms fade is in base.css. */
-.dialog {
-  width: min(560px, calc(100vw - 2 * var(--space-4)));
+.card-header-tabs + .tabpanel,
+.card > .tabs > .tabpanel {
+  padding: var(--tblr-card-spacer-y, 1rem) var(--tblr-card-spacer-x, 1.25rem);
+}
+
+/* Segmented controls (radio groups): the unchosen options in the AA secondary text colour. */
+.nav-segmented[role="radiogroup"] .nav-link:not(.active, :disabled) {
+  color: var(--tblr-secondary-color);
+}
+
+.nav-segmented[role="radiogroup"] .nav-link:hover:not(:disabled) {
+  color: var(--tblr-body-color);
+}
+
+/* Dialogs: a native <dialog> holding Tabler's .modal-content (never the
+   classes on the <dialog> itself: .modal-content is display:flex). The
+   120 ms fade and the --scrim backdrop are in base.css. */
+.os-dialog {
+  --tblr-modal-padding: 1.5rem;
+  --tblr-modal-color: var(--tblr-body-color);
+  --tblr-modal-bg: var(--tblr-bg-surface);
+  --tblr-modal-border-color: var(--tblr-border-color);
+  --tblr-modal-border-width: var(--tblr-border-width);
+  --tblr-modal-border-radius: var(--tblr-border-radius-lg);
+  --tblr-modal-box-shadow: var(--tblr-box-shadow);
+  --tblr-modal-inner-border-radius: calc(var(--tblr-border-radius-lg) - var(--tblr-border-width));
+  --tblr-modal-header-padding-x: 1.5rem;
+  --tblr-modal-header-padding-y: 1rem;
+  --tblr-modal-header-padding: 1rem 1.5rem;
+  --tblr-modal-header-border-color: var(--tblr-border-color);
+  --tblr-modal-header-border-width: var(--tblr-border-width);
+  --tblr-modal-title-line-height: 1.4285714286;
+  --tblr-modal-footer-gap: 0.5rem;
+  --tblr-modal-footer-bg: var(--tblr-bg-surface-tertiary);
+  --tblr-modal-footer-border-color: var(--tblr-border-color);
+  --tblr-modal-footer-border-width: var(--tblr-border-width);
+  --tblr-modal-footer-padding-y: 0.75rem;
+  width: min(560px, calc(100vw - 2rem));
   max-height: 85vh;
   padding: 0;
-  border: 1px solid var(--off);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--ink);
+  overflow: visible;
+  color: var(--tblr-body-color);
+  background: transparent;
+  border: 0;
 }
 
-.dialog[open] {
-  display: flex;
-  flex-direction: column;
+.os-dialog > .modal-content {
+  max-height: 85vh;
 }
 
-.dialog-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--rule);
+/* The close cross is drawn at Tabler's 0.4 opacity by default, under 3:1;
+   the console's is the secondary text colour at full strength. */
+.os-dialog .btn-close {
+  --tblr-btn-close-color: var(--tblr-secondary-color);
+  --tblr-btn-close-opacity: 1;
+  --tblr-btn-close-hover-opacity: 1;
 }
 
-.dialog-title {
-  font-size: var(--fs-16);
+.os-dialog .btn-close:hover {
+  --tblr-btn-close-color: var(--tblr-body-color);
 }
 
-.dialog-body {
+.os-dialog .field,
+.os-dialog .input {
+  max-width: none;
+}
+
+.os-dialog .field {
+  justify-items: stretch;
+}
+
+.os-dialog .modal-body {
   display: grid;
-  gap: var(--space-4);
-  padding: var(--space-5);
+  gap: 1rem;
   overflow: auto;
 }
 
-.dialog-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-5);
-  border-top: 1px solid var(--rule);
-}
-
-/* Banners: an error that blocks a view (role="alert"). */
+/* Banners: an error that blocks a view (role="alert"), or a warn or info
+   notice, all drawn as Tabler's .alert: the text in ink, the tone on the
+   icon, the border and a light tint. */
 .banner {
+  --tblr-alert-variant-color: var(--os-tally);
+  --tblr-alert-color: var(--tblr-body-color);
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: 0.75rem;
   max-width: 96ch;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--off);
-  border-left: var(--slate-stripe) solid var(--tally);
-  border-radius: var(--radius);
-  background: var(--surface);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: var(--tblr-body-color);
+  background-color: color-mix(in oklab, var(--tblr-alert-variant-color) 10%, var(--tblr-bg-surface));
+  border: var(--tblr-border-width) solid
+    color-mix(in oklab, var(--tblr-alert-variant-color) 35%, var(--tblr-bg-surface));
+  border-inline-start: 4px solid var(--tblr-alert-variant-color);
+  border-radius: var(--tblr-border-radius);
 }
 
-.banner > .icon {
-  margin-top: 2px;
-  color: var(--tally);
+.banner[data-tone="warn"] {
+  --tblr-alert-variant-color: var(--os-standby);
+}
+
+.banner[data-tone="info"] {
+  --tblr-alert-variant-color: var(--tblr-primary);
+}
+
+/* The ErrorBanner's .alert-icon sits in the row, not Tabler's absolute corner. */
+.banner.alert:has(> .alert-icon) {
+  padding-inline-start: 1rem;
+}
+
+.banner > .alert-icon {
+  position: static;
+  display: inline-flex;
+  margin: 0.125rem 0 0;
+}
+
+.banner > .icon,
+.banner > .alert-icon {
+  color: var(--tblr-alert-variant-color);
 }
 
 .banner-body {
   flex: 1;
   display: grid;
-  gap: var(--space-1);
+  gap: 0.25rem;
+}
+
+.banner-body > p {
+  margin: 0;
 }
 
 .banner-details {
   margin: 0;
-  padding-left: var(--space-4);
+  padding-left: 1rem;
   font-family: var(--mono);
   font-size: var(--fs-12);
 }
 
-/* Toasts: the one polite region, bottom right. */
+/* Toasts: the one polite region, fixed at the bottom end; each a Tabler toast with a 4 px tone stripe. */
 .toasts {
   position: fixed;
-  right: var(--space-4);
-  bottom: var(--space-4);
-  z-index: 30;
-  width: min(420px, calc(100vw - 2 * var(--space-4)));
+  inset-inline-end: 1rem;
+  bottom: 1rem;
+  z-index: 1090;
+  width: min(380px, calc(100vw - 2rem));
   pointer-events: none;
 }
 
 .toasts [role="status"] {
   display: grid;
-  gap: var(--space-2);
+  gap: 0.5rem;
 }
 
-.toast {
+.toasts .toast {
+  --tblr-toast-tone: var(--os-program);
+  width: 100%;
+  border-inline-start: 4px solid var(--tblr-toast-tone);
+  box-shadow: var(--tblr-box-shadow);
+  font-size: 0.875rem;
+}
+
+.toasts .toast[data-tone="warn"] {
+  --tblr-toast-tone: var(--os-standby);
+}
+
+.toasts .toast[data-tone="error"] {
+  --tblr-toast-tone: var(--os-tally);
+}
+
+.toast-body {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid var(--off);
-  border-left: var(--slate-stripe) solid var(--program);
-  border-radius: var(--radius);
-  background: var(--surface);
-  pointer-events: auto;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
 }
 
-.toast > .icon {
-  margin-top: 7px;
-  color: var(--program);
-}
-
-.toast[data-tone="warn"] {
-  border-left-color: var(--standby);
-}
-
-.toast[data-tone="warn"] > .icon {
-  color: var(--standby);
-}
-
-.toast[data-tone="error"] {
-  border-left-color: var(--tally);
-}
-
-.toast[data-tone="error"] > .icon {
-  color: var(--tally);
+.toast-body > .icon {
+  margin-top: 0.375rem;
+  color: var(--tblr-toast-tone);
 }
 
 .toast-text {
   flex: 1;
-  padding: 6px 0;
+  padding: 0.375rem 0;
+  color: var(--tblr-body-color);
 }
 
-/* Empty states */
-.empty {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-  padding: var(--space-6) 0;
+/* Empty states: Tabler's .empty, left as it is, with a quieter subtitle. */
+.empty-subtitle {
+  max-width: 48ch;
+  color: var(--tblr-secondary-color);
 }
 
-.empty-title {
-  font-size: var(--fs-16);
-}
-
-.empty-text {
-  color: var(--muted);
+.table-empty .empty {
+  padding: 1rem;
 }
 
 /* Copy */
@@ -426,7 +608,7 @@ fieldset {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0.5rem;
 }
 
 .copy-box {
@@ -435,7 +617,7 @@ fieldset {
 }
 
 .copy-hint {
-  font-weight: 600;
+  font-weight: var(--tblr-font-weight-medium);
 }
 
 /* Editors (lazy CodeMirror) */
@@ -445,22 +627,22 @@ fieldset {
 }
 
 .editor-loading {
-  padding: var(--space-4) 0;
-  color: var(--muted);
+  padding: 1rem 0;
+  color: var(--tblr-secondary-color);
 }
 
 .diff-labels {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
-  padding-bottom: var(--space-1);
-  font-weight: 700;
+  gap: 0.5rem;
+  padding-bottom: 0.25rem;
+  font-weight: var(--tblr-font-weight-semibold);
 }
 
 .diff .cm-mergeView {
   max-height: 70vh;
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
 }
 
 .diff .cm-editor {
@@ -473,7 +655,7 @@ fieldset {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  gap: 0.5rem 1rem;
 }
 
 .toolbar-search {
@@ -484,42 +666,19 @@ fieldset {
 .toolbar-field {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  font-weight: 600;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-medium);
 }
 
 .toolbar-field .input {
   width: auto;
-  font-weight: 400;
 }
 
 .toolbar-count {
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
 }
 
 .toolbar-end {
-  margin-left: auto;
-  text-decoration: none;
-}
-
-/* Badges: a short dashed tag beside a name ("Runtime": made by a publish, held in memory, no record). */
-.badge {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px dashed var(--off);
-  border-radius: 2px;
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: var(--fs-12);
-  font-weight: 600;
-  vertical-align: 1px;
-}
-
-/* The banner's warn tone: a caution, not an error. It stays last in the
-   file, since no plainer "> .icon" rule may follow it (noDescendingSpecificity). */
-.banner[data-tone="warn"] {
-  border-left-color: var(--standby);
-}
-.banner[data-tone="warn"] > .icon {
-  color: var(--standby);
+  margin-inline-start: auto;
 }

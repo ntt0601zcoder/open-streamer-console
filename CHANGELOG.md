@@ -10,8 +10,9 @@ follow `vMAJOR.MINOR.PATCH`.
 - **New look.** The console uses Tabler's layout: a two-row top bar with
   grouped menus (Live, Library, Admin), the server and the user at the top
   right, and a light/dark switch that still follows the system until you
-  pick one. Settings opens from Admin or the user menu, and Admin › Users
-  opens the config editor's Users panel.
+  pick one. Buttons, forms, tables, dialogs, tabs, alerts and icons (Tabler
+  Icons) follow Tabler. Settings opens from Admin or the user menu, and
+  Admin › Users opens the config editor's Users panel.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
   16.4, for the new stylesheet.
 

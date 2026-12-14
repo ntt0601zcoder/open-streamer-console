@@ -241,7 +241,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
         </label>
         <p className="toolbar-count">{count}</p>
         {can.write && (
-          <Link href="/new-stream" className="btn btn--primary toolbar-end">
+          <Link href="/new-stream" className="btn btn-primary btn--primary toolbar-end">
             <Icon name="plus" />
             New stream
           </Link>
