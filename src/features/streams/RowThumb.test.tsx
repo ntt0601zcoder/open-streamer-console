@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
-import { headerOf, json, mockFetch } from '../../test/http';
+import { hangUntilAborted, headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { ROW_THUMB_MS, RowThumb } from './RowThumb';
 
@@ -153,6 +153,35 @@ describe('RowThumb', () => {
       // Back on the tab, a stale shot is read at once.
       act(() => setVisibility('visible'));
       await waitFor(() => expect(calls).toHaveLength(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a read aborted mid-flight is read again at once when the row comes back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await signInAs('viewer');
+      urlApi();
+      const signals: AbortSignal[] = [];
+      // The first read never answers until its row scrolls away; later reads answer at once.
+      const { calls } = mockFetch((_url, init) => {
+        if (init.signal) signals.push(init.signal);
+        return signals.length > 1 ? jpeg() : hangUntilAborted(init);
+      });
+      const { container } = renderUi(<RowThumb name="a" />);
+      show(['a']);
+      await waitFor(() => expect(calls).toHaveLength(1));
+      act(() => {
+        for (const o of FakeObserver.all) o.report(false);
+      });
+      await waitFor(() => expect(signals[0]?.aborted).toBe(true));
+      // Back on screen well within ROW_THUMB_MS: the aborted read never showed a shot, so it is not "recent".
+      await vi.advanceTimersByTimeAsync(1_000);
+      show(['a']);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(calls).toHaveLength(2);
+      await waitFor(() => expect(container.querySelector('img')).toHaveAttribute('src', 'blob:row-1'));
     } finally {
       vi.useRealTimers();
     }

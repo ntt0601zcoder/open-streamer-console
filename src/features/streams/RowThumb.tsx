@@ -23,7 +23,8 @@ export function RowThumb({ name }: { name: string }): JSX.Element {
   const [onScreen, setOnScreen] = useState(false);
   const [visible, setVisible] = useState(pageVisible);
   const [url, setUrl] = useState<string | null>(null);
-  // The current object URL and the time of the last read, across runs of the read effect.
+  // The current object URL and the start of the last read that finished, across runs of the read effect.
+  // A read aborted mid-flight (the row scrolled away, the tab was hidden) does not count, so it is read again at once.
   const shot = useRef<{ url: string | null; at: number }>({ url: null, at: 0 });
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export function RowThumb({ name }: { name: string }): JSX.Element {
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
-      shot.current.at = Date.now();
+      const started = Date.now();
       try {
         const blob = await apiBlob(`/api/v1/streams/${encodeURIComponent(name)}/thumbnail.jpg`, ac.signal);
         if (ac.signal.aborted) return;
@@ -67,7 +68,9 @@ export function RowThumb({ name }: { name: string }): JSX.Element {
           setUrl(null);
         }
       }
-      if (!ac.signal.aborted) timer = setTimeout(() => void load(), ROW_THUMB_MS);
+      if (ac.signal.aborted) return;
+      shot.current.at = started;
+      timer = setTimeout(() => void load(), ROW_THUMB_MS);
     };
     // Back on screen, or back on the tab: read at once if the last read is stale, else when it would be.
     const wait = shot.current.at === 0 ? 0 : shot.current.at + ROW_THUMB_MS - Date.now();
