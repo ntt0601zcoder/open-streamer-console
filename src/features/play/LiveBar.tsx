@@ -47,7 +47,8 @@ export function PlayControls(p: {
 }
 
 /**
- * The live bar (issue open-streamer#61): play/pause, mute, a Live badge,
+ * The live bar (issue open-streamer#61): play/pause, mute, a Live badge
+ * (not while the player reconnects or has given up: onAir false),
  * Go live while the player has drifted more than LIVE_DRIFT_SEC behind the
  * edge, the level hls.js picked for itself from a master ("Auto · 720p"),
  * and full screen where the browser has it. It has no slider, no progress
@@ -57,6 +58,7 @@ export function LiveBar(p: {
   video: HTMLVideoElement | null;
   stage: HTMLElement | null;
   level?: number | null;
+  onAir?: boolean;
   playing: boolean;
   muted: boolean;
   showPlay: boolean;
@@ -95,7 +97,7 @@ export function LiveBar(p: {
   return (
     <>
       <PlayControls {...p} />
-      <span className="badge player-live">Live</span>
+      {p.onAir !== false && <span className="badge player-live">Live</span>}
       {p.level != null && (
         <span className="player-level" title="The player picks the quality for this connection">
           {`Auto · ${p.level}p`}

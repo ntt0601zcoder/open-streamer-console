@@ -376,7 +376,8 @@ function DvrPreview(p: {
         needsToken={p.needsToken}
         recorded
         label={`Recording of ${p.name} from ${formatDateTime(new Date(p.sel.from * 1000))}`}
-        onError={() => setFailed(true)}
+        onFailed={() => setFailed(true)}
+        onPlaying={() => setFailed(false)}
       />
       <p className="play-now">
         <span>{failed ? 'Stopped:' : 'Playing'}</span> <code className="dvr-url">{redactUrl(url)}</code>

@@ -42,13 +42,39 @@ interface HlsErrorData {
   response?: { code?: number };
 }
 
+const DECODE_FAILED = "The browser couldn't decode this stream.";
+const REFUSED = 'The media server refused this stream (HTTP 403).';
+
+/** hls.js and mpegts.js detail codes in words; a code with none stays as it is. */
+const DETAIL_WORDS: Record<string, string> = {
+  manifestLoadError: "its playlist didn't arrive",
+  manifestLoadTimeOut: "its playlist didn't arrive",
+  manifestParsingError: "its playlist couldn't be read",
+  levelLoadError: "a rendition's playlist didn't arrive",
+  levelLoadTimeOut: "a rendition's playlist didn't arrive",
+  levelEmptyError: "a rendition's playlist is empty",
+  fragLoadError: "a segment didn't arrive",
+  fragLoadTimeOut: "a segment didn't arrive",
+  Exception: 'the connection failed',
+  ConnectingTimeout: 'the connection timed out',
+  EarlyEof: 'the connection closed early',
+  UnrecoverableEarlyEof: 'the connection closed early',
+};
+
+/** What a load failure tells the user: the HTTP status if there is one, else its detail in words. */
+function loadMessage(code: number | undefined, detail: string): string {
+  if (code === 403) return REFUSED;
+  if (code !== undefined && code > 0) return `The stream couldn't be loaded (HTTP ${code}).`;
+  const words = Object.hasOwn(DETAIL_WORDS, detail) ? DETAIL_WORDS[detail] : undefined;
+  return words === undefined
+    ? `The stream couldn't be loaded (${detail}).`
+    : `The stream couldn't be loaded: ${words}.`;
+}
+
 /** What a fatal hls.js error tells the user; no URL is in it. */
 export function hlsMessage(d: HlsErrorData, mediaError: string): string {
-  const code = d.response?.code;
-  if (d.type === mediaError) return `The browser couldn't decode this stream (${d.details}).`;
-  if (code === 403) return 'The media server refused this stream (HTTP 403).';
-  if (code !== undefined && code > 0) return `The stream couldn't be loaded (HTTP ${code}).`;
-  return `The stream couldn't be loaded (${d.details}).`;
+  if (d.type === mediaError) return DECODE_FAILED;
+  return loadMessage(d.response?.code, d.details);
 }
 
 /**
@@ -93,7 +119,32 @@ export async function startHls(video: HTMLVideoElement, url: string, fail: Fail,
   };
 }
 
-/** Plays url on video with dash.js; any error it reports stops the player and calls fail. */
+interface DashErrorEvent {
+  error?: { message?: unknown; data?: { response?: { status?: unknown } } | null } | string;
+}
+
+/**
+ * What a dash.js error tells the user and whether a retry may help: a
+ * download failure carries the response's HTTP status (403 is a refusal,
+ * as for hls.js); anything else says what dash.js said, redacted later.
+ */
+export function dashFailure(e: DashErrorEvent): { message: string; retry: boolean } {
+  const err = e.error;
+  if (typeof err === 'object' && err !== null) {
+    const status = err.data?.response?.status;
+    if (typeof status === 'number' && status > 0) return { message: loadMessage(status, ''), retry: !refused(status) };
+  }
+  const m = typeof err === 'string' ? err : err?.message;
+  return {
+    message: typeof m === 'string' && m !== '' ? `DASH playback failed: ${m}` : 'DASH playback failed.',
+    retry: true,
+  };
+}
+
+/**
+ * Plays url on video with dash.js; any error it reports stops the player
+ * and calls fail, which may retry unless the server refused the stream.
+ */
 export async function startDash(
   video: HTMLVideoElement,
   url: string,
@@ -110,11 +161,11 @@ export async function startDash(
     done = true;
     player.destroy();
   };
-  player.on(dashjs.MediaPlayer.events.ERROR, (e: { error?: { message?: unknown } | string }) => {
+  player.on(dashjs.MediaPlayer.events.ERROR, (e: DashErrorEvent) => {
     if (done) return;
     stop();
-    const m = typeof e.error === 'string' ? e.error : e.error?.message;
-    fail(typeof m === 'string' && m !== '' ? `DASH playback failed: ${m}` : 'DASH playback failed.');
+    const { message, retry } = dashFailure(e);
+    fail(message, retry);
   });
   player.initialize(video, url, true);
   return { stop, playingDate: none, autoLevel: none };
@@ -132,10 +183,8 @@ export function quietMpegts(m: typeof Mpegts): void {
 /** What an mpegts.js error tells the user, as hlsMessage does; no URL is in it. */
 export function httpTsMessage(type: string, detail: string, info?: { code?: number }): string {
   const code = info?.code;
-  if (code === 403) return 'The media server refused this stream (HTTP 403).';
-  if (code !== undefined && code > 0) return `The stream couldn't be loaded (HTTP ${code}).`;
-  if (type === 'MediaError') return `The browser couldn't decode this stream (${detail}).`;
-  return `The stream couldn't be loaded (${detail}).`;
+  if (type === 'MediaError' && !(code !== undefined && code > 0)) return DECODE_FAILED;
+  return loadMessage(code, detail);
 }
 
 /**

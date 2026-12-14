@@ -404,8 +404,10 @@ A stream's page opens with its player, above the tabs, in a 16:9 frame.
   playlist) it says **Reconnecting…** with the reason, and tries again after
   3 s, 5 s, then every 10 s for a minute, only while the tab is visible;
   **Retry** tries at once. After that minute, or at once when the server
-  refuses the stream (HTTP 401 or 403), it says **Couldn't play**, with
-  **Retry**. A stream that comes up while its page is open (its state turns
+  refuses the stream (HTTP 401 or 403, on HLS, DASH and HTTP-TS alike), it
+  says **Couldn't play**, with **Retry**; the **Live** badge is hidden while
+  it reconnects or has given up. A stalled picture is left to the player
+  libraries, which nudge it on by themselves. A stream that comes up while its page is open (its state turns
   running) starts playing again without a click. None of this mints a token.
 - **DVR**, beside the live protocols when the stream records (its
   `dvr.retention_hours` is above 0), plays the last 6 h of the recording in

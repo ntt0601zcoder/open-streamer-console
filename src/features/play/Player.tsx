@@ -46,8 +46,9 @@ interface Saved {
  * A recorded source resumes where it was; a live one at its edge. The
  * engine restarts only for a new src or restartKey, never for a new
  * callback or startMs. Unmounting destroys it: no MediaSource or fetch
- * outlives it. Errors are redacted before they are shown or passed to
- * onError.
+ * outlives it. Errors are redacted before they are shown or passed on:
+ * onError hears every error, a retried one too; onFailed only the one it
+ * gives up on; onPlaying each time the picture plays (again).
  *
  * It says "Connecting…" until the picture plays. An engine that stops on
  * an error is retried on its own (3 s, then 5 s, then every 10 s, for a
@@ -55,7 +56,10 @@ interface Saved {
  * with the reason and a Retry button; a recording resumes where it was.
  * After that minute, or at once when the server refused the stream, it
  * says it couldn't play, with Retry. A retry reuses the src it was given:
- * it never mints a token.
+ * it never mints a token. While it reconnects or has given up the live
+ * bar shows no Live badge. A stalled playhead is the engines' to nudge
+ * (hls.js's nudge, dash.js's gap jumps, mpegts.js's edge chasing); an
+ * engine that gives up on a stall reports an error and is retried here.
  */
 export function Player(p: {
   src: { type: PlayType; url: string };
@@ -67,6 +71,8 @@ export function Player(p: {
   recorded?: boolean;
   restartKey?: number;
   onError?(m: string): void;
+  onFailed?(m: string): void;
+  onPlaying?(): void;
   onTime?(wallMs: number): void;
   onEnded?(): void;
   children?: ReactNode;
@@ -100,8 +106,17 @@ export function Player(p: {
   const endReported = useRef(false);
 
   // What the engine reads but never restarts for.
-  const live = useRef({ onError: p.onError, onTime: p.onTime, onEnded: p.onEnded, startMs: p.startMs, recorded });
-  live.current = { onError: p.onError, onTime: p.onTime, onEnded: p.onEnded, startMs: p.startMs, recorded };
+  const callbacks = () => ({
+    onError: p.onError,
+    onFailed: p.onFailed,
+    onPlaying: p.onPlaying,
+    onTime: p.onTime,
+    onEnded: p.onEnded,
+    startMs: p.startMs,
+    recorded,
+  });
+  const live = useRef(callbacks());
+  live.current = callbacks();
   // Read by the engine's cleanup, which runs after this render: whether this stop is a hidden spell's.
   const stoppingHidden = useRef(false);
   stoppingHidden.current = pausedHidden;
@@ -119,11 +134,16 @@ export function Player(p: {
     setVideo(v);
   }, []);
 
+  // Whether the user pressed Retry and the picture hasn't played since: a failure then brings focus back to Retry.
+  const retried = useRef(false);
+
   // The picture plays: the next failure starts the waits afresh.
   const played = useCallback(() => {
     failures.current = 0;
+    retried.current = false;
     setPhase('playing');
     setReason(null);
+    live.current.onPlaying?.();
   }, []);
 
   // The engine follows src.type (each type has its own), src.url and restartKey.
@@ -156,6 +176,7 @@ export function Player(p: {
       failures.current += 1;
       setPhase(wait === null ? 'failed' : 'reconnecting');
       setRetryIn(wait === null ? null : { ms: wait });
+      if (wait === null) live.current.onFailed?.(text);
     };
     // AirPlay would hand the device the source URL; a MediaSource has none to give.
     v.disableRemotePlayback = true;
@@ -315,6 +336,15 @@ export function Player(p: {
     stage?.querySelector<HTMLElement>('.player-mute')?.focus();
   });
 
+  // A Retry that failed again: Retry is back, and focus with it, unless the user has since moved it elsewhere.
+  useEffect(() => {
+    if (!retried.current || (phase !== 'reconnecting' && phase !== 'failed')) return;
+    retried.current = false;
+    const at = document.activeElement;
+    if (at === null || at === document.body || at.classList.contains('player-mute'))
+      stage?.querySelector<HTMLElement>('.player-retry')?.focus();
+  }, [phase, stage]);
+
   const play = () => {
     video?.play().then(
       () => {
@@ -355,6 +385,7 @@ export function Player(p: {
   const connecting = run && !pausedHidden && !overlay && phase === 'connecting';
   const retryNow = () => {
     refocus.current = true;
+    retried.current = true;
     setTries((t) => t + 1);
   };
   const controls = {
@@ -431,7 +462,7 @@ export function Player(p: {
         )}
         {bar === 'live' && (
           <div className="player-bar">
-            <LiveBar video={video} stage={stage} level={level} {...controls} />
+            <LiveBar video={video} stage={stage} level={level} onAir={!trouble} {...controls} />
           </div>
         )}
         {bar === 'dvr' && (

@@ -127,6 +127,17 @@ describe('DvrBar', () => {
     expect(onSeek).not.toHaveBeenCalled();
   });
 
+  it('a touch shows no hover readout: it only moves while pressed', () => {
+    const { slider, onSeek } = bar();
+    const hover = () => slider.querySelector('.dvr-hover');
+    fireEvent.pointerMove(slider, { clientX: 300, buttons: 0, pointerId: 1, pointerType: 'touch' });
+    expect(hover()).toBeNull();
+    // A pen hovers as a mouse does.
+    fireEvent.pointerMove(slider, { clientX: 300, buttons: 0, pointerId: 2, pointerType: 'pen' });
+    expect(hover()).not.toBeNull();
+    expect(onSeek).not.toHaveBeenCalled();
+  });
+
   it('a press hides the hover readout: the drag preview takes over', () => {
     const { slider, onSeek } = bar();
     const hover = () => slider.querySelector('.dvr-hover');

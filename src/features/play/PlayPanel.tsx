@@ -39,8 +39,9 @@ const NO_URL = "None of this stream's outputs has a listener on this server, so 
  * player alone, reused by every protocol of the visit; a viewer sees why it
  * can't play. Every URL the page shows is redacted (token=xxxxx). The
  * player reconnects on its own after an error, and starts again once when
- * the stream's state turns running (after starting, no input or backoff),
- * without a click and without a mint.
+ * the stream's state turns running from any other state (starting, no
+ * input, backoff, or stopped and started again), without a click and
+ * without a mint.
  */
 export function PlayPanel({ name, resolved, status }: { name: string; resolved: Stream; status: Status }): JSX.Element {
   const session = useSession();

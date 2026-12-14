@@ -17,7 +17,7 @@ const players = vi.hoisted(() => ({
   props: [] as PlayerProps[],
   /** Render the real Player (on the fake hls.js below) instead of the stand-in. */
   real: false,
-  hls: [] as { url: string; destroyed: boolean }[],
+  hls: [] as { url: string; destroyed: boolean; emit(event: string, data: unknown): void }[],
 }));
 
 // The real Player is tested on its own; this one records what it was given
@@ -36,12 +36,21 @@ vi.mock('hls.js', () => ({
   default: class {
     static Events = { ERROR: 'hlsError' };
     static ErrorTypes = { MEDIA_ERROR: 'mediaError' };
-    entry = { url: '', destroyed: false };
+    handlers: ((event: string, data: unknown) => void)[] = [];
+    entry = {
+      url: '',
+      destroyed: false,
+      emit: (event: string, data: unknown) => {
+        for (const h of this.handlers) h(event, data);
+      },
+    };
     playingDate = null;
     constructor() {
       players.hls.push(this.entry);
     }
-    on() {}
+    on(_event: string, h: (event: string, data: unknown) => void) {
+      this.handlers.push(h);
+    }
     loadSource(url: string) {
       this.entry.url = url;
     }
@@ -346,6 +355,55 @@ describe('Timeline', () => {
     fireEvent(video, new Event('loadedmetadata'));
     expect(video.currentTime).toBe(30);
     expect(mints()).toBe(1);
+  });
+
+  it('a reconnect keeps "Playing"; only giving up says Stopped with Play again, and playing again clears it', async () => {
+    players.real = true;
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(() => {}));
+    await signInAs('viewer');
+    serve(dvr());
+    const user = userEvent.setup();
+    renderUi(<Timeline name="cam1" />);
+    const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+    await user.click(plays[0] as HTMLElement);
+    await waitFor(() => expect(players.hls).toHaveLength(1));
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+    vi.setSystemTime(NOW);
+    const now = () => document.querySelector('.play-now') as HTMLElement;
+    act(() => {
+      players.hls[0]?.emit('hlsError', { fatal: true, type: 'networkError', details: 'fragLoadError' });
+    });
+    expect(await screen.findByText(/Reconnecting…/)).toBeInTheDocument();
+    expect(now()).toHaveTextContent(/^Playing/);
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    await waitFor(() => expect(players.hls).toHaveLength(2));
+    fireEvent(document.querySelector('video') as HTMLVideoElement, new Event('playing'));
+    expect(now()).toHaveTextContent(/^Playing/);
+
+    // A refusal is the end: Stopped, with Play again.
+    act(() => {
+      players.hls[1]?.emit('hlsError', {
+        fatal: true,
+        type: 'networkError',
+        details: 'manifestLoadError',
+        response: { code: 403 },
+      });
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't play");
+    expect(now()).toHaveTextContent(/^Stopped:/);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument();
+    // The player's own Retry gets it playing: Stopped and Play again go.
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(players.hls).toHaveLength(3));
+    fireEvent(document.querySelector('video') as HTMLVideoElement, new Event('playing'));
+    expect(now()).toHaveTextContent(/^Playing/);
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
   });
 
   it('no delete control', async () => {
