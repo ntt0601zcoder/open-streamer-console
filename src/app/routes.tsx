@@ -34,7 +34,7 @@ const VE: readonly Role[] = ['viewer', 'editor'];
 const req = (p: Params, k: string) => p[k] ?? '';
 
 export const ROUTES: readonly RouteDef[] = [
-  { path: '/', roles: VE, title: () => 'Rundown', render: () => <Dashboard /> },
+  { path: '/', roles: VE, title: () => 'Dashboard', render: () => <Dashboard /> },
   { path: '/streams', roles: VE, title: () => 'Streams', render: () => <Streams /> },
   {
     path: '/streams/:name',

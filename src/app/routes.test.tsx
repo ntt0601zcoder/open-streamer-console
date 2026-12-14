@@ -114,7 +114,7 @@ describe('role routing', () => {
     go('/config');
     render(<App />);
     await waitFor(() => expect(hashPath()).toBe('/'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Rundown' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
   });
 
   it('a viewer on /new-stream and /tokens goes to /', async () => {
@@ -293,7 +293,7 @@ describe('role routing', () => {
       await signInAs('editor', { name: 'Other', url: 'http://10.0.0.6:8081', sameOrigin: false, kind: 'listed' });
     });
     await waitFor(() => expect(hashPath()).toBe('/'));
-    await screen.findByRole('heading', { level: 1, name: 'Rundown' });
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' });
     // The shell, once mounted, drops the route.
     expect(peekKeptRoute()).toBeNull();
   });

@@ -3,19 +3,22 @@ import { ADDRESS_ERROR, parseAddress } from '../api/address';
 import { cleartext, type ServerChoice, SignInError, type SignOutReason, signIn } from '../api/session';
 import { peekSignOutReason } from '../app/kept';
 import { addressMessage, choiceValue, OTHER, ServerPicker } from '../app/ServerPicker';
-import { addressOf, CLEARTEXT_WARNING, serverLabel } from '../app/Slate';
+import { addressOf, CLEARTEXT_WARNING, Mark, serverLabel } from '../app/Slate';
 import { type Servers, typedServer, useServers } from '../app/useServers';
+import { CONSOLE_VERSION } from '../app/version';
 import { type Prefs, readPrefs, withRecent, writePrefs } from '../lib/prefs';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/icons';
 
 /**
- * Sign in (R-CN7) and the server picker (R-CN6). The password lives in
- * this component's state only while it is typed: it is cleared after
- * every attempt, whatever the outcome. On success the app's router leaves
- * this page (to the kept route or the role's landing page) and the app
- * restarts the idle timer; this page only stores the server and the user
- * name.
+ * Sign in (R-CN7) and the server picker (R-CN6), in Tabler's sign-in
+ * layout: the brand, one card holding the server the password goes to
+ * (with the slate's mode stripe) and the form, then the console's version.
+ * The password lives in this component's state only while it is typed:
+ * it is cleared after every attempt, whatever the outcome. On success the
+ * app's router leaves this page (to the kept route or the role's landing
+ * page) and the app restarts the idle timer; this page only stores the
+ * server and the user name.
  */
 export const SIGN_IN_FALLBACK = "Sign-in didn't finish. Try again.";
 export const CANCELLED = 'Sign-in cancelled.';
@@ -217,137 +220,145 @@ export function Login() {
   };
 
   return (
-    <main className="login" id="content">
-      <div className="login-column">
-        <p className="login-product">Open Streamer console</p>
-        <h1>Sign in</h1>
-        <div className="login-panel">
-          <div className="login-target" data-stripe={server === null ? 'standby' : STRIPE[server.kind]}>
-            <span className="login-target-name">
-              {server === null ? (value === null ? 'Loading servers' : 'Type a server address') : serverLabel(server)}
-            </span>
-            {server !== null && server.kind === 'listed' && server.name !== null && (
-              <span className="login-target-address">{addressOf(server.url)}</span>
-            )}
-          </div>
-          <form
-            ref={formRef}
-            className="login-form"
-            noValidate
-            onSubmit={submit}
-            onInput={() => {
-              // The user has started: no first focus may move them now.
-              focusedOnce.current = true;
-            }}
-          >
-            {reason !== null && (
-              <p className="login-notice" data-tone="info">
-                <Icon name="info" />
-                <span>{reason}</span>
-              </p>
-            )}
-            <ServerPicker
-              servers={servers}
-              recent={recent}
-              value={value}
-              onChange={choose}
-              typed={typed}
-              onTyped={(t) => {
-                setTyped(t);
-                setAddressError(undefined);
-              }}
-              onForget={forget}
-              addressError={addressError}
-              disabled={busy}
-              selectRef={selectRef}
-              addressRef={addressRef}
-            />
-            <div className="field" data-invalid={userError !== undefined || undefined}>
-              <label className="field-label" htmlFor={userId}>
-                User name
-              </label>
-              <input
-                ref={userRef}
-                id={userId}
-                className="input"
-                type="text"
-                name="username"
-                autoComplete="username"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                value={user}
-                readOnly={busy}
-                aria-invalid={userError !== undefined || undefined}
-                aria-describedby={userError === undefined ? undefined : `${userId}-err`}
-                onChange={(e) => {
-                  setUser(e.target.value);
-                  setUserError(undefined);
-                }}
-              />
-              {userError !== undefined && (
-                <p className="field-error" id={`${userId}-err`} role="alert">
-                  <Icon name="warn" size={14} />
-                  {userError}
-                </p>
-              )}
-            </div>
-            <div className="field" data-invalid={passwordError !== undefined || undefined}>
-              <label className="field-label" htmlFor={passwordId}>
-                Password
-              </label>
-              <input
-                ref={passwordRef}
-                id={passwordId}
-                className="input"
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                value={password}
-                readOnly={busy}
-                aria-invalid={passwordError !== undefined || undefined}
-                aria-describedby={describedBy(passwordError !== undefined && `${passwordId}-err`, clear && warningId)}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setPasswordError(undefined);
-                }}
-              />
-              {passwordError !== undefined && (
-                <p className="field-error" id={`${passwordId}-err`} role="alert">
-                  <Icon name="warn" size={14} />
-                  {passwordError}
-                </p>
-              )}
-            </div>
-            {clear && (
-              <p className="login-notice" data-tone="warn" id={warningId}>
-                <Icon name="warn" />
-                <span>{CLEARTEXT_WARNING}</span>
-              </p>
-            )}
-            {error !== null && (
-              <div className="banner" data-tone="error" role="alert">
-                <Icon name="warn" />
-                <div className="banner-body">
-                  <p>{error}</p>
-                </div>
-              </div>
-            )}
-            <div className="login-actions">
-              <Button type="submit" variant="primary" busy={busy}>
-                Sign in
-              </Button>
-              {busy && (
-                <Button variant="quiet" onClick={cancel}>
-                  Cancel
-                </Button>
-              )}
-              <p className="login-status" role="status">
-                {status === LIST_LOADING && value !== null ? '' : status}
-              </p>
-            </div>
-          </form>
+    <main className="login page page-center" id="content">
+      <div className="container container-tight py-4">
+        <div className="text-center mb-4">
+          <span className="navbar-brand login-brand">
+            <Mark />
+            <span>Open Streamer</span>
+          </span>
         </div>
+        <div className="card card-md">
+          <div className="card-body">
+            <h1 className="h2 text-center mb-4">Sign in</h1>
+            <div className="login-target" data-stripe={server === null ? 'standby' : STRIPE[server.kind]}>
+              <span className="login-target-name">
+                {server === null ? (value === null ? 'Loading servers' : 'Type a server address') : serverLabel(server)}
+              </span>
+              {server !== null && server.kind === 'listed' && server.name !== null && (
+                <span className="login-target-address">{addressOf(server.url)}</span>
+              )}
+            </div>
+            <form
+              ref={formRef}
+              className="login-form"
+              noValidate
+              onSubmit={submit}
+              onInput={() => {
+                // The user has started: no first focus may move them now.
+                focusedOnce.current = true;
+              }}
+            >
+              {reason !== null && (
+                <p className="login-notice" data-tone="info">
+                  <Icon name="info" />
+                  <span>{reason}</span>
+                </p>
+              )}
+              <ServerPicker
+                servers={servers}
+                recent={recent}
+                value={value}
+                onChange={choose}
+                typed={typed}
+                onTyped={(t) => {
+                  setTyped(t);
+                  setAddressError(undefined);
+                }}
+                onForget={forget}
+                addressError={addressError}
+                disabled={busy}
+                selectRef={selectRef}
+                addressRef={addressRef}
+              />
+              <div className="field" data-invalid={userError !== undefined || undefined}>
+                <label className="field-label" htmlFor={userId}>
+                  User name
+                </label>
+                <input
+                  ref={userRef}
+                  id={userId}
+                  className="input"
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={user}
+                  readOnly={busy}
+                  aria-invalid={userError !== undefined || undefined}
+                  aria-describedby={userError === undefined ? undefined : `${userId}-err`}
+                  onChange={(e) => {
+                    setUser(e.target.value);
+                    setUserError(undefined);
+                  }}
+                />
+                {userError !== undefined && (
+                  <p className="field-error" id={`${userId}-err`} role="alert">
+                    <Icon name="warn" size={14} />
+                    {userError}
+                  </p>
+                )}
+              </div>
+              <div className="field" data-invalid={passwordError !== undefined || undefined}>
+                <label className="field-label" htmlFor={passwordId}>
+                  Password
+                </label>
+                <input
+                  ref={passwordRef}
+                  id={passwordId}
+                  className="input"
+                  type="password"
+                  name="password"
+                  autoComplete="current-password"
+                  value={password}
+                  readOnly={busy}
+                  aria-invalid={passwordError !== undefined || undefined}
+                  aria-describedby={describedBy(passwordError !== undefined && `${passwordId}-err`, clear && warningId)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setPasswordError(undefined);
+                  }}
+                />
+                {passwordError !== undefined && (
+                  <p className="field-error" id={`${passwordId}-err`} role="alert">
+                    <Icon name="warn" size={14} />
+                    {passwordError}
+                  </p>
+                )}
+              </div>
+              {clear && (
+                <p className="login-notice" data-tone="warn" id={warningId}>
+                  <Icon name="warn" />
+                  <span>{CLEARTEXT_WARNING}</span>
+                </p>
+              )}
+              {error !== null && (
+                <div className="banner" data-tone="error" role="alert">
+                  <Icon name="warn" />
+                  <div className="banner-body">
+                    <p>{error}</p>
+                  </div>
+                </div>
+              )}
+              <div className="login-actions">
+                <Button type="submit" variant="primary" busy={busy} className="w-100">
+                  Sign in
+                </Button>
+                {busy && (
+                  <Button variant="quiet" onClick={cancel}>
+                    Cancel
+                  </Button>
+                )}
+                <p className="login-status" role="status">
+                  {status === LIST_LOADING && value !== null ? '' : status}
+                </p>
+              </div>
+            </form>
+          </div>
+        </div>
+        <div className="text-center text-secondary mt-3 login-version">Open Streamer console {CONSOLE_VERSION}</div>
       </div>
     </main>
   );

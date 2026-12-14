@@ -321,7 +321,7 @@ to your landing page.
 | Page       | Address                         | Roles          | What it does                                                                                                                                                                                                                                                                 |
 | ---------- | ------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign in    | `#/login`                       | anyone         | Pick a server and sign in.                                                                                                                                                                                                                                                   |
-| Rundown    | `#/`                            | viewer, editor | "Needs attention" first (no input, backoff, failing pushes, load errors, a stale or restart-required config, a certificate near expiry, failing webhooks), then one "On air" line of counts.                                                                                 |
+| Dashboard  | `#/`                            | viewer, editor | Four stat cards (streams running, viewers, ingest bitrate, transcoders) with sparklines, then "Needs attention" (no input, backoff, failing pushes, load errors, a stale or restart-required config, a certificate near expiry, failing webhooks).                           |
 | Streams    | `#/streams`                     | viewer, editor | Every configured and runtime stream with its state.                                                                                                                                                                                                                          |
 | Stream     | `#/streams/<name>`              | viewer, editor | The player and its play URLs above the tabs; tabs Overview (state, thumbnail), Document (as written and as resolved), and for editors Edit and JSON. A DVR link when the stream records. Editors can also delete it, kick its publisher and make a runtime stream permanent. |
 | New stream | `#/new-stream`                  | editor         | Create a stream.                                                                                                                                                                                                                                                             |
@@ -334,6 +334,14 @@ to your landing page.
 | Events     | `#/events`                      | viewer, editor | The server's events, live.                                                                                                                                                                                                                                                   |
 | Webhooks   | `#/webhooks`                    | viewer, editor | Each webhook target's state. Editors can send a test.                                                                                                                                                                                                                        |
 | Metrics    | `#/metrics`                     | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                                            |
+
+**The dashboard** reads `/status` live, and `/metrics` on opening and then
+every 30 s while its tab is visible (never while hidden), for its Transcoders
+and Ingest bitrate cards. Transcoders counts the streams with a ladder (a
+thumbnail-only stream is not one) and, of those, the ones whose transcoder
+runs. Ingest bitrate reads `Not reported` until the server exports
+`openstreamer_stream_input_bytes_total`. The sparklines keep the last 30 reads,
+in the page only.
 
 **Settings** is a dialog, opened from Admin or from the user menu at the top
 right. It holds the theme, the idle sign-out and **Autoplay previews** (on by

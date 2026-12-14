@@ -61,3 +61,12 @@ export function formatDateTime(t: string | Date): string {
     `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
   );
 }
+
+const MBITS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** Bits per second: "850 kbit/s" below 1 Mbit/s, "4.2 Mbit/s" (one decimal) from there. */
+export function formatBitrate(bps: number): string {
+  const kbit = Math.round(bps / 1000);
+  if (kbit < 1000) return `${formatCount(Math.max(0, kbit))} kbit/s`;
+  return `${MBITS.format(bps / 1_000_000)} Mbit/s`;
+}

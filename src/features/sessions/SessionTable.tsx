@@ -398,7 +398,7 @@ function KickDialog({ r, onDone }: { r: SessionRecord; onDone(): void }) {
       toast({ text: TEXT.ended, tone: 'warn' });
     }
     // One invalidation: this list reads again at once, and every other sessions read
-    // (the rundown's count) when next used.
+    // (the dashboard's count) when next used.
     void invalidate(['sessions'], client);
     if (alive.current) onDone();
   };

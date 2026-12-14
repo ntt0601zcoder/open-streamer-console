@@ -43,8 +43,8 @@ export function serverLabel(server: ServerChoice): string {
   return addressOf(server.url);
 }
 
-/** The brand's mark: a play triangle sending out a signal, in the primary colour. */
-function Mark() {
+/** The brand's mark: a play triangle sending out a signal, in the primary colour (the top bar and sign-in). */
+export function Mark() {
   return (
     <svg className="slate-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
       <rect width="32" height="32" rx="7" fill="var(--tblr-primary)" />

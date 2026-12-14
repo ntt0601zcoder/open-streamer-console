@@ -51,7 +51,7 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  *   bus takes moves its published count and the targets' queues and
  *   deliveries, and a failed delivery has no event of its own. Coalesced
  *   over POLL_MS (floorFor), and only read again while the Webhooks page
- *   or the rundown shows it.
+ *   or the dashboard shows it.
  * - config.applied: everything; a config can change any read: streams,
  *   templates (and so every /resolved), VOD mounts, webhooks. The user's
  *   own role and mint list are no query: LiveFeed reads them again with

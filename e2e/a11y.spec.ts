@@ -20,7 +20,7 @@ async function noSeriousViolation(page: Page, what: string): Promise<void> {
 
 /** Each page by its route, and what shows once it has loaded. */
 const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<void>; ready: (p: Page) => Locator }[] = [
-  { name: 'the rundown', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Rundown' }) },
+  { name: 'the dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
   { name: 'the stream list', path: () => '/streams', ready: (p) => p.getByRole('table', { name: 'Streams' }) },
   {
     name: 'the open stream',

@@ -20,3 +20,34 @@ export const EXPOSITION = [
   'process_cpu_seconds_total 12.5',
   '',
 ].join('\n');
+
+/**
+ * The transcoder families as the server writes them (internal/stream
+ * status.go collectChild): _up for any child, _frames_in_total only for a
+ * stream with a ladder. Ladder a is up, ladder b is down, and thumb is a
+ * thumbnail-only child (up, no frames_in).
+ */
+export const LADDERS = [
+  '# HELP openstreamer_transcoder_up Whether the transcoder child is running.',
+  '# TYPE openstreamer_transcoder_up gauge',
+  'openstreamer_transcoder_up{stream="a"} 1',
+  'openstreamer_transcoder_up{stream="b"} 0',
+  'openstreamer_transcoder_up{stream="thumb"} 1',
+  '# HELP openstreamer_transcoder_frames_in_total Frames the transcoder read from the source.',
+  '# TYPE openstreamer_transcoder_frames_in_total counter',
+  'openstreamer_transcoder_frames_in_total{stream="a"} 9000',
+  'openstreamer_transcoder_frames_in_total{stream="b"} 120',
+  '',
+].join('\n');
+
+/** An ingest-bytes family (the counter H3 asks the server for), split over two streams. */
+export function ingestExposition(bytes: number): string {
+  const half = Math.floor(bytes / 2);
+  return [
+    '# HELP openstreamer_stream_input_bytes_total Bytes read from the active input.',
+    '# TYPE openstreamer_stream_input_bytes_total counter',
+    `openstreamer_stream_input_bytes_total{stream="a"} ${half}`,
+    `openstreamer_stream_input_bytes_total{stream="b"} ${bytes - half}`,
+    '',
+  ].join('\n');
+}

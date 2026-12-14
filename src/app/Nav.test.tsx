@@ -134,7 +134,7 @@ describe('Nav', () => {
     // A link to another page closes it.
     await user.click(toggler);
     await user.click(within(main()).getByRole('link', { name: 'Dashboard' }));
-    await screen.findByRole('heading', { level: 1, name: 'Rundown' });
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' });
     expect(collapse).not.toHaveClass('show');
     expect(toggler).toHaveAttribute('aria-expanded', 'false');
 

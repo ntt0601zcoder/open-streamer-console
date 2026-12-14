@@ -4,7 +4,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { queryClient } from '../api/queries';
 import { signOut } from '../api/session';
 import type { Attention } from '../features/dashboard/attention';
+import { METRICS_POLL_MS } from '../features/dashboard/metricsCards';
 import { json, mockFetch } from '../test/http';
+import { EXPOSITION, ingestExposition, LADDERS } from '../test/metrics';
 import { renderUi, signInAs } from '../test/render';
 import { configStatus, status, webhooks } from '../test/streams';
 import { bound, Dashboard, MAX_LOAD, MAX_SHOWN } from './Dashboard';
@@ -23,7 +25,15 @@ afterAll(() => {
   configure({ asyncUtilTimeout });
 });
 
+let visibility: DocumentVisibilityState = 'visible';
+
 afterEach(() => {
+  vi.useRealTimers();
+  if (visibility !== 'visible') {
+    visibility = 'visible';
+    window.dispatchEvent(new Event('visibilitychange'));
+  }
+  delete (document as { visibilityState?: unknown }).visibilityState;
   signOut('user');
   queryClient.clear();
 });
@@ -33,12 +43,33 @@ type Answers = {
   config?: ReturnType<typeof configStatus>;
   hooks?: ReturnType<typeof webhooks>;
   publishers?: number;
+  /** The /metrics text; a 500 when null. */
+  metrics?: string | null;
 };
 
-const counts = () =>
-  within(screen.getByRole('region', { name: 'On air' }))
-    .getAllByRole('listitem')
-    .map((li) => li.textContent);
+const card = (name: string) => screen.getByRole('region', { name });
+/** A stat card's value then its sub line. */
+const cardText = (name: string) => {
+  const c = card(name);
+  return [c.querySelector('.h1')?.textContent, c.querySelector('.text-secondary')?.textContent];
+};
+
+const metricsText = (body: string) =>
+  new Response(body, { status: 200, headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' } });
+
+/** Lets fetches, timers at zero and React settle while fake timers run. */
+async function flush() {
+  for (let i = 0; i < 6; i++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      await new Promise<void>((r) => setImmediate(r));
+    });
+  }
+}
+
+const FAKE: Parameters<typeof vi.useFakeTimers>[0] = {
+  toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+};
 
 function serve(a: Answers | (() => Answers)) {
   return mockFetch((url) => {
@@ -49,12 +80,16 @@ function serve(a: Answers | (() => Answers)) {
     if (path === '/api/v1/webhooks') return json(200, x.hooks ?? webhooks());
     if (path === '/api/v1/sessions?direction=publish&limit=1')
       return json(200, { sessions: [], total: x.publishers ?? 0 });
+    if (path === '/metrics')
+      return x.metrics === null
+        ? json(500, { error: { code: 'internal', message: 'metrics failed' } })
+        : metricsText(x.metrics ?? EXPOSITION);
     return json(404, { error: { code: 'not_found', message: 'no' } });
   });
 }
 
 describe('Dashboard', () => {
-  it('Needs attention (n) then the On air line', async () => {
+  it('Needs attention (n) comes after the stat cards', async () => {
     await signInAs('editor');
     const { calls } = serve({
       statuses: [
@@ -80,9 +115,10 @@ describe('Dashboard', () => {
       'href',
       '/config',
     );
-    const onAir = screen.getByRole('region', { name: 'On air' });
-    await waitFor(() => expect(counts()).toEqual(['1 running', '1 starting', '1,204 viewers', '3 publishers']));
-    expect(heading.compareDocumentPosition(onAir) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const running = card('Streams running');
+    expect(cardText('Streams running')).toEqual(['1 / 4', '1 starting']);
+    await waitFor(() => expect(cardText('Viewers')).toEqual(['1,204', '3 publishers']));
+    expect(heading.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     // One status read for every stream, never one per stream.
     expect(calls.filter((c) => c.url.includes('/streams/'))).toHaveLength(0);
     expect(calls.filter((c) => c.url.endsWith('/api/v1/status'))).toHaveLength(1);
@@ -94,7 +130,8 @@ describe('Dashboard', () => {
     renderUi(<Dashboard />);
     expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Needs attention/ })).toBeNull();
-    await waitFor(() => expect(counts()).toEqual(['1 running', '0 starting', '0 viewers', '1 publisher']));
+    expect(cardText('Streams running')).toEqual(['1 / 1', '0 starting']);
+    await waitFor(() => expect(cardText('Viewers')).toEqual(['0', '1 publisher']));
   });
 
   it('no streams at all says so, with New stream for an editor', async () => {
@@ -102,7 +139,19 @@ describe('Dashboard', () => {
     serve({});
     renderUi(<Dashboard />);
     expect(await screen.findByText('No streams yet.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'New stream' })).toHaveAttribute('href', '/new-stream');
+    // The page header's action and the empty state's.
+    const links = screen.getAllByRole('link', { name: 'New stream' });
+    expect(links).toHaveLength(2);
+    for (const l of links) expect(l).toHaveAttribute('href', '/new-stream');
+    expect(cardText('Streams running')).toEqual(['0 / 0', '0 starting']);
+  });
+
+  it('a viewer gets no New stream', async () => {
+    await signInAs('viewer');
+    serve({});
+    renderUi(<Dashboard />);
+    expect(await screen.findByText('No streams yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'New stream' })).toBeNull();
   });
 
   it('a viewer sees config items without a link to the editor-only Config page', async () => {
@@ -219,7 +268,8 @@ describe('Dashboard', () => {
       return json(500, { error: { code: 'internal', message: 'sessions failed' } });
     });
     renderUi(<Dashboard />);
-    await waitFor(() => expect(counts()).toEqual(['1 running', '0 starting', '0 viewers', 'publishers unknown']));
+    await waitFor(() => expect(cardText('Viewers')).toEqual(['0', 'publishers unknown']));
+    expect(cardText('Streams running')).toEqual(['1 / 1', '0 starting']);
     expect(screen.getByRole('alert')).toHaveTextContent('sessions failed');
   });
 
@@ -273,5 +323,142 @@ describe('Dashboard', () => {
     await client.refetchQueries();
     await screen.findByRole('heading', { name: 'Needs attention (1)' });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Needs attention: 1'));
+  });
+
+  it('the header: Overview, Dashboard, and New stream for an editor', async () => {
+    await signInAs('editor');
+    serve({ statuses: [status('cam1')] });
+    renderUi(<Dashboard />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByText('Overview')).toHaveClass('page-pretitle');
+    expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New stream' })).toHaveAttribute('href', '/new-stream');
+  });
+
+  it('four stat cards: Streams running, Viewers, Ingest bitrate, Transcoders', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')] });
+    renderUi(<Dashboard />);
+    await screen.findByText('All streams are on air.');
+    const row = document.querySelector('.row.row-deck.row-cards') as HTMLElement;
+    const names = within(row)
+      .getAllByRole('region')
+      .map((r) => r.querySelector('h2')?.textContent);
+    expect(names).toEqual(['Streams running', 'Viewers', 'Ingest bitrate', 'Transcoders']);
+    for (const col of Array.from(row.children)) expect(col).toHaveClass('col-sm-6', 'col-lg-3');
+    for (const n of names) expect(card(n as string).querySelector('h2')).toHaveClass('subheader');
+  });
+
+  it('Streams running reads "running / total"', async () => {
+    await signInAs('viewer');
+    serve({
+      statuses: [
+        status('a'),
+        status('b'),
+        status('c', { state: 'starting' }),
+        status('d', { state: 'stopped' }),
+        status('e', { state: 'starting' }),
+      ],
+    });
+    renderUi(<Dashboard />);
+    await screen.findByRole('region', { name: 'Streams running' });
+    expect(cardText('Streams running')).toEqual(['2 / 5', '2 starting']);
+  });
+
+  it('Ingest bitrate says Not reported when /metrics has no family', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')], metrics: EXPOSITION });
+    renderUi(<Dashboard />);
+    await screen.findByRole('region', { name: 'Ingest bitrate' });
+    await waitFor(() =>
+      expect(cardText('Ingest bitrate')).toEqual(['Not reported', "This server doesn't report ingest bytes yet."]),
+    );
+    expect(within(card('Ingest bitrate')).queryByRole('img')).toBeNull();
+  });
+
+  it('Ingest bitrate is a rate from two reads 30 s apart', async () => {
+    await signInAs('viewer');
+    let bytes = 0;
+    serve(() => ({ statuses: [status('cam1')], metrics: ingestExposition(bytes) }));
+    vi.useFakeTimers(FAKE);
+    renderUi(<Dashboard />);
+    await flush();
+    expect(cardText('Ingest bitrate')[0]).toBe('—');
+    bytes = 3_750_000;
+    await act(() => vi.advanceTimersByTimeAsync(METRICS_POLL_MS));
+    await flush();
+    expect(cardText('Ingest bitrate')[0]).toBe('1.0 Mbit/s');
+  });
+
+  it('/metrics is read every 30 s, and not while the tab is hidden', async () => {
+    await signInAs('viewer');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    const { calls } = serve({ statuses: [status('cam1')], metrics: LADDERS });
+    const reads = () => calls.filter((c) => new URL(c.url).pathname === '/metrics').length;
+    vi.useFakeTimers(FAKE);
+    renderUi(<Dashboard />);
+    await flush();
+    expect(reads()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(METRICS_POLL_MS - 1));
+    await flush();
+    expect(reads()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await flush();
+    expect(reads()).toBe(2);
+    visibility = 'hidden';
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(2 * METRICS_POLL_MS));
+    await flush();
+    expect(reads()).toBe(2);
+  });
+
+  it('Transcoders counts ladder streams, not thumbnailers', async () => {
+    await signInAs('viewer');
+    const child = { encoder_fallbacks: 0, encoder_refusals: 0, exits: 0, spawns: 1, thumbnails: 0 };
+    serve({
+      statuses: [
+        status('thumb', { transcoder: { ...child, pid: 0, thumbnails: 12 } }),
+        status('a', { transcoder: { ...child, pid: 4242 } }),
+        status('b', { transcoder: { ...child, pid: 0, exits: 3 } }),
+      ],
+      metrics: LADDERS,
+    });
+    renderUi(<Dashboard />);
+    await screen.findByRole('region', { name: 'Transcoders' });
+    await waitFor(() => expect(cardText('Transcoders')).toEqual(['1', 'running of 2 with a ladder']));
+  });
+
+  it('Transcoders says when no stream has a ladder', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')], metrics: EXPOSITION });
+    renderUi(<Dashboard />);
+    await screen.findByRole('region', { name: 'Transcoders' });
+    await waitFor(() => expect(cardText('Transcoders')).toEqual(['0', '0 streams have a ladder']));
+  });
+
+  it('Transcoders says Metrics unavailable when /metrics fails', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1')], metrics: null });
+    renderUi(<Dashboard />);
+    await screen.findByRole('region', { name: 'Transcoders' });
+    await waitFor(() => expect(cardText('Transcoders')).toEqual(['—', 'Metrics unavailable']));
+    // A card's own trouble, not the page's: no alert.
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a sparkline appears after two status reads', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [status('cam1', { sessions: { hls: 3 } })] });
+    const { client } = renderUi(<Dashboard />);
+    await screen.findByText('All streams are on air.');
+    expect(within(card('Streams running')).queryByRole('img')).toBeNull();
+    await new Promise((r) => setTimeout(r, 5));
+    await client.refetchQueries();
+    expect(
+      await within(card('Streams running')).findByRole('img', { name: 'Running streams, last 2 reads' }),
+    ).toBeInTheDocument();
+    expect(within(card('Viewers')).getByRole('img', { name: 'Viewers, last 2 reads' })).toBeInTheDocument();
   });
 });

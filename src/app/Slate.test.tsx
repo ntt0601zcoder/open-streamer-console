@@ -98,8 +98,8 @@ describe('Slate', () => {
     const { unmount } = await slate('editor', LISTED, 'Streams');
     expect(document.title).toBe('Streams · Lab');
     unmount();
-    await slate('editor', THIS, 'Rundown');
-    expect(document.title).toBe(`Rundown · ${location.host}`);
+    await slate('editor', THIS, 'Dashboard');
+    expect(document.title).toBe(`Dashboard · ${location.host}`);
   });
 
   it('the menu shows the console and server versions', async () => {

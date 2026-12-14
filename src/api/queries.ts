@@ -84,7 +84,7 @@ function query(params: Record<string, string | number | undefined>): string {
   return s === '' ? '' : `?${s}`;
 }
 
-/** How often a live view (the rundown, Streams) reads again while its tab is visible and the feed is not open. */
+/** How often a live view (the dashboard, Streams) reads again while its tab is visible and the feed is not open. */
 export const POLL_MS = 5_000;
 /**
  * How often it reads again while the live feed is open: the feed's events
@@ -113,14 +113,19 @@ export function useLiveInterval(live: boolean): number | false {
   return live ? liveInterval(state) : false;
 }
 
-function useApi<T>(tail: QueryKeyTail, path: string, o: ReadOptions = {}): UseQueryResult<T> {
+/** useApi's options: a live read, or a fixed refetchInterval (which wins over live). */
+interface ApiOptions extends ReadOptions {
+  refetchInterval?: number | false;
+}
+
+function useApi<T>(tail: QueryKeyTail, path: string, o: ApiOptions = {}): UseQueryResult<T> {
   const s = useSession();
-  const interval = useLiveInterval(o.live === true);
+  const live = useLiveInterval(o.live === true);
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
     queryFn: async ({ signal }) => (await api<T>(path, { signal })).data,
     enabled: s !== null,
-    refetchInterval: interval,
+    refetchInterval: o.refetchInterval ?? live,
     refetchIntervalInBackground: false,
   });
 }
@@ -178,5 +183,9 @@ export const useVodDir = (mount: string, dir = '') =>
 export const useConfig = () => useVersioned<string>(['config'], '/api/v1/config');
 export const useConfigStatus = (o?: ReadOptions) => useApi<ConfigStatus>(['config-status'], '/api/v1/config/status', o);
 export const useWebhooks = (o?: ReadOptions) => useApi<Webhooks>(['webhooks'], '/api/v1/webhooks', o);
-/** The Prometheus exposition, as text (Metrics). */
-export const useMetricsText = () => useApi<string>(['metrics'], '/metrics');
+/**
+ * The Prometheus exposition, as text (Metrics, and the dashboard's cards
+ * every METRICS_POLL_MS). Like every read it never refetches while the tab
+ * is hidden.
+ */
+export const useMetricsText = (o?: { refetchInterval?: number | false }) => useApi<string>(['metrics'], '/metrics', o);

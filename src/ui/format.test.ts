@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatCount, formatDateTime, formatDuration, formatSince } from './format';
+import { formatBitrate, formatBytes, formatCount, formatDateTime, formatDuration, formatSince } from './format';
 
 describe('format', () => {
   it('counts with group separators', () => {
@@ -42,5 +42,15 @@ describe('format', () => {
     expect(formatDateTime(d)).toBe('2026-12-07 09:05:03');
     expect(formatDateTime('2026-12-07T09:05:03')).toBe('2026-12-07 09:05:03');
     expect(formatDateTime('nope')).toBe('—');
+  });
+
+  it('formatBitrate: 850 kbit/s, 4.2 Mbit/s', () => {
+    expect(formatBitrate(850_000)).toBe('850 kbit/s');
+    expect(formatBitrate(999_400)).toBe('999 kbit/s');
+    expect(formatBitrate(999_600)).toBe('1.0 Mbit/s');
+    expect(formatBitrate(1_000_000)).toBe('1.0 Mbit/s');
+    expect(formatBitrate(4_240_000)).toBe('4.2 Mbit/s');
+    expect(formatBitrate(1_234_000_000)).toBe('1,234.0 Mbit/s');
+    expect(formatBitrate(0)).toBe('0 kbit/s');
   });
 });

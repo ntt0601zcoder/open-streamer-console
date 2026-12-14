@@ -26,6 +26,9 @@ follow `vMAJOR.MINOR.PATCH`.
 - **The player is always on.** It sits at the top of a stream's page and
   starts muted at once for an open stream; a protected stream mints its
   15-minute token only when an editor clicks Play preview.
+- **Dashboard** (was Rundown): stat cards with sparklines above Needs
+  attention.
+- **Sign in** uses Tabler's sign-in card, with the console's version below it.
 
 ## v2.0.0 (2026-12-14)
 
