@@ -5,6 +5,10 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Added
+
+- **Autoplay previews** in Settings (on by default).
+
 ### Changed
 
 - **New look.** The console uses Tabler's layout: a two-row top bar with

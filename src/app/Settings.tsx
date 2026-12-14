@@ -14,20 +14,22 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
 /**
  * Settings (a dialog, opened from Admin or the user menu): the theme, which
  * the top bar's switch also pins and only this can set back to the
- * system's, and "Sign out after inactivity" (R-CN7, I-6), Off by default. Both are kept per browser in osc.prefs;
- * nothing else is written. Changes apply at once.
+ * system's, "Sign out after inactivity" (R-CN7, I-6), Off by default, and
+ * "Autoplay previews", on by default. All are kept per browser in
+ * osc.prefs; nothing else is written. Changes apply at once.
  */
 export function Settings({ open, onClose }: { open: boolean; onClose(): void }) {
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
   const themeName = useId();
   const idleHint = useId();
+  const autoplayHint = useId();
 
   useEffect(() => {
     if (open) setPrefs(readPrefs());
   }, [open]);
 
   // Each change rereads the stored prefs, so a field written elsewhere (the last server) is kept.
-  const save = (change: Partial<Pick<Prefs, 'theme' | 'idleMinutes'>>) => {
+  const save = (change: Partial<Pick<Prefs, 'theme' | 'idleMinutes' | 'autoplay'>>) => {
     const next: Prefs = { ...readPrefs(), ...change };
     if ('theme' in change && change.theme === undefined) delete next.theme;
     writePrefs(next);
@@ -85,7 +87,23 @@ export function Settings({ open, onClose }: { open: boolean; onClose(): void }) 
             With no pointer or key input for this long, the console signs out.
           </p>
         </div>
-        <p className="settings-note">Both settings apply at once and are kept in this browser only.</p>
+        <div className="field">
+          <label className="form-check form-switch">
+            <input
+              type="checkbox"
+              className="form-check-input"
+              aria-describedby={autoplayHint}
+              checked={prefs.autoplay}
+              onChange={(e) => save({ autoplay: e.target.checked })}
+            />
+            <span className="form-check-label">Autoplay previews</span>
+          </label>
+          <p className="field-hint" id={autoplayHint}>
+            Open streams start playing, muted, when you open their page. Streams that need a token never start on their
+            own.
+          </p>
+        </div>
+        <p className="settings-note">These settings apply at once and are kept in this browser only.</p>
       </div>
     </Dialog>
   );

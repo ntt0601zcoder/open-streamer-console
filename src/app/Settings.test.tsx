@@ -66,15 +66,36 @@ describe('Settings', () => {
     expect(readPrefs().theme).toBeUndefined();
   });
 
-  it('nothing but theme and idle is written', () => {
-    writePrefs({ lastServerUrl: 'http://10.0.0.5:8081', lastUser: 'alice', recent: ['http://h:1'], idleMinutes: 0 });
+  it('nothing but theme, idle and autoplay is written', () => {
+    writePrefs({
+      lastServerUrl: 'http://10.0.0.5:8081',
+      lastUser: 'alice',
+      recent: ['http://h:1'],
+      idleMinutes: 0,
+      autoplay: true,
+    });
     const before = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     renderUi(<Settings open onClose={() => {}} />);
     fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
     fireEvent.change(idleSelect(), { target: { value: '60' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Autoplay previews' }));
     expect(localStorage.length).toBe(1);
     const after = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
-    expect(after).toEqual({ ...before, theme: 'dark', idleMinutes: 60 });
+    expect(after).toEqual({ ...before, theme: 'dark', idleMinutes: 60, autoplay: false });
+  });
+
+  it('Autoplay previews writes prefs.autoplay', () => {
+    renderUi(<Settings open onClose={() => {}} />);
+    const box = screen.getByRole('checkbox', { name: 'Autoplay previews' });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(
+      'Open streams start playing, muted, when you open their page. Streams that need a token never start on their own.',
+    );
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(readPrefs().autoplay).toBe(false);
+    fireEvent.click(box);
+    expect(readPrefs().autoplay).toBe(true);
   });
 
   it('Close calls onClose', () => {

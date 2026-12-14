@@ -18,11 +18,11 @@ describe('prefs', () => {
   });
 
   it('idleMinutes defaults to 0', () => {
-    expect(readPrefs()).toEqual({ recent: [], idleMinutes: 0 });
+    expect(readPrefs()).toEqual({ recent: [], idleMinutes: 0, autoplay: true });
     localStorage.setItem(PREFS_KEY, JSON.stringify({ idleMinutes: 7 }));
     expect(readPrefs().idleMinutes).toBe(0);
     localStorage.setItem(PREFS_KEY, '{not json');
-    expect(readPrefs()).toEqual({ recent: [], idleMinutes: 0 });
+    expect(readPrefs()).toEqual({ recent: [], idleMinutes: 0, autoplay: true });
     localStorage.setItem(PREFS_KEY, 'null');
     expect(readPrefs().idleMinutes).toBe(0);
   });
@@ -34,6 +34,7 @@ describe('prefs', () => {
       recent: ['http://10.0.0.5:8081'],
       theme: 'dark',
       idleMinutes: 30,
+      autoplay: false,
     };
     writePrefs(p);
     expect(readPrefs()).toEqual(p);
@@ -45,7 +46,7 @@ describe('prefs', () => {
     const raw = localStorage.getItem(PREFS_KEY) ?? '';
     expect(raw).not.toContain('hunter2');
     expect(raw).not.toContain('Basic');
-    expect(JSON.parse(raw)).toEqual({ lastUser: 'alice', recent: [], idleMinutes: 0 });
+    expect(JSON.parse(raw)).toEqual({ lastUser: 'alice', recent: [], idleMinutes: 0, autoplay: true });
   });
 
   it('survives a browser that refuses storage', () => {
@@ -55,8 +56,20 @@ describe('prefs', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('no', 'QuotaExceededError');
     });
-    expect(readPrefs()).toEqual({ recent: [], idleMinutes: 0 });
-    expect(() => writePrefs({ recent: [], idleMinutes: 15 })).not.toThrow();
+    expect(readPrefs()).toEqual({ recent: [], idleMinutes: 0, autoplay: true });
+    expect(() => writePrefs({ recent: [], idleMinutes: 15, autoplay: true })).not.toThrow();
+  });
+
+  it('autoplay defaults to true and keeps only booleans', () => {
+    expect(readPrefs().autoplay).toBe(true);
+    for (const v of ['false', 0, null, 'off', {}]) {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ autoplay: v }));
+      expect(readPrefs().autoplay).toBe(true);
+    }
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ autoplay: false }));
+    expect(readPrefs().autoplay).toBe(false);
+    writePrefs({ ...readPrefs(), autoplay: 'no' as unknown as boolean });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}').autoplay).toBe(true);
   });
 
   it('keeps only recent addresses exactly as parseAddress writes them', () => {
@@ -77,7 +90,7 @@ describe('prefs', () => {
       }),
     );
     expect(readPrefs().recent).toEqual(['http://ok:1', 'https://[::1]:8443']);
-    writePrefs({ recent: ['http://u:p@h:1', 'http://ok:2'], idleMinutes: 0 });
+    writePrefs({ recent: ['http://u:p@h:1', 'http://ok:2'], idleMinutes: 0, autoplay: true });
     expect(readPrefs().recent).toEqual(['http://ok:2']);
   });
 });

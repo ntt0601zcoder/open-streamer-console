@@ -13,6 +13,8 @@ export interface Prefs {
   recent: string[];
   theme?: 'light' | 'dark';
   idleMinutes: 0 | 15 | 30 | 60 | 120;
+  /** Whether an open stream's page starts its preview on its own, muted (Settings, on by default). */
+  autoplay: boolean;
 }
 
 export const PREFS_KEY = 'osc.prefs';
@@ -40,6 +42,7 @@ function clean(p: Partial<Record<keyof Prefs, unknown>>): Prefs {
     idleMinutes: IDLE_CHOICES.includes(p.idleMinutes as Prefs['idleMinutes'])
       ? (p.idleMinutes as Prefs['idleMinutes'])
       : 0,
+    autoplay: typeof p.autoplay === 'boolean' ? p.autoplay : true,
   };
   const server = str(p.lastServerUrl);
   if (server !== undefined) out.lastServerUrl = server;

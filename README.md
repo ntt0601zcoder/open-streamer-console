@@ -279,7 +279,7 @@ One `localStorage` key, `osc.prefs`, with conveniences only:
 - up to 5 recently typed addresses (each removable from the picker);
 - the theme (System, Light or Dark), set in Settings or with the light/dark
   switch in the top bar;
-- the idle setting.
+- the idle setting and the Autoplay previews setting.
 
 Never a password, a header value or a token. The console uses no
 `sessionStorage`, no IndexedDB and no cookies. CI checks this
@@ -336,7 +336,9 @@ to your landing page.
 | Metrics    | `#/metrics`                     | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                  |
 
 **Settings** is a dialog, opened from Admin or from the user menu at the top
-right. It holds the theme and the idle sign-out. The theme follows the
+right. It holds the theme, the idle sign-out and **Autoplay previews** (on by
+default: an open stream's page starts its preview muted; a stream that needs a
+token never starts on its own). The theme follows the
 system until you pick one there or with the light/dark switch in the top bar;
 Settings' **System** follows the system again.
 

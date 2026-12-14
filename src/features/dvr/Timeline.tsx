@@ -404,6 +404,7 @@ function DvrPreview(p: {
       <Player
         src={{ type: 'hls', url }}
         needsToken={p.needsToken}
+        recorded
         label={`Recording of ${p.name} from ${formatDateTime(new Date(p.sel.from * 1000))}`}
         onError={() => setFailed(true)}
       />
