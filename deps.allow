@@ -1,4 +1,5 @@
-# The only direct npm dependencies this repo may have (R-CN14).
+# The only direct npm dependencies this repo may have (R-CN14 as amended
+# 2026-12-14: @tabler/core and mpegts.js added with the user's OK).
 # scripts/check-deps.mjs fails on any other name, on a name in the wrong
 # section, and on any version that is not exact. A new name needs the
 # user's OK through the controller.
@@ -17,6 +18,10 @@ codemirror
 @codemirror/lang-yaml
 @codemirror/lang-json
 @codemirror/merge
+# CSS only (dist/css/tabler.min.css): the user's OK of 2026-12-14
+@tabler/core
+# HTTP-TS in the page, lazy: the user's OK of 2026-12-14
+mpegts.js
 
 [devDependencies]
 vite

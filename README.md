@@ -28,6 +28,7 @@ console. Use the console it serves at /console/."
 - [Sign out after inactivity](#sign-out-after-inactivity)
 - [Roles](#roles)
 - [Pages](#pages)
+- [Browsers](#browsers)
 - [Playing streams](#playing-streams)
 - [Play URLs behind a reverse proxy](#play-urls-behind-a-reverse-proxy)
 - [Security notes](#security-notes)
@@ -352,13 +353,19 @@ others. A server holds at most 16 feeds, 4 per user. When it is full, the
 slate says "Live updates paused: too many open feeds" and the console
 retries.
 
+## Browsers
+
+The console needs Chrome or Edge 119, Firefox 128, or Safari (macOS or iOS)
+16.4 or later: its stylesheet uses `color-mix()`, relative colours and
+`:has()`.
+
 ## Playing streams
 
 The Overview tab plays a stream in the page when its HLS or DASH output is on.
 
 - **HLS** plays with hls.js, and **DASH** with dash.js, wherever the browser
   has `MediaSource`, or `ManagedMediaSource` (iOS Safari 17.1 and later).
-- **Without either** (iOS Safari 16 to 17.0), the native player plays HLS
+- **Without either** (iOS Safari 16.4 to 17.0), the native player plays HLS
   only, and only a stream that needs no token. A protected stream shows its
   URLs with "This browser can only play this stream in an external player."
   DASH shows "This browser can't play DASH in the page: use HLS, or an
@@ -635,4 +642,6 @@ run would do.
 ## License
 
 MIT. See [LICENSE](LICENSE). The fonts (Atkinson Hyperlegible Next and
-JetBrains Mono) are under the SIL Open Font License, shipped beside them.
+JetBrains Mono) are under the SIL Open Font License, shipped beside them. The
+vendored code's licences ship in `site/licenses/`: Tabler and Tabler Icons
+(MIT), and mpegts.js (Apache-2.0) with its bundled code's notices.

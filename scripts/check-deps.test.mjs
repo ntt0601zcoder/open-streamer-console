@@ -103,9 +103,11 @@ describe('check-deps', () => {
     expect(errs).toEqual([]);
   });
 
-  it('allows exactly the 29 names of R-CN14', () => {
+  it('allows exactly the 31 names of R-CN14 as amended (2026-12-14)', () => {
     const a = parseAllow(read('deps.allow'));
-    expect(a.dependencies.size).toBe(13);
+    expect(a.dependencies.size).toBe(15);
+    expect(a.dependencies.has('@tabler/core')).toBe(true);
+    expect(a.dependencies.has('mpegts.js')).toBe(true);
     expect(a.devDependencies.size).toBe(16);
   });
 

@@ -77,16 +77,70 @@ export function fontLicenses(fontsDir = 'src/assets/fonts') {
   } satisfies Plugin;
 }
 
+/**
+ * The vendored code's licences travel with the site (Apache-2.0 asks for
+ * mpegts.js's LICENSE and its notices; MIT for Tabler's CSS and the Tabler
+ * Icons paths). This plugin emits every file of every folder under dir as
+ * licenses/<name>/<file>, folders and files in name order. A folder without
+ * a LICENSE.txt fails the build, and so does a file whose name does not end
+ * in .txt: both servers would send it as application/octet-stream with
+ * nosniff, so it would download instead of showing as text.
+ */
+export function vendorLicenses(licensesDir = 'src/assets/licenses') {
+  let dir = '';
+  return {
+    name: 'osc-vendor-licenses',
+    apply: 'build',
+    configResolved(config: { root: string }) {
+      dir = resolve(config.root, licensesDir);
+    },
+    generateBundle(this: { emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string }) {
+      const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      const vendors = readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name)
+        .sort(byName);
+      for (const vendor of vendors) {
+        const files = readdirSync(join(dir, vendor), { withFileTypes: true })
+          .filter((e) => e.isFile())
+          .map((e) => e.name)
+          .sort(byName);
+        for (const file of files) {
+          if (!file.endsWith('.txt')) {
+            throw new Error(`vendor-licenses: ${vendor}/${file} does not end in .txt`);
+          }
+        }
+        if (!files.includes('LICENSE.txt')) throw new Error(`vendor-licenses: ${vendor} has no LICENSE.txt`);
+        for (const file of files) {
+          this.emitFile({
+            type: 'asset',
+            fileName: `licenses/${vendor}/${file}`,
+            source: readFileSync(join(dir, vendor, file), 'utf8'),
+          });
+        }
+      }
+    },
+  } satisfies Plugin;
+}
+
+/**
+ * The browser floor is Chrome/Edge 119, Firefox 128 and Safari/iOS 16.4:
+ * Tabler's CSS needs color-mix(), relative colours and :has().
+ */
+export const BUILD_TARGET = ['es2022', 'chrome119', 'edge119', 'firefox128', 'safari16.4'];
+
 export default defineConfig({
   // The same files work at /console/ (embedded) and at / (osconsole).
   base: './',
-  plugins: [nodeRole(), react(), fontLicenses(), keepGitkeep()],
+  plugins: [nodeRole(), react(), fontLicenses(), vendorLicenses(), keepGitkeep()],
   build: {
     outDir: 'site',
     emptyOutDir: true,
     manifest: true,
-    // The browser floor is Safari/iOS 16.
-    target: ['es2022', 'chrome111', 'edge111', 'firefox114', 'safari16'],
+    // The browser floor is Chrome/Edge 119, Firefox 128 and Safari/iOS 16.4: Tabler's CSS needs
+    // color-mix(), relative colours and :has(). cssTarget follows build.target, so lightningcss
+    // still lowers light-dark().
+    target: BUILD_TARGET,
     // font-src is 'self' (R-CN19): never inline an asset as a data: URL.
     assetsInlineLimit: 0,
     sourcemap: false,

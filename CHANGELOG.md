@@ -5,6 +5,11 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Changed
+
+- **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
+  16.4, for the new stylesheet.
+
 ## v2.0.0 (2026-12-14)
 
 The first release of the v2 console, a rewrite for the Open
