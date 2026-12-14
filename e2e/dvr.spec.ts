@@ -17,6 +17,81 @@ test('a range shows within 30 s, and Play from start plays', async ({ page }) =>
   expect(await video.evaluate((v: HTMLVideoElement) => v.currentSrc)).toMatch(/^blob:/);
 });
 
+/**
+ * The stream page's DVR tab (issue open-streamer#61): the editor's preview
+ * token plays the recording in the page's player, and the timeline bar
+ * seeks it. A seek is proved by the playlist request the player then makes
+ * (its from=, parsed and never printed) and by where it plays from.
+ */
+test('the DVR tab plays a recorded range and seeks', async ({ page }) => {
+  const name = streams.protected();
+  let mints = 0;
+  const froms: number[] = [];
+  const playlist = `/dvr/${encodeURIComponent(name)}/index.m3u8`;
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (r.method() === 'POST' && u.pathname.endsWith(`/streams/${encodeURIComponent(name)}/token`)) mints += 1;
+    // A range that reaches past the newest recorded media is redirected to its final form, with the same from:
+    // that is one request, so a repeat of the last from is not recorded again.
+    const from = Number(u.searchParams.get('from'));
+    if (u.pathname.endsWith(playlist) && froms[froms.length - 1] !== from) froms.push(from);
+  });
+
+  await go(page, `/streams/${name}`);
+  const play = page.getByRole('region', { name: 'Play', exact: true });
+  await play.getByRole('button', { name: 'Play preview (mints a 15-min token)' }).click();
+  await play.getByRole('radio', { name: 'DVR' }).click();
+  const slider = play.getByRole('slider', { name: 'Recording position' });
+  await expect(slider).toBeVisible({ timeout: 30_000 });
+
+  const video = play.locator(`video[aria-label^="Recording of ${name}"]`);
+  const playsPastOne = async (timeout: number) =>
+    expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout }).toBeGreaterThan(1);
+  await playsPastOne(20_000);
+  expect(await video.evaluate((v: HTMLVideoElement) => v.currentSrc)).toMatch(/^blob:/);
+  expect(froms).toHaveLength(1);
+  const first = froms[0] as number;
+  const num = async (attr: string) => Number(await slider.getAttribute(attr));
+
+  // A click seek, a quarter of the way along.
+  const min = await num('aria-valuemin');
+  const max = await num('aria-valuemax');
+  const t = min + 0.25 * (max - min);
+  const box = await slider.boundingBox();
+  if (box === null) throw new Error('the slider has no box');
+  await slider.click({ position: { x: box.width * 0.25, y: box.height / 2 } });
+  await expect.poll(() => froms.length, { timeout: 5_000 }).toBeGreaterThan(1);
+  const clicked = froms[froms.length - 1] as number;
+  expect(clicked).toBeGreaterThanOrEqual(t - 2);
+  expect(clicked).toBeLessThanOrEqual(t + 30);
+  expect(clicked).not.toBe(first);
+  await playsPastOne(10_000);
+  const now1 = await num('aria-valuenow');
+  expect(now1).toBeGreaterThanOrEqual(clicked - 10);
+  expect(now1).toBeLessThanOrEqual(clicked + 30);
+  await expect.poll(() => num('aria-valuenow'), { timeout: 3_500 }).toBeGreaterThanOrEqual(now1 + 1);
+
+  // A key seek: three ArrowLeft presses, 30 s back (or the recording's start).
+  await slider.focus();
+  const v = await num('aria-valuenow');
+  const m = await num('aria-valuemin');
+  const expected = Math.max(v - 30, m);
+  const gaps = await slider.locator('[data-kind="gap"]').count();
+  const before = froms.length;
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => froms.length, { timeout: 5_000 }).toBeGreaterThan(before);
+  const keyed = froms[froms.length - 1] as number;
+  expect(keyed).toBeGreaterThanOrEqual(expected - 5);
+  expect(keyed).toBeLessThanOrEqual(gaps > 0 ? Math.max(v, expected + 5) : expected + 5);
+
+  expect(mints).toBe(1);
+
+  // A live tab has no seek bar.
+  await play.getByRole('radio', { name: 'HLS (fMP4)' }).click();
+  await expect(play.getByText('Live', { exact: true })).toBeVisible();
+  await expect(play.getByRole('slider')).toHaveCount(0);
+});
+
 /** The stream page links to its DVR page when the stream records, for any role that may see it. */
 test.describe('as a viewer', () => {
   test.use({ who: 'viewer' });

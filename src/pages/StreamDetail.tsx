@@ -6,6 +6,7 @@ import { type Status, type Stream, useResolved, useSession, useStatus, useStream
 import { leaveNow } from '../app/leaveGuard';
 import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
+import { recordsDvr } from '../features/play/dvrWindow';
 import { PlayPanel } from '../features/play/PlayPanel';
 import { deleteStream, kickPublisher, makePermanent, refreshStream } from '../features/streams/actions';
 import { DocumentView } from '../features/streams/DocumentView';
@@ -82,13 +83,6 @@ export function StreamDetail({ name }: { name: string }) {
 
   return <section className="os-page sd">{body}</section>;
 }
-
-/**
- * Whether the stream records: its resolved dvr.retention_hours is above 0,
- * which is what the server's DVR read calls enabled. A template's dvr
- * counts, so resolved is the document the stream runs.
- */
-export const recordsDvr = (resolved: Stream) => (resolved.dvr?.retention_hours ?? 0) > 0;
 
 /**
  * The heading: name, lamp, the Runtime badge, the template, and a link to

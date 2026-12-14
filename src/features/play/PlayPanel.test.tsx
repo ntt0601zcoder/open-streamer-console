@@ -1,12 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Status, Stream } from '../../api/queries';
+import type { DvrInfo, Status, Stream } from '../../api/queries';
 import { refreshSession, signOut } from '../../api/session';
 import { readPrefs, writePrefs } from '../../lib/prefs';
 import { type FetchCall, json, mockFetch } from '../../test/http';
 import { engines, resetEngines, running } from '../../test/players';
 import { renderUi, signInAs } from '../../test/render';
+import { TEXT } from '../dvr/limits';
 import { EXTERNAL_ONLY, noEngineText } from './choose';
 import { NEEDS_TOKEN, PlayPanel, PREVIEW_ENDED } from './PlayPanel';
 
@@ -527,5 +528,494 @@ describe('PlayPanel', () => {
     );
     expect(document.querySelector('.play-poster .thumb')).not.toBeNull();
     expect(screen.getByRole('button', { name: PREVIEW })).toBeInTheDocument();
+  });
+});
+
+/* ---- The DVR tab (Task 6). ---- */
+
+const NOW = Date.UTC(2026, 11, 14, 12, 0, 30);
+const HOUR = 3600_000;
+const D = 'http://10.0.0.5:8080/dvr/cam1/index.m3u8';
+
+/** A recording of length ms that ends at end: one range, recording or stopped. */
+function rec(end: number, length = 2 * HOUR, recording = false): DvrInfo {
+  return {
+    enabled: true,
+    attached: recording,
+    recording,
+    size_bytes: 1024,
+    retention_hours: 24,
+    max_size_mb: 0,
+    oldest: new Date(end - length).toISOString(),
+    newest: new Date(end).toISOString(),
+    ranges: [{ from: new Date(end - length).toISOString(), to: new Date(end).toISOString() }],
+    gaps: [],
+    truncated: false,
+    segments: 10,
+    dropped: { queue: 0, write: 0, empty: 0 },
+  };
+}
+
+const DVR_ON = { dvr: { retention_hours: 24 } };
+const dvrStream = (outputs: Stream['outputs'] = { hls: true }) => stream(outputs, DVR_ON);
+const isDvrRead = (u: string) => new URL(u).pathname === '/api/v1/streams/cam1/dvr';
+const dvrReads = (calls: FetchCall[]) => calls.filter((c) => isDvrRead(c.url));
+const dvrEngines = () => engines.filter((e) => e.url.startsWith(D));
+const lastUrl = () => dvrEngines()[dvrEngines().length - 1]?.url ?? '';
+const fromOf = (u: string) => Number(new URL(u).searchParams.get('from'));
+const durOf = (u: string) => Number(new URL(u).searchParams.get('dur'));
+const slider = () => screen.getByRole('slider', { name: 'Recording position' });
+const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+/** The DVR read answers with answer(); the token route mints; anything else is a 404. */
+function serveDvr(answer: () => DvrInfo | Promise<Response> | Response) {
+  return mockFetch((url, init) => {
+    if (url.endsWith('/token') && init.method === 'POST') return minted();
+    if (isDvrRead(url)) {
+      const a = answer();
+      return a instanceof Response || a instanceof Promise ? a : json(200, a);
+    }
+    return json(404, { error: { code: 'not_found', message: 'no such route' } });
+  });
+}
+
+/** Reports wall-clock time ms from the video, as the engine's position in the current request. */
+function timeAt(ms: number) {
+  const v = video() as HTMLVideoElement;
+  Object.defineProperty(v, 'currentTime', {
+    configurable: true,
+    writable: true,
+    value: (ms - fromOf(lastUrl()) * 1000) / 1000,
+  });
+  fireEvent(v, new Event('timeupdate'));
+}
+
+const ended = () => fireEvent(video() as HTMLVideoElement, new Event('ended'));
+
+async function key(k: string) {
+  fireEvent.keyDown(slider(), { key: k });
+  await advance(500);
+  await flush();
+}
+
+async function chooseDvr() {
+  fireEvent.click(screen.getByRole('radio', { name: 'DVR' }));
+  await flush();
+  await flush();
+  await vi.waitFor(() => expect(dvrEngines().length).toBeGreaterThan(0));
+}
+
+async function previewThenDvr() {
+  fireEvent.click(screen.getByRole('button', { name: PREVIEW }));
+  await flush();
+  await chooseDvr();
+}
+
+describe('PlayPanel: the DVR tab', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(NOW);
+  });
+
+  it('the DVR tab shows only when the stream records', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    serveDvr(() => rec(NOW));
+    const { rerender } = renderUi(
+      <PlayPanel name="cam1" resolved={stream({ hls: true, srt: true })} status={status()} />,
+    );
+    expect(screen.queryByRole('radio', { name: 'DVR' })).toBeNull();
+    rerender(<PlayPanel name="cam1" resolved={stream({ hls: true, srt: true }, DVR_ON)} status={status()} />);
+    expect(radios()).toEqual(['HLS (fMP4)', 'HLS (TS)', 'DVR', 'SRT']);
+    rerender(
+      <PlayPanel
+        name="cam1"
+        resolved={stream({ hls: true, srt: true }, { dvr: { retention_hours: 0 } })}
+        status={status()}
+      />,
+    );
+    expect(screen.queryByRole('radio', { name: 'DVR' })).toBeNull();
+  });
+
+  it('with HLS off the DVR tab says why', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = serveDvr(() => rec(NOW));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ dash: true, play_auth: true })} status={status()} />);
+    expect(screen.getByRole('button', { name: PREVIEW })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'DVR' }));
+    await advance(6000);
+    const stage = document.querySelector('.play-stage') as HTMLElement;
+    expect(stage.querySelector('p.player-note')).toHaveTextContent(TEXT.noHls);
+    expect(screen.queryByRole('button', { name: PREVIEW })).toBeNull();
+    expect(dvrReads(calls)).toHaveLength(0);
+    expect(mints(calls)).toHaveLength(0);
+  });
+
+  it("a viewer on a protected stream's DVR tab sees NEEDS_TOKEN and no /dvr read", async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const { calls } = serveDvr(() => rec(NOW));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ hls: true, play_auth: true })} status={status()} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'DVR' }));
+    await advance(6000);
+    expect(document.querySelector('.play-stage')).toHaveTextContent(NEEDS_TOKEN);
+    expect(dvrReads(calls)).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('before the first read the DVR tab says "Reading the recording…", and a failed read says "The recording couldn\'t be read."', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    let release: (r: Response) => void = () => {};
+    serveDvr(
+      () =>
+        new Promise<Response>((r) => {
+          release = r;
+        }),
+    );
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'DVR' }));
+    await flush();
+    const note = () => document.querySelector('.play-stage p.player-note[role="status"]');
+    expect(note()).toHaveTextContent('Reading the recording…');
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(dvrEngines()).toHaveLength(0);
+    release(json(500, { error: { code: 'internal', message: 'boom' } }));
+    await flush();
+    await flush();
+    expect(note()).toHaveTextContent("The recording couldn't be read.");
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it("before the first time update the slider's aria-valuenow is the request's start", async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    serveDvr(() => rec(NOW - 30_000));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    expect(fromOf(lastUrl())).toBe((NOW - 30_000 - 5 * 60_000) / 1000);
+    expect(slider()).toHaveAttribute('aria-valuenow', String(fromOf(lastUrl())));
+  });
+
+  it('the DVR tab plays /dvr/<name>/index.m3u8 with a seekable bar; a live tab has none', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    serveDvr(() => rec(NOW - 30_000));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await flush();
+    expect(screen.queryByRole('slider')).toBeNull();
+    await chooseDvr();
+    expect(slider()).toBeInTheDocument();
+    expect(lastUrl()).toBe(`${D}?from=${(NOW - 30_000 - 300_000) / 1000}&dur=300`);
+    expect(screen.getByLabelText('Recording of cam1')).toBe(video());
+    expect(running()).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Open the DVR page' })).toHaveAttribute('href', '/dvr/cam1');
+    fireEvent.click(screen.getByRole('radio', { name: 'HLS (fMP4)' }));
+    await flush();
+    await vi.waitFor(() => expect(running().map((e) => e.url)).toEqual([`${H}/cam1/cmaf/master.m3u8`]));
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByText('Live')).toBeInTheDocument();
+  });
+
+  it('a seek changes from= and mints nothing new', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const end = NOW - 30_000;
+    const { calls } = serveDvr(() => rec(end));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ hls: true, play_auth: true })} status={status()} />);
+    await previewThenDvr();
+    expect(mints(calls)).toHaveLength(1);
+    const first = lastUrl();
+    expect(first).toContain(`&token=${TOKEN}`);
+    expect(fromOf(first)).toBe((end - 300_000) / 1000);
+    await key('Home');
+    expect(fromOf(lastUrl())).toBe((end - 2 * HOUR) / 1000);
+    expect(durOf(lastUrl())).toBe(7200);
+    expect(lastUrl()).toContain(`&token=${TOKEN}`);
+    expect(mints(calls)).toHaveLength(1);
+  });
+
+  it('Home twice on a stopped recording restarts the engine twice', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    serveDvr(() => rec(NOW - HOUR));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    await key('Home');
+    expect(dvrEngines()).toHaveLength(2);
+    const home = lastUrl();
+    await key('Home');
+    expect(dvrEngines()).toHaveLength(3);
+    expect(lastUrl()).toBe(home);
+    expect(dvrEngines()[1]?.destroyed).toBe(true);
+    expect(running()).toHaveLength(1);
+  });
+
+  it('Home right after the first play on a short recording restarts the engine', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    serveDvr(() => rec(NOW - 10_000, 3 * 60_000));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    const first = lastUrl();
+    expect(fromOf(first)).toBe((NOW - 10_000 - 180_000) / 1000);
+    await key('Home');
+    expect(dvrEngines()).toHaveLength(2);
+    expect(lastUrl()).toBe(first);
+  });
+
+  it('End after "End of the recording." plays the last 10 s again', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const end = NOW - HOUR;
+    serveDvr(() => rec(end));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    await key('End');
+    expect(fromOf(lastUrl())).toBe((end - 10_000) / 1000);
+    timeAt(end);
+    ended();
+    await flush();
+    await flush();
+    const over = () => document.querySelector('.player-caught-up[role="status"]');
+    expect(over()).toHaveTextContent('End of the recording.');
+    const count = dvrEngines().length;
+    await key('End');
+    expect(over()).toBeNull();
+    expect(dvrEngines()).toHaveLength(count + 1);
+    expect(fromOf(lastUrl())).toBe((end - 10_000) / 1000);
+    timeAt(end);
+    ended();
+    await flush();
+    await flush();
+    expect(over()).toHaveTextContent('End of the recording.');
+  });
+
+  it('End while recording reads /dvr afresh before it resolves', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const n = NOW - 60_000;
+    let answer = rec(n, 2 * HOUR, true);
+    const { calls } = serveDvr(() => answer);
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    const reads = dvrReads(calls).length;
+    const made = dvrEngines().length;
+    answer = rec(n + 30_000, 2 * HOUR, true);
+    fireEvent.keyDown(slider(), { key: 'End' });
+    await advance(500);
+    // The read is made first; the engine waits for it.
+    expect(dvrReads(calls)).toHaveLength(reads + 1);
+    await flush();
+    await flush();
+    expect(dvrEngines()).toHaveLength(made + 1);
+    expect(fromOf(lastUrl())).toBe(Math.floor((n + 30_000 - 10_000) / 1000));
+  });
+
+  it('a seek during the End read wins', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const n = NOW - 60_000;
+    let hold: ((r: Response) => void) | null = null;
+    let holding = false;
+    serveDvr(() => {
+      if (!holding) return rec(n, 2 * HOUR, true);
+      holding = false;
+      return new Promise<Response>((r) => {
+        hold = r;
+      });
+    });
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    holding = true;
+    fireEvent.keyDown(slider(), { key: 'End' });
+    await advance(500);
+    expect(hold).not.toBeNull();
+    const made = dvrEngines().length;
+    await key('Home');
+    expect(dvrEngines()).toHaveLength(made + 1);
+    const home = lastUrl();
+    expect(fromOf(home)).toBe((n - 2 * HOUR) / 1000);
+    (hold as unknown as (r: Response) => void)(json(200, rec(n + 30_000, 2 * HOUR, true)));
+    await flush();
+    await flush();
+    expect(dvrEngines()).toHaveLength(made + 1);
+    expect(lastUrl()).toBe(home);
+  });
+
+  it('a new /dvr read or the next minute does not restart the engine', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    let newest = NOW - 2_000;
+    serveDvr(() => {
+      const r = rec(newest, 2 * HOUR, true);
+      newest += 5_000;
+      return r;
+    });
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    expect(dvrEngines()).toHaveLength(1);
+    const url = lastUrl();
+    const max = Number(slider().getAttribute('aria-valuemax'));
+    await advance(5_000);
+    await advance(61_000);
+    await flush();
+    expect(dvrEngines()).toHaveLength(1);
+    expect(dvrEngines()[0]?.url).toBe(url);
+    expect(dvrEngines()[0]?.destroyed).toBe(false);
+    expect(Number(slider().getAttribute('aria-valuemax'))).toBeGreaterThan(max + 60);
+  });
+
+  it('at the end it continues from the playhead when 30 s more is recorded', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const p = NOW - 60_000;
+    let answer = rec(p + 2_000, 2 * HOUR, true);
+    const { calls } = serveDvr(() => answer);
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ hls: true, play_auth: true })} status={status()} />);
+    await previewThenDvr();
+    const made = dvrEngines().length;
+    timeAt(p);
+    answer = rec(p + 40_000, 2 * HOUR, true);
+    ended();
+    await flush();
+    await flush();
+    expect(dvrEngines()).toHaveLength(made + 1);
+    expect(fromOf(lastUrl())).toBe(Math.floor(p / 1000));
+    expect(mints(calls)).toHaveLength(1);
+    expect(document.querySelector('.player-caught-up')).toBeNull();
+  });
+
+  it('End plays the last 10 s, then shows caught up and Go live, and does not loop', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const n = NOW - 20_000;
+    serveDvr(() => rec(n, 2 * HOUR, true));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    await key('End');
+    await flush();
+    expect(fromOf(lastUrl())).toBe((n - 10_000) / 1000);
+    const made = dvrEngines().length;
+    timeAt(n);
+    ended();
+    await flush();
+    await flush();
+    const over = document.querySelector('.player-caught-up[role="status"]') as HTMLElement;
+    expect(over).toHaveTextContent('Caught up with the recording.');
+    const goLive = within(over).getByRole('button', { name: 'Go live' });
+    expect(dvrEngines()).toHaveLength(made);
+    ended();
+    await advance(60_000);
+    await flush();
+    expect(dvrEngines()).toHaveLength(made);
+    fireEvent.click(goLive);
+    await flush();
+    expect(screen.getByRole('radio', { name: 'HLS (fMP4)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'HLS (fMP4)' })).toHaveFocus();
+    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it('switching Live ↔ DVR keeps the player area', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    serveDvr(() => rec(NOW - HOUR));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    const stage = document.querySelector('.play-stage');
+    await chooseDvr();
+    expect(document.querySelector('.play-stage')).toBe(stage);
+    fireEvent.click(screen.getByRole('radio', { name: 'HLS (fMP4)' }));
+    await flush();
+    expect(document.querySelector('.play-stage')).toBe(stage);
+  });
+
+  it('after expiry a seek mints nothing; Play again does', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = serveDvr(() => rec(NOW - HOUR));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ hls: true, play_auth: true })} status={status()} />);
+    await previewThenDvr();
+    expect(mints(calls)).toHaveLength(1);
+    // A key seek pending when the token expires.
+    await advance(899_800);
+    const made = engines.length;
+    fireEvent.keyDown(slider(), { key: 'Home' });
+    await advance(200);
+    expect(screen.getByText(PREVIEW_ENDED)).toBeInTheDocument();
+    expect(screen.queryByRole('slider')).toBeNull();
+    await advance(1000);
+    expect(engines).toHaveLength(made);
+    expect(running()).toHaveLength(0);
+    expect(mints(calls)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    await flush();
+    await flush();
+    await vi.waitFor(() => expect(running()).toHaveLength(1));
+    expect(mints(calls)).toHaveLength(2);
+    expect(running()[0]?.url.startsWith(D)).toBe(true);
+  });
+
+  it('Play again after expiry resumes the DVR tab at the playhead', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const end = NOW - 30_000;
+    const { calls } = serveDvr(() => rec(end));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ hls: true, play_auth: true })} status={status()} />);
+    await previewThenDvr();
+    await key('Home');
+    const t = end - 2 * HOUR;
+    expect(fromOf(lastUrl())).toBe(t / 1000);
+    const p = t + 25 * 60_000;
+    timeAt(p);
+    await advance(900_000);
+    expect(screen.getByText(PREVIEW_ENDED)).toBeInTheDocument();
+    expect(screen.queryByRole('slider')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    await flush();
+    await flush();
+    await vi.waitFor(() => expect(running()).toHaveLength(1));
+    expect(mints(calls)).toHaveLength(2);
+    expect(fromOf(lastUrl())).toBe(Math.floor(p / 1000));
+  });
+
+  it('choosing another protocol forgets the DVR playhead', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const end = NOW - 30_000;
+    const { calls } = serveDvr(() => rec(end));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ hls: true, play_auth: true })} status={status()} />);
+    await previewThenDvr();
+    timeAt(end - HOUR);
+    fireEvent.click(screen.getByRole('radio', { name: 'HLS (fMP4)' }));
+    await flush();
+    const before = dvrEngines().length;
+    await chooseDvr();
+    await vi.waitFor(() => expect(dvrEngines()).toHaveLength(before + 1));
+    expect(fromOf(lastUrl())).toBe((end - 300_000) / 1000);
+    expect(mints(calls)).toHaveLength(1);
+  });
+
+  it('turning DVR off while on the DVR tab falls back to the default', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    serveDvr(() => rec(NOW - HOUR));
+    const { rerender } = renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+    await chooseDvr();
+    const dvrEngine = dvrEngines()[0];
+    rerender(<PlayPanel name="cam1" resolved={stream({ hls: true })} status={status()} />);
+    await flush();
+    expect(screen.getByRole('radio', { name: 'HLS (fMP4)' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'DVR' })).toBeNull();
+    await vi.waitFor(() => expect(running().map((e) => e.url)).toEqual([`${H}/cam1/cmaf/master.m3u8`]));
+    expect(dvrEngine?.destroyed).toBe(true);
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it('a hidden spell resumes at the playhead, not at the first start', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const end = NOW - 30_000;
+    const { calls } = serveDvr(() => rec(end));
+    renderUi(<PlayPanel name="cam1" resolved={dvrStream({ hls: true, play_auth: true })} status={status()} />);
+    await previewThenDvr();
+    await key('Home');
+    const url = lastUrl();
+    expect(fromOf(url)).toBe((end - 2 * HOUR) / 1000);
+    const v = video() as HTMLVideoElement;
+    Object.defineProperty(v, 'currentTime', { configurable: true, writable: true, value: 30 });
+    const made = dvrEngines().length;
+    setVisibility('hidden');
+    await advance(61_000);
+    expect(running()).toHaveLength(0);
+    Object.defineProperty(v, 'currentTime', { configurable: true, writable: true, value: 0 });
+    setVisibility('visible');
+    await flush();
+    await vi.waitFor(() => expect(dvrEngines()).toHaveLength(made + 1));
+    expect(lastUrl()).toBe(url);
+    fireEvent(v, new Event('loadedmetadata'));
+    expect(v.currentTime).toBe(30);
+    expect(mints(calls)).toHaveLength(1);
   });
 });

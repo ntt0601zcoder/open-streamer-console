@@ -111,6 +111,9 @@
   bottom: 6px;
 }
 
+/* The recorded and hole marks, shared with the stream page's DVR bar
+   (play/DvrBar), which sets --program and --off to the dark theme's
+   values on its black stage. */
 .dvr-range {
   min-width: 1px;
   background: var(--program);

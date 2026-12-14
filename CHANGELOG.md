@@ -10,6 +10,8 @@ follow `vMAJOR.MINOR.PATCH`.
 - **Autoplay previews** in Settings (on by default).
 - **HTTP-TS in the page** with mpegts.js; the external protocols (RTMP,
   RTSP, SRT) with their URL and an ffplay/VLC hint.
+- **DVR in the player.** A DVR tab beside the live protocols, with a
+  seekable timeline.
 
 ### Changed
 

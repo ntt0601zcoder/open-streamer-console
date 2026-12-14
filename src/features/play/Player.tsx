@@ -15,6 +15,10 @@ export type Bar = 'native' | 'live' | 'dvr';
 const NATIVE_FAILED = "The browser couldn't play this stream.";
 const LOAD_FAILED = "The player couldn't be loaded. Reload the page and try again.";
 const PAUSED_HIDDEN = 'Paused while this tab was hidden.';
+/** A recording stalled this close to its end, for END_STALL_MS, has ended. */
+const END_SLACK_SEC = 0.5;
+const END_STALL_MS = 1500;
+const END_CHECK_MS = 500;
 
 /** Where a recording was when a hidden spell stopped its engine. */
 interface Saved {
@@ -65,6 +69,8 @@ export function Player(p: {
   const [muted, setMuted] = useState(true);
   const handle = useRef<Handle | null>(null);
   const saved = useRef<Saved | null>(null);
+  // Whether this engine's end was reported: a new engine (or a seek) may end again.
+  const endReported = useRef(false);
 
   // What the engine reads but never restarts for.
   const live = useRef({ onError: p.onError, onTime: p.onTime, onEnded: p.onEnded, startMs: p.startMs, recorded });
@@ -92,6 +98,7 @@ export function Player(p: {
     if (v === null || engine === 'none' || !run) return;
     setError(null);
     setBlocked(false);
+    endReported.current = false;
     const fail: Fail = (m) => {
       const text = redactText(m);
       setError(text);
@@ -176,18 +183,43 @@ export function Player(p: {
       if (date !== undefined) report(date);
       else if (startMs !== undefined) report(startMs + video.currentTime * 1000);
     };
-    const onEnded = () => live.current.onEnded?.();
+    // A recording's audio and video can end a few frames apart; playback then stops just short of the
+    // duration and the browser never fires ended. Such a stall is the end, reported once per source.
+    let last = -1;
+    let stuck = 0;
+    const onEnded = () => {
+      if (endReported.current) return;
+      endReported.current = true;
+      live.current.onEnded?.();
+    };
+    const onSource = () => {
+      endReported.current = false;
+      stuck = 0;
+    };
+    const stall = setInterval(() => {
+      const d = video.duration;
+      const t = video.currentTime;
+      const near = live.current.recorded && !video.paused && Number.isFinite(d) && d - t <= END_SLACK_SEC;
+      stuck = near && t === last ? stuck + END_CHECK_MS : 0;
+      last = t;
+      if (stuck >= END_STALL_MS) onEnded();
+    }, END_CHECK_MS);
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
     const onVolume = () => setMuted(video.muted);
     video.addEventListener('timeupdate', onTime);
     video.addEventListener('ended', onEnded);
+    video.addEventListener('emptied', onSource);
+    video.addEventListener('seeking', onSource);
     video.addEventListener('play', onPlay);
     video.addEventListener('pause', onPause);
     video.addEventListener('volumechange', onVolume);
     return () => {
       video.removeEventListener('timeupdate', onTime);
       video.removeEventListener('ended', onEnded);
+      video.removeEventListener('emptied', onSource);
+      video.removeEventListener('seeking', onSource);
+      clearInterval(stall);
       video.removeEventListener('play', onPlay);
       video.removeEventListener('pause', onPause);
       video.removeEventListener('volumechange', onVolume);

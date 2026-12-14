@@ -610,6 +610,76 @@ describe('Player', () => {
     expect(onEnded).toHaveBeenCalledTimes(1);
   });
 
+  it('a recording that stalls just short of its end reports the end once; a live or paused one does not', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    const url = 'http://h:8080/dvr/cam1/index.m3u8?from=100&dur=12';
+    for (const c of [
+      { recorded: true, paused: false, ends: 1 },
+      { recorded: false, paused: false, ends: 0 },
+      { recorded: true, paused: true, ends: 0 },
+    ]) {
+      fakes.state.hls.length = 0;
+      const onEnded = vi.fn();
+      const { unmount } = render(
+        <Player
+          src={{ type: 'hls', url }}
+          needsToken={false}
+          label="P"
+          bar="dvr"
+          recorded={c.recorded}
+          onEnded={onEnded}
+        />,
+      );
+      await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+      const video = screen.getByLabelText('P') as HTMLVideoElement;
+      // Audio and video end 50 ms apart: playback stops at 12.196 of 12.246, and the browser fires no ended.
+      setProp(video, 'duration', 12.246);
+      setProp(video, 'currentTime', 12.196);
+      setProp(video, 'paused', c.paused);
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(onEnded).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(onEnded, JSON.stringify(c)).toHaveBeenCalledTimes(c.ends);
+      unmount();
+    }
+  });
+
+  it('a stall far from the end is not the end, and a real ended is reported once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    const onEnded = vi.fn();
+    render(
+      <Player
+        src={{ type: 'hls', url: 'http://h:8080/dvr/cam1/index.m3u8?from=100&dur=60' }}
+        needsToken={false}
+        label="P"
+        bar="dvr"
+        recorded
+        onEnded={onEnded}
+      />,
+    );
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    const video = screen.getByLabelText('P') as HTMLVideoElement;
+    setProp(video, 'duration', 60);
+    setProp(video, 'currentTime', 30);
+    setProp(video, 'paused', false);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(onEnded).not.toHaveBeenCalled();
+    setProp(video, 'currentTime', 60);
+    fireEvent(video, new Event('ended'));
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
   it('after 60 s hidden a recorded source resumes at its saved position; a live one does not seek', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     withMse(true);

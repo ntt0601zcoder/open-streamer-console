@@ -44,6 +44,15 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
         .first(),
   },
   {
+    name: 'the DVR tab',
+    path: () => `/streams/${streams.protected()}`,
+    open: async (p) => {
+      await p.getByRole('button', { name: 'Play preview (mints a 15-min token)' }).click();
+      await p.getByRole('radio', { name: 'DVR' }).click();
+    },
+    ready: (p) => p.getByRole('slider', { name: 'Recording position' }),
+  },
+  {
     name: 'new stream',
     path: () => '/new-stream',
     ready: (p) => p.getByRole('heading', { level: 1, name: 'New stream' }),

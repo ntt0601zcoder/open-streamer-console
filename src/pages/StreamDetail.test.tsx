@@ -5,11 +5,12 @@ import { Link } from 'wouter';
 import { POLL_MS } from '../api/queries';
 import { signOut } from '../api/session';
 import { LeaveGuardHost } from '../app/leaveGuard';
+import { recordsDvr } from '../features/play/dvrWindow';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { fakeServer, RESOLVED } from '../test/streamServer';
 import { status } from '../test/streams';
-import { recordsDvr, StreamDetail } from './StreamDetail';
+import { StreamDetail } from './StreamDetail';
 
 afterEach(() => signOut('user'));
 

@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode, useMemo, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Status, Stream } from '../../api/queries';
 import { useSession } from '../../api/queries';
 import { readPrefs } from '../../lib/prefs';
@@ -11,6 +11,8 @@ import { Segmented } from '../../ui/Segmented';
 import { Thumbnail } from '../streams/Thumbnail';
 import { MintDialog, UrlTable } from '../tokens/MintDialog';
 import { chooseEngine, detectSupport, noEngineText } from './choose';
+import { DvrStage } from './DvrStage';
+import { dvrBlockedText, recordsDvr } from './dvrWindow';
 import { ExternalPlay } from './ExternalPlay';
 import { Player } from './Player';
 import { defaultProtocol, LIVE, type ProtocolId, protocolsFor } from './protocols';
@@ -47,6 +49,14 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   const support = useMemo(detectSupport, []);
   const token = usePlayToken(name, needsToken);
   const [chosen, setChosen] = useState<ProtocolId | undefined>(undefined);
+  // The DVR tab's last playhead, so Play again after expiry resumes there; any other tab forgets it.
+  const dvrPlayhead = useRef<number | null>(null);
+  // Go live replaces the button it was pressed on: focus moves to the tab it chose, not to the page.
+  const protocolsRef = useRef<HTMLDivElement | null>(null);
+  const [wentLive, setWentLive] = useState(0);
+  useEffect(() => {
+    if (wentLive > 0) protocolsRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+  }, [wentLive]);
   const [mintOpen, setMintOpen] = useState(false);
   // Try again restarts the engine on the same URL; failedOn says which run failed.
   const [retry, setRetry] = useState(0);
@@ -64,7 +74,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   const endpoints = session.endpoints;
   const pageHttps = location.protocol === 'https:';
   const host = mediaHost(session.server);
-  const list = protocolsFor({ outputs, endpoints, support, needsToken, dvr: false });
+  const list = protocolsFor({ outputs, endpoints, support, needsToken, dvr: recordsDvr(resolved) });
   // The choice falls back to the default whenever it is no longer offered (an output turned off).
   const current = list.find((p) => p.id === chosen) ?? list.find((p) => p.id === defaultProtocol(list));
   const urlsOf = (token: string | undefined) =>
@@ -78,6 +88,15 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   );
   const engineText = dropped[0] === undefined ? null : noEngineText(dropped[0].type, needsToken);
   const engineNote = engineText !== null && list.length > 0 && !list.some((p) => p.kind === 'live') ? engineText : null;
+
+  if (current?.id !== 'dvr') dvrPlayhead.current = null;
+  // The DVR tab: why it can't play, from what the page knows without a read (rows 1 to 5).
+  const dvrBlocked =
+    current?.kind === 'dvr'
+      ? dvrBlockedText({ resolved, support, editor: session.role === 'editor', host, endpoints, pageHttps })
+      : null;
+  // Go live, from a caught-up DVR tab: the default of the live tabs, when there is one.
+  const goLive = defaultProtocol(list.filter((p) => p.kind === 'live'));
 
   const runKey = `${current?.id ?? ''}|${as}|${retry}`;
   const failed = failedOn === runKey;
@@ -96,12 +115,41 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
           srtPassphrase={Boolean(resolved.outputs?.srt_passphrase)}
         />
       );
-  else if (currentUrl === undefined) stage = <Screen icon="info" text={NO_HTTP} />;
-  else if (currentUrl.blockedReason !== undefined) stage = <Screen icon="lock" text={currentUrl.blockedReason} />;
+  else if (current.kind === 'dvr' && dvrBlocked !== null) stage = <Screen icon="info" text={dvrBlocked} />;
+  else if (current.kind !== 'dvr' && currentUrl === undefined) stage = <Screen icon="info" text={NO_HTTP} />;
+  else if (current.kind !== 'dvr' && currentUrl?.blockedReason !== undefined)
+    stage = <Screen icon="lock" text={currentUrl.blockedReason} />;
   else
     switch (token.state) {
       case 'open':
       case 'ready': {
+        if (current.kind === 'dvr') {
+          stage = (
+            <DvrStage
+              key={`dvr${as}`}
+              name={name}
+              as={as}
+              needsToken={needsToken}
+              token={token.token}
+              host={host}
+              endpoints={endpoints}
+              pageHttps={pageHttps}
+              resumeAt={dvrPlayhead.current}
+              onPlayhead={(ms) => {
+                dvrPlayhead.current = ms;
+              }}
+              {...(goLive === undefined
+                ? {}
+                : {
+                    onGoLive: () => {
+                      setChosen(goLive);
+                      setWentLive((n) => n + 1);
+                    },
+                  })}
+            />
+          );
+          break;
+        }
         const url = urlsOf(token.token).find((u) => u.kind === current.id)?.url;
         if (url === undefined || current.type === undefined) break;
         stage = (
@@ -190,7 +238,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
     </Button>
   );
   const protocols = current !== undefined && (
-    <div className="play-protocols">
+    <div className="play-protocols" ref={protocolsRef}>
       <Segmented<ProtocolId>
         label="Protocol"
         options={list.map((p) => ({ value: p.id, label: p.label }))}
