@@ -16,7 +16,7 @@ function decoded(s: string): string {
 export function Vod({ mount, path }: { mount?: string; path?: string }) {
   const dir = path === undefined ? '' : decoded(path).replace(/^\/+|\/+$/g, '');
   return (
-    <section className="page">
+    <section className="os-page">
       <h1>VOD</h1>
       <p className="page-note">
         Video files on the server’s disk, read through the mounts of the config’s vod section. A stream plays one as an

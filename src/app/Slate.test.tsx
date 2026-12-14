@@ -1,11 +1,12 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PER_TAB_FEED_WARNING } from '../api/feedHub';
 import type { ServerChoice, Session } from '../api/session';
 import { currentSession, signOut } from '../api/session';
 import { renderUi, signInAs } from '../test/render';
-import { Slate } from './Slate';
+import { App } from './App';
+import { Slate, SlateNotices } from './Slate';
 import { CONSOLE_VERSION } from './version';
 
 const CLEAR = 'Not encrypted: your password crosses the network in clear.';
@@ -17,12 +18,22 @@ const TYPED: ServerChoice = { name: null, url: 'https://edge.example.net:8443', 
 afterEach(() => {
   signOut('user');
   document.title = '';
+  history.replaceState(null, '', '/');
 });
 
-async function slate(role: 'viewer' | 'editor' | 'token', server: ServerChoice, page = 'Streams') {
+const noop = () => {};
+
+async function slate(role: 'viewer' | 'editor' | 'token', server: ServerChoice, page = 'Streams', onSettings = noop) {
   const s: Session = await signInAs(role, server);
-  return renderUi(<Slate session={s} page={page} />);
+  return renderUi(
+    <>
+      <Slate session={s} page={page} navId="nav" navOpen={false} onNavToggle={noop} onSettings={onSettings} />
+      <SlateNotices session={s} />
+    </>,
+  );
 }
+
+const userMenu = () => screen.getByRole('button', { name: /^User menu/ });
 
 function serverBlock(container: HTMLElement): HTMLElement {
   const el = container.querySelector<HTMLElement>('[data-stripe]');
@@ -94,7 +105,7 @@ describe('Slate', () => {
   it('the menu shows the console and server versions', async () => {
     const user = userEvent.setup();
     await slate('editor', LISTED);
-    const menu = screen.getByRole('button', { name: 'Menu' });
+    const menu = userMenu();
     expect(menu).toHaveAttribute('aria-expanded', 'false');
     await user.click(menu);
     expect(menu).toHaveAttribute('aria-expanded', 'true');
@@ -107,21 +118,63 @@ describe('Slate', () => {
 
   it('Settings opens from the menu and focus returns to the menu button', async () => {
     const user = userEvent.setup();
-    await slate('editor', LISTED);
-    const menu = screen.getByRole('button', { name: 'Menu' });
+    const onSettings = vi.fn();
+    await slate('editor', LISTED, 'Streams', onSettings);
+    const menu = userMenu();
     await user.click(menu);
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Settings' });
-    expect(dialog).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onSettings).toHaveBeenCalledTimes(1);
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    // The menu's toggle has focus before the dialog opens, so the dialog returns it there.
     expect(menu).toHaveFocus();
+  });
+
+  it('the user menu is named for the user and the role, and shows their initial', async () => {
+    await slate('viewer', LISTED);
+    const menu = userMenu();
+    expect(menu).toHaveAccessibleName('User menu: alice, viewer: read-only');
+    expect(menu.querySelector('.avatar')).toHaveAttribute('data-initial', 'A');
+    expect(within(menu).getByText('alice')).toHaveClass('slate-username');
+    expect(within(menu).getByText('alice')).toHaveAttribute('title', 'alice');
+  });
+
+  it('the server name carries its full text in a title', async () => {
+    const { container } = await slate('editor', TYPED);
+    expect(container.querySelector('.slate-name')).toHaveAttribute('title', 'https://edge.example.net:8443');
+  });
+
+  it('the toggler is named Navigation and controls the nav row', async () => {
+    const user = userEvent.setup();
+    const s = await signInAs('editor', LISTED);
+    const onNavToggle = vi.fn();
+    const { rerender } = renderUi(
+      <Slate session={s} page="Streams" navId="main-nav" navOpen={false} onNavToggle={onNavToggle} onSettings={noop} />,
+    );
+    const toggler = screen.getByRole('button', { name: 'Navigation' });
+    expect(toggler).toHaveClass('navbar-toggler');
+    expect(toggler).toHaveAttribute('aria-controls', 'main-nav');
+    expect(toggler).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggler);
+    expect(onNavToggle).toHaveBeenCalledTimes(1);
+    rerender(<Slate session={s} page="Streams" navId="main-nav" navOpen onNavToggle={onNavToggle} onSettings={noop} />);
+    expect(toggler).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Open Streamer' })).toHaveAttribute('href', '/');
+  });
+
+  it('the top row is the one banner landmark', async () => {
+    await signInAs('editor', LISTED);
+    history.replaceState(null, '', '/#/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    const banners = screen.getAllByRole('banner');
+    expect(banners).toHaveLength(1);
+    expect(banners[0]).toHaveClass('slate', 'navbar');
   });
 
   it('Sign out goes to /login and ends the session', async () => {
     const user = userEvent.setup();
     const { history } = await slate('editor', LISTED);
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(userMenu());
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(currentSession()).toBeNull();
     expect(history.at(-1)).toBe('/login');
@@ -130,7 +183,7 @@ describe('Slate', () => {
   it('Switch server signs out first and goes to /login', async () => {
     const user = userEvent.setup();
     const { history } = await slate('editor', LISTED);
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(userMenu());
     await user.click(screen.getByRole('button', { name: 'Switch server' }));
     expect(currentSession()).toBeNull();
     expect(history.at(-1)).toBe('/login');
@@ -139,23 +192,23 @@ describe('Slate', () => {
   it('a click outside closes the menu', async () => {
     const user = userEvent.setup();
     await slate('editor', LISTED);
-    const menu = screen.getByRole('button', { name: 'Menu' });
+    const menu = userMenu();
     await user.click(menu);
-    await user.click(screen.getByText('alice'));
+    await user.click(screen.getByText('Lab'));
     expect(menu).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('tabbing past the last item closes the menu', async () => {
     const user = userEvent.setup();
     await slate('editor', LISTED);
-    const menu = screen.getByRole('button', { name: 'Menu' });
+    const menu = userMenu();
     await user.click(menu);
     await user.tab();
     expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
     await user.tab();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Sign out' })).toHaveFocus();
-    // Something focusable after the slate, as the rail is in the app.
+    // Something focusable after the top bar, as the nav is in the app.
     const after = document.createElement('button');
     after.textContent = 'after';
     document.body.append(after);
@@ -168,19 +221,25 @@ describe('Slate', () => {
     // jsdom has no navigator.locks.
     const user = userEvent.setup();
     await slate('editor', LISTED);
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(userMenu());
     expect(screen.getByText(PER_TAB_FEED_WARNING)).toBeInTheDocument();
   });
 
-  it('feed states that need the operator are shown in the slate', async () => {
+  it('feed states that need the operator are shown under the top bar', async () => {
     const s = await signInAs('editor', LISTED);
-    const { rerender } = renderUi(<Slate session={s} page="Streams" feed="paused-full" />);
+    const { rerender } = renderUi(<SlateNotices session={s} feed="paused-full" />);
     expect(screen.getByText('Live updates paused: too many open feeds')).toBeInTheDocument();
-    // jsdom has no Web Locks: the per-tab feed is why the cap bites, so the slate says so (P-9).
+    // jsdom has no Web Locks: the per-tab feed is why the cap bites, so the notice says so (P-9).
     expect(screen.getByText(PER_TAB_FEED_WARNING)).toBeInTheDocument();
-    rerender(<Slate session={s} page="Streams" feed="unavailable" />);
+    rerender(<SlateNotices session={s} feed="unavailable" />);
     expect(screen.queryByText(PER_TAB_FEED_WARNING)).toBeNull();
-    rerender(<Slate session={s} page="Streams" feed="open" />);
+    rerender(<SlateNotices session={s} feed="open" />);
     expect(screen.queryByText('Live updates paused: too many open feeds')).toBeNull();
+  });
+
+  it('SlateNotices renders nothing when there is nothing to say', async () => {
+    const s = await signInAs('editor', TYPED);
+    const { container } = renderUi(<SlateNotices session={s} feed="open" />);
+    expect(container.querySelector('.slate-notices')).toBeNull();
   });
 });

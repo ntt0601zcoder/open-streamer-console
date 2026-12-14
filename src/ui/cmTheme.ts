@@ -9,7 +9,7 @@ import { EditorView } from '@codemirror/view';
  * (R-CN15) with AA contrast (R-CN16). Loaded only with the lazy editor.
  */
 
-// The default style's colours, mapped to the code tokens of tokens.css.
+// The default style's colours, mapped to the code tokens of theme.css.
 // Reusing its tag list keeps @lezer/highlight out of our imports (R5-5).
 const COLOURS: Record<string, string> = {
   '#708': 'var(--signal)',

@@ -30,7 +30,7 @@ export function Streams() {
   };
 
   return (
-    <section className="page">
+    <section className="os-page">
       <h1>Streams</h1>
       {error !== null && <ErrorBanner error={error} onRetry={retry} />}
       {rows !== undefined ? (

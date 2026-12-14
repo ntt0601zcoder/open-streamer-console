@@ -16,7 +16,7 @@ export function Assets() {
   const can = useCan();
   const off = assets.error instanceof ApiError && assets.error.code === 'assets_off';
   return (
-    <section className="page">
+    <section className="os-page">
       <h1>Assets</h1>
       <p className="page-note">
         Watermark images and fonts, kept in the server’s assets directory. A stream’s watermark names them, and an

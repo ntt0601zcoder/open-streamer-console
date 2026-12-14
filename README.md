@@ -241,8 +241,8 @@ What a failure says:
 
 **Cleartext.** When the password would cross the network in clear (an
 `http://` server whose host is not `127.0.0.0/8`, `::1` or `localhost`), the
-login form and the slate say "Not encrypted: your password crosses the network
-in clear."
+login form and a notice under the top bar say "Not encrypted: your password
+crosses the network in clear."
 
 **An https console and an http server.**
 
@@ -262,13 +262,14 @@ in clear."
 - Your password lives in this tab's memory only. Reloading or closing the tab
   signs out.
 - Each tab signs in on its own.
-- **Sign out** and **Switch server** are in the slate's menu. Both drop the
+- **Sign out** and **Switch server** are in the user menu at the top right. Both drop the
   password and every cached answer. Switch server signs out first.
 - If the server stops accepting your password (it was changed, or the user
   removed), the console signs out with "You were signed out: the server no
   longer accepts your password." After you sign in again it returns to the
   page you were on.
-- The slate's menu shows the console's version and the server's.
+- The top bar always shows the server you are signed in to and your user
+  name. The user menu shows the console's version and the server's.
 
 ## What the browser keeps
 
@@ -276,7 +277,8 @@ One `localStorage` key, `osc.prefs`, with conveniences only:
 
 - the last server address and the last user name;
 - up to 5 recently typed addresses (each removable from the picker);
-- the theme (System, Light or Dark);
+- the theme (System, Light or Dark), set in Settings or with the light/dark
+  switch in the top bar;
 - the idle setting.
 
 Never a password, a header value or a token. The console uses no
@@ -287,7 +289,7 @@ Never a password, a header value or a token. The console uses no
 
 It is **off by default**.
 
-Turn it on in **Settings** (the slate's menu): **Sign out after inactivity**,
+Turn it on in **Settings** (Admin › Settings, or the user menu): **Sign out after inactivity**,
 with Off, 15 min, 30 min, 60 min or 120 min. It applies at once and is kept in
 this browser.
 
@@ -333,7 +335,15 @@ to your landing page.
 | Webhooks   | `#/webhooks`                    | viewer, editor | Each webhook target's state. Editors can send a test.                                                                                                                                                                                              |
 | Metrics    | `#/metrics`                     | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                  |
 
-**Settings** is a dialog in the slate's menu, not a page.
+**Settings** is a dialog, opened from Admin or from the user menu at the top
+right. It holds the theme and the idle sign-out. The theme follows the
+system until you pick one there or with the light/dark switch in the top bar;
+Settings' **System** follows the system again.
+
+The navigation groups the pages: Dashboard, Streams, **Live** (Sessions,
+Events, Metrics), **Library** (VOD, Assets) and **Admin** (Config, Users,
+Tokens, Webhooks, Settings). Admin › Users opens the config editor's Users
+panel. Below 768 px the navigation folds behind the **Navigation** button.
 
 How edits are saved:
 
@@ -349,8 +359,8 @@ How edits are saved:
 
 **Live updates.** The console follows `GET /api/v1/events` with one feed per
 browser for each server and user. One tab reads it and shares it with the
-others. A server holds at most 16 feeds, 4 per user. When it is full, the
-slate says "Live updates paused: too many open feeds" and the console
+others. A server holds at most 16 feeds, 4 per user. When it is full, a
+notice under the top bar says "Live updates paused: too many open feeds" and the console
 retries.
 
 ## Browsers

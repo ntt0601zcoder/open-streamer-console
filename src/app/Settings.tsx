@@ -12,8 +12,9 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
 ];
 
 /**
- * Settings (the slate's menu): the theme, and "Sign out after inactivity"
- * (R-CN7, I-6), Off by default. Both are kept per browser in osc.prefs;
+ * Settings (a dialog, opened from Admin or the user menu): the theme, which
+ * the top bar's switch also pins and only this can set back to the
+ * system's, and "Sign out after inactivity" (R-CN7, I-6), Off by default. Both are kept per browser in osc.prefs;
  * nothing else is written. Changes apply at once.
  */
 export function Settings({ open, onClose }: { open: boolean; onClose(): void }) {

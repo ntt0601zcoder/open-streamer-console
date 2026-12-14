@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link } from 'wouter';
 import { signOut } from '../../api/session';
+import { navigateNow } from '../../app/hashLocation';
 import { LeaveGuardHost } from '../../app/leaveGuard';
 import { Config } from '../../pages/Config';
 import { EXAMPLE_CONFIG } from '../../test/config';
@@ -94,6 +95,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   signOut('user');
+  history.replaceState(null, '', '/');
 });
 
 describe('ConfigEditor', () => {
@@ -381,6 +383,58 @@ describe('ConfigEditor', () => {
     expect(v.state.selection.main.head).toBe(EXAMPLE_CONFIG.indexOf('name: cams'));
     await user.click(screen.getByRole('tab', { name: 'Users' }));
     expect(within(screen.getByRole('tabpanel')).getAllByRole('row')).toHaveLength(4);
+  });
+
+  it('?tab=users opens the Users panel', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />, { path: '/config?tab=users' });
+    await editor();
+    expect(screen.getByRole('tab', { name: 'Users' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(screen.getByRole('tabpanel')).getAllByRole('row')).toHaveLength(4);
+  });
+
+  it('an unknown tab falls back to Outline', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />, { path: '/config?tab=nope' });
+    await editor();
+    expect(screen.getByRole('tab', { name: 'Outline' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('a later ?tab=users while the editor is open switches the panel and keeps the draft', async () => {
+    serve(server());
+    const { navigate } = renderUi(<ConfigEditor />, { path: '/config' });
+    const v = await editor();
+    setText(v, EDITED);
+    expect(screen.getByRole('tab', { name: 'Outline' })).toHaveAttribute('aria-selected', 'true');
+    act(() => navigate('/config?tab=users'));
+    expect(screen.getByRole('tab', { name: 'Users' })).toHaveAttribute('aria-selected', 'true');
+    expect((await editor()).state.doc.toString()).toBe(EDITED);
+    expect(await editor()).toBe(v);
+  });
+
+  it('choosing Templates replaces the URL with /config?tab=templates and asks no leave question', async () => {
+    serve(server());
+    const user = userEvent.setup();
+    navigateNow('/config', { replace: true });
+    const before = history.length;
+    renderUi(
+      <>
+        <ConfigEditor />
+        <LeaveGuardHost />
+      </>,
+      { path: '/config' },
+    );
+    const v = await editor();
+    setText(v, EDITED);
+    await user.click(screen.getByRole('tab', { name: 'Templates' }));
+    expect(location.hash).toBe('#/config?tab=templates');
+    expect(history.length).toBe(before);
+    expect(screen.getByRole('tab', { name: 'Templates' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Outline' }));
+    expect(location.hash).toBe('#/config');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(v.state.doc.toString()).toBe(EDITED);
   });
 
   it('leaving with unsaved edits asks', async () => {

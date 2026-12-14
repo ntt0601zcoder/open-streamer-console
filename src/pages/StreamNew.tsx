@@ -102,7 +102,7 @@ export function StreamNew() {
   };
 
   return (
-    <section className="page sd">
+    <section className="os-page sd">
       <h1>New stream</h1>
       <p className="page-note sd-intro">
         Name it, give it an input and turn on its outputs. With a template, every unit you leave alone comes from the

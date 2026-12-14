@@ -1,7 +1,9 @@
 import type { EditorView } from '@codemirror/view';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearch } from 'wouter';
 import { ApiError, api } from '../../api/client';
 import { invalidate, useConfigStatus } from '../../api/queries';
+import { navigateNow } from '../../app/hashLocation';
 import { dropRescue, peekRescue, useLeaveGuard } from '../../app/leaveGuard';
 import { redactText } from '../../lib/redact';
 import { Button } from '../../ui/Button';
@@ -48,6 +50,16 @@ function refreshAfterWrite() {
 }
 
 const listParts = (parts: string[]) => parts.join(', ');
+
+/** The side panel's tabs, in order; ?tab names one (Admin › Users opens users). */
+export const SIDE_TABS = ['outline', 'users', 'templates', 'secrets'] as const;
+type SideTab = (typeof SIDE_TABS)[number];
+
+/** The side tab a hash query names, or outline. */
+function sideOf(search: string): SideTab {
+  const t = new URLSearchParams(search).get('tab');
+  return SIDE_TABS.find((s) => s === t) ?? 'outline';
+}
 
 /** The leave guard's name for this editor, and what it keeps when the session ends. */
 const RESCUE_KEY = 'config';
@@ -98,7 +110,8 @@ export function ConfigEditor() {
   const [result, setResult] = useState<{ title: string; doc: ApplyResultDoc } | null>(null);
   const [conflict, setConflict] = useState<'stale-etag' | 'changed-on-disk' | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
-  const [side, setSide] = useState('outline');
+  const search = useSearch();
+  const [side, setSide] = useState<SideTab>(() => sideOf(search));
   const view = useRef<EditorView | null>(null);
   const pendingJump = useRef<number | null>(null);
 
@@ -127,6 +140,19 @@ export function ConfigEditor() {
     void load(ac.signal);
     return () => ac.abort();
   }, [load, kept]);
+
+  // A later ?tab (Admin › Users while this page is open) moves the side panel; the draft stays.
+  useEffect(() => {
+    setSide(sideOf(search));
+  }, [search]);
+
+  // The side tab is kept in the address, replaced in place: no history entry and no leave
+  // question, since the editor and its draft stay mounted.
+  const chooseSide = (id: string) => {
+    const tab = sideOf(`tab=${encodeURIComponent(id)}`);
+    setSide(tab);
+    navigateNow(tab === 'outline' ? '/config' : `/config?tab=${tab}`, { replace: true });
+  };
 
   // Leaving with edits that are not applied asks first (the app's leave guard); a session that
   // ends while they are open keeps them for this user's next sign-in in this tab.
@@ -400,7 +426,7 @@ export function ConfigEditor() {
       </div>
 
       <aside className="cfg-side" aria-label="Config tools">
-        <Tabs label="Config tools" tabs={sideTabs} selected={side} onSelect={setSide} />
+        <Tabs label="Config tools" tabs={sideTabs} selected={side} onSelect={chooseSide} />
       </aside>
 
       <Dialog

@@ -6,7 +6,7 @@ import { SessionTable } from '../features/sessions/SessionTable';
  */
 export function Sessions() {
   return (
-    <section className="page">
+    <section className="os-page">
       <h1>Sessions</h1>
       <SessionTable />
     </section>

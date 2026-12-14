@@ -1,11 +1,67 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 /**
- * The console's icons: our own small SVGs (R-CN14: no icon library). Each
- * is drawn on a 20 px grid in currentColor and is decoration only: the
+ * The console's icons (R-CN14 as amended 2026-12-14: no icon package).
+ * TABLER holds paths copied from Tabler Icons 3.54.0 (MIT; its licence is
+ * src/assets/licenses/tabler-icons/LICENSE.txt), drawn on a 24 px grid.
+ * PATHS holds the console's own, drawn on a 20 px grid, until Task 3
+ * replaces them. Each is drawn in currentColor and is decoration only: the
  * control that holds one always has a text name, so every icon is
  * aria-hidden.
  */
+const TABLER = {
+  'chevron-down': <path d="M6 9l6 6l6 -6" />,
+  sun: (
+    <>
+      <path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+      <path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7" />
+    </>
+  ),
+  moon: <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008" />,
+  // layout-dashboard
+  dashboard: (
+    <>
+      <path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" />
+      <path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" />
+      <path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" />
+      <path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" />
+    </>
+  ),
+  // activity
+  live: <path d="M3 12h4l3 8l4 -16l3 8h4" />,
+  // books
+  library: (
+    <>
+      <path d="M5 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14" />
+      <path d="M9 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14" />
+      <path d="M5 8h4" />
+      <path d="M9 16h4" />
+      <path d="M13.803 4.56l2.184 -.53c.562 -.135 1.133 .19 1.282 .732l3.695 13.418a1.02 1.02 0 0 1 -.634 1.219l-.133 .041l-2.184 .53c-.562 .135 -1.133 -.19 -1.282 -.732l-3.695 -13.418a1.02 1.02 0 0 1 .634 -1.219l.133 -.041" />
+      <path d="M14 9l4 -1" />
+      <path d="M16 16l3.923 -.98" />
+    </>
+  ),
+  // shield-lock
+  admin: (
+    <>
+      <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" />
+      <path d="M11 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+      <path d="M12 12l0 2.5" />
+    </>
+  ),
+  // users-group
+  users: (
+    <>
+      <path d="M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path d="M8 21v-1a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v1" />
+      <path d="M15 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path d="M17 10h2a2 2 0 0 1 2 2v1" />
+      <path d="M5 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path d="M3 13v-1a2 2 0 0 1 2 -2h2" />
+    </>
+  ),
+} satisfies Record<string, ReactNode>;
+
 const PATHS = {
   // A rundown: lines of a running order with a lamp on the first.
   rundown: (
@@ -124,25 +180,31 @@ const PATHS = {
   ),
 } satisfies Record<string, ReactNode>;
 
-export type IconName = keyof typeof PATHS;
-export const ICON_NAMES = Object.keys(PATHS) as IconName[];
+const ALL = { ...PATHS, ...TABLER };
 
-export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+export type IconName = keyof typeof ALL;
+export const ICON_NAMES = Object.keys(ALL) as IconName[];
+
+/**
+ * An icon. Tabler's .icon sizes it through --tblr-icon-size (1.25rem by
+ * default, and from the button's, badge's or avatar's own size inside one),
+ * so size, in px, is for the places outside those only.
+ */
+export function Icon({ name, size }: { name: IconName; size?: number }) {
+  const style = size === undefined ? undefined : ({ '--tblr-icon-size': `${size}px` } as CSSProperties);
   return (
     <svg
       className="icon"
-      width={size}
-      height={size}
-      viewBox="0 0 20 20"
+      viewBox={name in TABLER ? '0 0 24 24' : '0 0 20 20'}
+      style={style}
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
     >
-      {PATHS[name]}
+      {ALL[name]}
     </svg>
   );
 }

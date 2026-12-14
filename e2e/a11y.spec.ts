@@ -1,11 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
-import { consoleUrl, creds, expect, go, mode, serverAddress, streams, test } from './fixtures';
+import { consoleUrl, creds, expect, go, menu, mode, serverAddress, streams, test } from './fixtures';
 
 /**
  * Accessibility (R-CN16), in projects a11y-light and a11y-dark (the theme
  * follows the system's color scheme): axe on every page finds no serious or
- * critical violation, and sign-in and the rail work by keyboard alone with
+ * critical violation, and sign-in and the main navigation work by keyboard alone with
  * focus visible.
  */
 test.describe.configure({ mode: 'parallel' });
@@ -57,6 +57,24 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
   { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
   { name: 'webhooks', path: () => '/webhooks', ready: (p) => p.getByRole('heading', { level: 1, name: 'Webhooks' }) },
   { name: 'metrics', path: () => '/metrics', ready: (p) => p.getByRole('heading', { level: 1, name: 'Metrics' }) },
+  {
+    name: 'an open navbar group',
+    path: () => '/',
+    open: (p) => p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Live' }).click(),
+    ready: (p) => p.getByRole('link', { name: 'Sessions' }),
+  },
+  {
+    name: 'the user menu',
+    path: () => '/',
+    open: (p) => p.getByRole('button', { name: /^User menu/ }).click(),
+    ready: (p) => p.getByRole('button', { name: 'Sign out' }),
+  },
+  {
+    name: 'the Settings dialog',
+    path: () => '/',
+    open: (p) => menu(p, 'Settings'),
+    ready: (p) => p.getByRole('dialog', { name: 'Settings' }),
+  },
 ];
 
 for (const pg of PAGES) {
@@ -81,7 +99,7 @@ test.describe('signed out', () => {
     await noSeriousViolation(page, 'the sign-in page');
   });
 
-  test('sign-in and the rail work by keyboard alone, with focus visible', async ({ page }) => {
+  test('sign-in and the main navigation work by keyboard alone, with focus visible', async ({ page }) => {
     const c = creds('editor');
     await page.goto(consoleUrl());
     await expect(page.getByLabel('Server', { exact: true })).not.toHaveValue('');
@@ -109,7 +127,7 @@ test.describe('signed out', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('.slate-username')).toHaveText(c.user);
 
-    // Tab through the shell until the rail's Streams link has focus, then Enter.
+    // Tab through the shell until the main navigation's Streams link has focus, then Enter.
     const streamsLink = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Streams' });
     await expect(async () => {
       await page.keyboard.press('Tab');

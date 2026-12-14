@@ -153,7 +153,7 @@ export function Dashboard() {
   const now = new Date(updatedAt);
 
   return (
-    <section className="page rundown">
+    <section className="os-page rundown">
       <h1>Rundown</h1>
       {error !== null && <ErrorBanner error={error} onRetry={retry} />}
       {!ready ? (

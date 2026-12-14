@@ -25,7 +25,7 @@ export function Events() {
   const feed = useLiveFeed();
   const note = STATE_NOTE[feed.state];
   return (
-    <section className="page">
+    <section className="os-page">
       <h1>Events</h1>
       {note !== undefined && <p className="page-note">{note}</p>}
       {feed.perTab && (

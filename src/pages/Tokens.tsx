@@ -20,7 +20,7 @@ export function Tokens() {
   const streams = session?.streams ?? null;
   const what = session?.role === 'editor' ? 'play and publish tokens' : 'play tokens';
   return (
-    <section className="page tokens-page">
+    <section className="os-page tokens-page">
       <h1>Tokens</h1>
       <p className="page-note">
         A play token lets a viewer play a protected stream (outputs.play_auth); a publish token lets an encoder publish.

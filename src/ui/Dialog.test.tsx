@@ -26,6 +26,26 @@ function Harness({ onClose }: { onClose?: () => void }) {
   );
 }
 
+/** A dialog whose opener goes away while it is open. */
+function Gone() {
+  const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState(true);
+  return (
+    <main id="content" tabIndex={-1}>
+      {opener && (
+        <button type="button" onClick={() => setOpen(true)}>
+          Open
+        </button>
+      )}
+      <Dialog open={open} title="Settings" onClose={() => setOpen(false)}>
+        <button type="button" onClick={() => setOpener(false)}>
+          Remove the opener
+        </button>
+      </Dialog>
+    </main>
+  );
+}
+
 describe('Dialog', () => {
   it('Esc closes, focus returns', async () => {
     const user = userEvent.setup();
@@ -124,5 +144,16 @@ describe('Dialog', () => {
       Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
       Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
     }
+  });
+
+  it('when the opener is gone, closing focuses main#content', async () => {
+    const user = userEvent.setup();
+    render(<Gone />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Remove the opener' }));
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('main'));
   });
 });

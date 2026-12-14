@@ -1,52 +1,156 @@
-import { screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../api/session';
 import { renderUi, signInAs } from '../test/render';
+import { App } from './App';
 import { Nav } from './Nav';
 
-afterEach(() => signOut('user'));
+afterEach(() => {
+  signOut('user');
+  history.replaceState(null, '', '/#/');
+});
 
-const labels = () =>
-  within(screen.getByRole('navigation', { name: 'Main' }))
-    .getAllByRole('link')
-    .map((a) => a.textContent);
+const main = () => screen.getByRole('navigation', { name: 'Main' });
+
+/** The labels of the main nav's top level: its links and its group toggles. */
+const top = () =>
+  within(main())
+    .getAllByRole('listitem')
+    .filter((li) => li.parentElement?.parentElement === main())
+    .map((li) => (li.querySelector(':scope > a, :scope > .dropdown > button')?.textContent ?? '').trim());
+
+/** Opens the group named label and returns the names of its links and buttons. */
+async function open(user: ReturnType<typeof userEvent.setup>, label: string): Promise<string[]> {
+  const toggle = within(main()).getByRole('button', { name: label });
+  if (toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle);
+  const panel = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
+  if (panel === null) throw new Error(`no panel for ${label}`);
+  return [...panel.querySelectorAll('a, button')].map((el) => (el.textContent ?? '').trim());
+}
+
+async function nav(role: 'viewer' | 'editor' | 'token', path = '/', onSettings = () => {}) {
+  const s = await signInAs(role);
+  return renderUi(<Nav role={s.role} onSettings={onSettings} onNavigate={() => {}} />, { path });
+}
 
 describe('Nav', () => {
-  it('an editor sees every page, Config included', async () => {
-    const s = await signInAs('editor');
-    renderUi(<Nav role={s.role} />);
-    expect(labels()).toEqual([
-      'Rundown',
-      'Streams',
-      'Sessions',
-      'Tokens',
-      'Assets',
-      'VOD',
-      'Events',
-      'Webhooks',
-      'Metrics',
-      'Config',
-    ]);
+  it('an editor sees Dashboard, Streams, Live, Library and Admin', async () => {
+    const user = userEvent.setup();
+    await nav('editor');
+    expect(top()).toEqual(['Dashboard', 'Streams', 'Live', 'Library', 'Admin']);
+    expect(await open(user, 'Live')).toEqual(['Sessions', 'Events', 'Metrics']);
+    // DVR has no route of its own until Task 11.
+    expect(await open(user, 'Library')).toEqual(['VOD', 'Assets']);
+    expect(await open(user, 'Admin')).toEqual(['Config', 'Users', 'Tokens', 'Webhooks', 'Settings']);
   });
 
-  it('a viewer sees no Tokens and no Config', async () => {
-    const s = await signInAs('viewer');
-    renderUi(<Nav role={s.role} />);
-    expect(labels()).not.toContain('Tokens');
-    expect(labels()).not.toContain('Config');
+  it('a viewer sees no Config, Users or Tokens', async () => {
+    const user = userEvent.setup();
+    await nav('viewer');
+    expect(top()).toEqual(['Dashboard', 'Streams', 'Live', 'Library', 'Admin']);
+    expect(await open(user, 'Admin')).toEqual(['Webhooks', 'Settings']);
   });
 
-  it('a token user sees Tokens only', async () => {
-    const s = await signInAs('token');
-    renderUi(<Nav role={s.role} />, { path: '/tokens' });
-    expect(labels()).toEqual(['Tokens']);
+  it('a token user sees only Admin, with Tokens and Settings', async () => {
+    const user = userEvent.setup();
+    await nav('token', '/tokens');
+    expect(top()).toEqual(['Admin']);
+    expect(within(main()).getByRole('button', { name: 'Admin' })).toHaveAttribute('aria-current', 'true');
+    expect(await open(user, 'Admin')).toEqual(['Tokens', 'Settings']);
     expect(screen.getByRole('link', { name: 'Tokens' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('marks the current section, a stream detail under Streams', async () => {
-    const s = await signInAs('editor');
-    renderUi(<Nav role={s.role} />, { path: '/streams/cam1' });
-    expect(screen.getByRole('link', { name: 'Streams' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Rundown' })).not.toHaveAttribute('aria-current');
+  it('marks the current section: a stream detail marks the Streams link; /sessions marks the Live toggle (aria-current="true") and the Sessions link (aria-current="page")', async () => {
+    const user = userEvent.setup();
+    const { unmount } = await nav('editor', '/streams/cam1');
+    const streams = screen.getByRole('link', { name: 'Streams' });
+    expect(streams).toHaveAttribute('aria-current', 'page');
+    expect(streams.closest('.nav-item')).toHaveClass('active');
+    expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
+    expect(within(main()).getByRole('button', { name: 'Live' })).not.toHaveAttribute('aria-current');
+    unmount();
+    signOut('user');
+
+    await nav('editor', '/sessions');
+    expect(within(main()).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'true');
+    expect(within(main()).getByRole('button', { name: 'Admin' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Streams' })).not.toHaveAttribute('aria-current');
+    await open(user, 'Live');
+    expect(screen.getByRole('link', { name: 'Sessions' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Events' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('/config marks Config; /config?tab=users marks Users and not Config', async () => {
+    const user = userEvent.setup();
+    const { unmount } = await nav('editor', '/config');
+    await open(user, 'Admin');
+    expect(screen.getByRole('link', { name: 'Config' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Users' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/config?tab=users');
+    unmount();
+    signOut('user');
+
+    await nav('editor', '/config?tab=users');
+    expect(within(main()).getByRole('button', { name: 'Admin' })).toHaveAttribute('aria-current', 'true');
+    await open(user, 'Admin');
+    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Config' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('Settings in Admin calls onSettings', async () => {
+    const user = userEvent.setup();
+    const onSettings = vi.fn();
+    await nav('viewer', '/', onSettings);
+    await open(user, 'Admin');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(onSettings).toHaveBeenCalledTimes(1);
+    // The group closed first, focusing its toggle: the dialog's opener.
+    const admin = within(main()).getByRole('button', { name: 'Admin' });
+    expect(admin).toHaveAttribute('aria-expanded', 'false');
+    expect(admin).toHaveFocus();
+  });
+
+  it('the Navigation toggler opens and closes the main nav, and a navigation closes it', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    history.replaceState(null, '', '/#/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    const toggler = screen.getByRole('button', { name: 'Navigation' });
+    const id = toggler.getAttribute('aria-controls') ?? '';
+    const collapse = document.getElementById(id);
+    expect(collapse).toHaveClass('collapse', 'navbar-collapse');
+    expect(collapse).toContainElement(main());
+    expect(collapse).not.toHaveClass('show');
+    expect(toggler).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggler);
+    expect(collapse).toHaveClass('show');
+    expect(toggler).toHaveAttribute('aria-expanded', 'true');
+    await user.click(toggler);
+    expect(collapse).not.toHaveClass('show');
+
+    // A link to another page closes it.
+    await user.click(toggler);
+    await user.click(within(main()).getByRole('link', { name: 'Dashboard' }));
+    await screen.findByRole('heading', { level: 1, name: 'Rundown' });
+    expect(collapse).not.toHaveClass('show');
+    expect(toggler).toHaveAttribute('aria-expanded', 'false');
+
+    // So does a link to the page already shown.
+    await user.click(toggler);
+    expect(collapse).toHaveClass('show');
+    await user.click(within(main()).getByRole('link', { name: 'Dashboard' }));
+    expect(collapse).not.toHaveClass('show');
+    expect(toggler).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('no control is named Menu', async () => {
+    await signInAs('editor');
+    history.replaceState(null, '', '/#/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
   });
 });

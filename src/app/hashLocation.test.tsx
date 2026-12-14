@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Link, Router, useLocation, useSearch, useSearchParams } from 'wouter';
 import { signOut } from '../api/session';
@@ -102,6 +103,10 @@ describe('useHashRoute', () => {
     history.replaceState(null, '', '/#/sessions?direction=publish');
     render(<App />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Sessions' })).toBeInTheDocument();
+    // Sessions sits in the Live group: the toggle is current, and the link once it is open.
+    const live = screen.getByRole('button', { name: 'Live' });
+    expect(live).toHaveAttribute('aria-current', 'true');
+    await userEvent.setup().click(live);
     expect(screen.getByRole('link', { name: 'Sessions' })).toHaveAttribute('aria-current', 'page');
   });
 });

@@ -137,7 +137,7 @@ export function Webhooks() {
   const data = q.data;
 
   return (
-    <section className="page wh">
+    <section className="os-page wh">
       <h1>Webhooks</h1>
       {q.error !== null && <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />}
       {data === undefined ? (

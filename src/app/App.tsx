@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type MouseEvent, useEffect, useRef } from 'react';
-import { Link, Router, useLocation } from 'wouter';
+import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { Link, Router, useLocation, useSearch } from 'wouter';
 import { queryClient, useSession } from '../api/queries';
 import type { Session } from '../api/session';
 import { useLiveFeed } from '../features/events/useLiveFeed';
@@ -13,7 +13,8 @@ import { settleRescues, useLeaveGuardHost } from './leaveGuard';
 import { Nav } from './Nav';
 import { Go, GoAfterSignIn, RequireRole, ToLogin } from './RequireRole';
 import { landingFor, matchPath } from './routes';
-import { Slate } from './Slate';
+import { Settings } from './Settings';
+import { Slate, SlateNotices } from './Slate';
 
 const APP_NAME = 'Open Streamer console';
 
@@ -67,16 +68,22 @@ function Screen() {
 }
 
 /**
- * The slate across the top, the rail on the left, the page in main
- * (R-CN15). A viewer or an editor holds the live feed for the whole
- * session (Task 19): its events refresh what every page shows, and the
- * slate says when it is down.
+ * Tabler's horizontal layout (R-CN15 as amended 2026-12-14): the top bar
+ * (the one banner), the main navigation on a second row that collapses
+ * behind the Navigation toggler below 768 px, the notices, then the page
+ * in main. A viewer or an editor holds the live feed for the whole session
+ * (Task 19): its events refresh what every page shows, and the notices say
+ * when it is down. Settings is a dialog, opened from Admin or the user menu.
  */
 function Shell({ session }: { session: Session }) {
   const [location] = useLocation();
+  const search = useSearch();
   const feed = useLiveFeed();
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
+  const navId = useId();
+  const [navOpen, setNavOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const m = matchPath(location);
 
   // Signed in and past GoAfterSignIn: the kept route has served its purpose, and a draft
@@ -100,6 +107,12 @@ function Shell({ session }: { session: Session }) {
     window.scrollTo?.(0, 0);
   }, [location]);
 
+  // The collapsed nav closes on any change of page or query.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each location or query change.
+  useEffect(() => {
+    setNavOpen(false);
+  }, [location, search]);
+
   const skip = (e: MouseEvent<HTMLAnchorElement>) => {
     // The hash routes, so the link must not change it: move focus instead.
     e.preventDefault();
@@ -107,26 +120,47 @@ function Shell({ session }: { session: Session }) {
   };
 
   return (
-    <div className="shell">
+    <div className="page">
       {/* biome-ignore lint/a11y/useValidAnchor: a skip link stays a link for screen readers; the hash routes, so the click moves focus instead of changing it. */}
-      <a className="skip-link" href="#content" onClick={skip}>
+      <a className="skip-link visually-hidden-focusable" href="#content" onClick={skip}>
         Skip to content
       </a>
-      <Slate session={session} page={title} {...(session.role === 'token' ? {} : { feed: feed.state })} />
-      <Nav role={session.role} />
-      <main className="main" id="content" ref={main} tabIndex={-1}>
-        {m === null ? (
-          session.role === 'token' ? (
-            <Go to={landingFor('token')} />
-          ) : (
-            <NotFound />
-          )
-        ) : (
-          <RequireRole key={m.route.path} roles={m.route.roles}>
-            {m.route.render(m.params)}
-          </RequireRole>
-        )}
-      </main>
+      <Slate
+        session={session}
+        page={title}
+        onSettings={() => setSettingsOpen(true)}
+        navId={navId}
+        navOpen={navOpen}
+        onNavToggle={() => setNavOpen((o) => !o)}
+      />
+      <div className="navbar-expand-md">
+        <div className={navOpen ? 'collapse navbar-collapse show' : 'collapse navbar-collapse'} id={navId}>
+          <div className="navbar os-nav">
+            <div className="container-xl">
+              <Nav role={session.role} onSettings={() => setSettingsOpen(true)} onNavigate={() => setNavOpen(false)} />
+            </div>
+          </div>
+        </div>
+      </div>
+      <SlateNotices session={session} {...(session.role === 'token' ? {} : { feed: feed.state })} />
+      <div className="page-wrapper">
+        <main className="page-body" id="content" ref={main} tabIndex={-1}>
+          <div className="container-xl">
+            {m === null ? (
+              session.role === 'token' ? (
+                <Go to={landingFor('token')} />
+              ) : (
+                <NotFound />
+              )
+            ) : (
+              <RequireRole key={m.route.path} roles={m.route.roles}>
+                {m.route.render(m.params)}
+              </RequireRole>
+            )}
+          </div>
+        </main>
+      </div>
+      <Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }
@@ -134,7 +168,7 @@ function Shell({ session }: { session: Session }) {
 /** An address inside the shell that matches no route. A token user, with one page, goes there instead. */
 function NotFound() {
   return (
-    <section className="page">
+    <section className="os-page">
       <h1>No page here</h1>
       <p>This address doesn't match a page of the console.</p>
       <p>

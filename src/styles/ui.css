@@ -28,13 +28,13 @@
 }
 
 .btn--primary {
-  border-color: var(--signal);
-  background: var(--signal);
-  color: var(--surface);
+  border-color: var(--tblr-primary);
+  background: var(--tblr-primary);
+  color: var(--tblr-primary-fg, #fff);
 }
 
 .btn--primary:hover {
-  background: var(--signal);
+  background: var(--tblr-primary);
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -466,12 +466,6 @@ fieldset {
 .diff .cm-editor {
   border: 0;
   border-radius: 0;
-}
-
-/* Machine literals in running text and tables: names, URLs (R-CN15). */
-.mono {
-  font-family: var(--mono);
-  font-size: 0.95em;
 }
 
 /* Toolbars: a filter bar over a list, with an optional action pushed to the end. */

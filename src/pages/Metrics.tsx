@@ -101,7 +101,7 @@ export function Metrics() {
   const snippet = scrapeSnippet(session.server.url);
 
   return (
-    <section className="page mx">
+    <section className="os-page mx">
       <h1>Metrics</h1>
       <section className="mx-scrape" aria-labelledby="mx-scrape-title">
         <h2 id="mx-scrape-title">Scrape with Prometheus</h2>

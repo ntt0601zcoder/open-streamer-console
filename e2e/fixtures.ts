@@ -95,7 +95,7 @@ export async function fillSignIn(page: Page, c: Creds, opts: { address?: string 
 
 /**
  * Signs page in as who at url (the console by default) and waits for the
- * slate. A 429 (another worker's sign-in at the same moment, R-CN7's
+ * top bar's user. A 429 (another worker's sign-in at the same moment, R-CN7's
  * limiter) is tried again with Playwright's own retry intervals.
  */
 export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consoleUrl()): Promise<void> {
@@ -121,9 +121,9 @@ export async function go(page: Page, path: string): Promise<void> {
   }, `#${path}`);
 }
 
-/** The slate's menu item, with the menu opened first. */
+/** Clicks the user menu's item, with the user menu (top right, "User menu: {user}, {role}") opened first. */
 export async function menu(page: Page, item: 'Settings' | 'Switch server' | 'Sign out'): Promise<void> {
-  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: /^User menu/ }).click();
   await page.getByRole('button', { name: item }).click();
 }
 

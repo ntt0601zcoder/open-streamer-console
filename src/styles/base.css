@@ -1,57 +1,11 @@
-/* Base: a small reset and the type defaults (R-CN15, R-CN16). Components
-   style themselves with the tokens; nothing here is a component. */
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html {
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
+/* Base, over Tabler's reboot (R-CN15, R-CN16). Tabler sets the body's
+   font, colour and background and the headings; what stays here is the
+   console's own: the focus ring, the type helpers and the page column.
+   Components style themselves; nothing here is a component. */
 
 body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: var(--fs-14);
-  line-height: var(--lh-body);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-}
-
-h1,
-h2,
-h3,
-h4,
-p,
-figure,
-blockquote,
-dl,
-dd {
-  margin: 0;
-}
-
-h1 {
-  font-size: var(--fs-28);
-  line-height: var(--lh-tight);
-  font-weight: 700;
-}
-
-h2 {
-  font-size: var(--fs-21);
-  line-height: var(--lh-tight);
-  font-weight: 700;
-}
-
-h3 {
-  font-size: var(--fs-16);
-  line-height: var(--lh-tight);
-  font-weight: 700;
 }
 
 p,
@@ -60,38 +14,13 @@ dd {
   max-width: var(--measure);
 }
 
-small {
-  font-size: var(--fs-12);
-}
-
-code,
-kbd,
-samp,
-pre {
-  font-family: var(--mono);
-  font-size: 0.95em;
-}
-
+/* The console's blocks of text (a stream's document, a scrape job) read as
+   the page does, not as Tabler's dark code block: ink on the surface. */
 pre {
   margin: 0;
   overflow-x: auto;
-}
-
-a {
-  color: var(--signal);
-  text-underline-offset: 0.15em;
-}
-
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  cursor: pointer;
+  color: var(--ink);
+  background: var(--surface);
 }
 
 img,
@@ -101,13 +30,9 @@ video {
   max-width: 100%;
 }
 
-table {
-  border-collapse: collapse;
-  width: 100%;
-}
-
+/* Every control shows a 2 px ring in the primary colour, 2 px off its edge (R-CN16). */
 :focus-visible {
-  outline: var(--focus-width) solid var(--signal);
+  outline: var(--focus-width) solid var(--tblr-primary);
   outline-offset: var(--focus-offset);
 }
 
@@ -116,8 +41,8 @@ table {
   display: none !important;
 }
 
-/* The one motion in the console: dialogs fade in over 120 ms. --fade is 0
-   under prefers-reduced-motion (tokens.css). */
+/* The one motion of the console's own: dialogs fade in over 120 ms. --fade is 0
+   under prefers-reduced-motion (theme.css). */
 dialog[open] {
   animation: osc-fade var(--fade) ease-out;
 }
@@ -135,14 +60,24 @@ dialog::backdrop {
   }
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
+/* Machine literals in running text and tables: names, URLs (R-CN15). */
+.mono {
+  font-family: var(--mono);
+  font-size: 0.95em;
+}
+
+/* Figures that line up in a column. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A page's column (Tabler's .page is the layout root, hence os-page). */
+.os-page {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.page-note {
+  color: var(--muted);
 }

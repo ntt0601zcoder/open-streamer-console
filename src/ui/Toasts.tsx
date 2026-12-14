@@ -87,7 +87,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div role="status" aria-live="polite">
           <span className="visually-hidden">{said}</span>
           {toasts.map((t) => (
-            <div key={t.id} className="toast" data-tone={t.tone}>
+            <div key={t.id} className="toast show" data-tone={t.tone}>
               <Icon name={t.tone === 'ok' ? 'check' : 'warn'} />
               <span className="toast-text">{t.text}</span>
               <button

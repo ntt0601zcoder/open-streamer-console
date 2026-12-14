@@ -9,7 +9,7 @@ const ConfigEditor = lazy(() => import('../features/config/Editor'));
  */
 export function Config() {
   return (
-    <section className="page">
+    <section className="os-page">
       <h1>Config</h1>
       <Suspense
         fallback={

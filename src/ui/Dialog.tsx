@@ -9,7 +9,8 @@ const FOCUSABLE =
  * showModal gives the focus trap, the backdrop and Esc (the cancel
  * event). The content exists only while open, so closing a dialog clears
  * whatever it held (R-CN9). On close, focus returns to the element that
- * had it when the dialog opened (R-CN16).
+ * had it when the dialog opened (R-CN16), or to main#content when that
+ * element is no longer in the document.
  */
 export function Dialog(p: {
   open: boolean;
@@ -55,7 +56,9 @@ function OpenDialog({
     first?.focus();
     return () => {
       if (native.current && d.open) d.close();
+      // The opener can be gone (a menu that closed with its item): then the page's main, not <body>.
       if (opener?.isConnected) opener.focus();
+      else document.getElementById('content')?.focus();
     };
   }, []);
 

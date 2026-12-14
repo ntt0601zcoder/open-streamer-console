@@ -328,9 +328,57 @@ describe('role routing', () => {
     await user.click(screen.getByRole('link', { name: 'Skip to content' }));
     expect(screen.getByRole('main')).toHaveFocus();
     expect(hashPath()).toBe('/streams');
+    await user.click(screen.getByRole('button', { name: 'Live' }));
     await user.click(screen.getByRole('link', { name: 'Events' }));
     await screen.findByRole('heading', { level: 1, name: 'Events' });
     expect(screen.getByRole('main')).toHaveFocus();
     expect(document.title).toBe('Events · Lab');
+  });
+
+  it('the skip link is visually-hidden-focusable', async () => {
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveClass('skip-link', 'visually-hidden-focusable');
+  });
+
+  it('Admin → Settings opens the Settings dialog', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    await user.click(screen.getByRole('button', { name: 'Admin' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(hashPath()).toBe('/streams');
+  });
+
+  it('closing Settings opened from Admin returns focus to the Admin toggle', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    await user.click(screen.getByRole('button', { name: 'Admin' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Admin' }));
+  });
+
+  it('Settings from the user menu returns focus to the user menu', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^User menu/ }));
   });
 });

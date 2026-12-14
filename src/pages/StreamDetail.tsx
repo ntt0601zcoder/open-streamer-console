@@ -79,7 +79,7 @@ export function StreamDetail({ name }: { name: string }) {
       </>
     );
 
-  return <section className="page sd">{body}</section>;
+  return <section className="os-page sd">{body}</section>;
 }
 
 /**
