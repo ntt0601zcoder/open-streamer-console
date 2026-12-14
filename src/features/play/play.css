@@ -189,13 +189,6 @@
   gap: var(--space-3);
 }
 
-.play-token-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
 @media (max-width: 640px) {
   .dvr-stage {
     padding: var(--space-3);
@@ -223,9 +216,12 @@
   max-width: 16rem;
 }
 
-/* The Protocol tabs scroll sideways on a phone rather than wrap. */
+/* The Protocol tabs scroll sideways on a phone rather than wrap. The
+   scroller is as wide as its tabs (no max-width: with the negative margin
+   that capped it 8 px short, so it always scrolled); on a phone the flex
+   line shrinks it (min-width: 0) and only then does it scroll. */
 .play-protocols {
-  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
   /* Room for the focus ring, which the scroller would otherwise clip. */
@@ -282,36 +278,20 @@
   max-width: 100%;
 }
 
-/* The stage keeps its place across every tab. It is at most 60 % of the
-   viewport tall, so its bar and the page's tabs stay in reach; from 992 px
-   what plays now sits in a column beside it. */
+/* The stage keeps its place across every tab, with the URL playing now
+   right below it, as one centred column. The stage is at most 60 % of the
+   viewport tall (never under 36rem wide while the card has the room), so
+   its bar and the page's tabs stay in reach. */
 .play-main {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-2);
+  width: 100%;
+  max-width: max(36rem, calc(60vh * 16 / 9));
   min-width: 0;
+  margin-inline: auto;
 }
 .play-stage {
-  width: 100%;
-  max-width: calc(60vh * 16 / 9);
   min-width: 0;
-}
-@media (min-width: 992px) {
-  .play-main:has(> .play-side) {
-    grid-template-columns: minmax(0, calc(60vh * 16 / 9)) minmax(15rem, 1fr);
-    align-items: start;
-  }
-}
-.play-side {
-  display: grid;
-  gap: var(--space-4);
-  align-content: start;
-  min-width: 0;
-}
-.play-side-title {
-  flex: 1 0 100%;
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 600;
 }
 .play-stage .player-error {
   margin: var(--space-2) 0 0;
@@ -325,7 +305,10 @@
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 9;
-  overflow: hidden;
+  /* clip, not hidden: a scroll container keeps 16:9 and cuts what doesn't
+     fit, while this box grows taller when a phone's width can't hold its
+     text (the SRT hints, the poster's), and still rounds the thumbnail. */
+  overflow: clip;
   color: #e6ebf2;
   background: radial-gradient(ellipse at 50% 45%, #232c3b 0%, #121822 70%);
   border-radius: var(--tblr-border-radius, 4px);
@@ -462,7 +445,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Below the stage: what plays now, then every URL folded away. */
+/* Below the stage: what plays now, the token note, then every URL folded away. */
 .play-now {
   display: flex;
   flex-wrap: wrap;
@@ -488,6 +471,9 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.play-token-note > .btn {
+  flex: none;
+}
 .play .copy .btn {
   --tblr-btn-padding-y: 0.25rem;
   --tblr-btn-padding-x: 0.625rem;
@@ -504,10 +490,6 @@
 }
 .play-token-note p {
   margin: 0;
-}
-
-.play-token-note > .btn {
-  flex: none;
 }
 
 .play-urls {

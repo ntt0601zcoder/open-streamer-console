@@ -41,7 +41,6 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   const session = useSession();
   const outputs = servedOutputs(resolved.outputs);
   const needsToken = resolved.outputs?.play_auth === true;
-  const editor = session?.role === 'editor';
   const names = status.served !== undefined && status.served.length > 0 ? status.served : [name];
   const [chosenName, setChosenName] = useState(names[0] ?? name);
   const as = names.includes(chosenName) ? chosenName : (names[0] ?? name);
@@ -82,7 +81,6 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
 
   const runKey = `${current?.id ?? ''}|${as}|${retry}`;
   const failed = failedOn === runKey;
-  let playing = false;
   let stage: ReactNode;
   if (outputs.length === 0) stage = <Screen icon="info" text={ALL_OFF} />;
   else if (current === undefined) stage = <Screen icon="info" text={engineText ?? NO_URL} />;
@@ -106,7 +104,6 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
       case 'ready': {
         const url = urlsOf(token.token).find((u) => u.kind === current.id)?.url;
         if (url === undefined || current.type === undefined) break;
-        playing = true;
         stage = (
           <Player
             key={current.id + as}
@@ -185,7 +182,9 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   if (stage === undefined) stage = <Screen icon="info" text={NO_HTTP} />;
 
   const state = status.state;
-  const mintButton = needsToken && editor && (
+  // usePlayToken decides who may mint: an editor, for a protected stream.
+  const mayMint = token.state !== 'open' && token.state !== 'forbidden';
+  const mintButton = mayMint && (
     <Button icon="tokens" onClick={() => setMintOpen(true)}>
       Mint a play token
     </Button>
@@ -219,8 +218,9 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
         {playAs}
       </div>
     ) : undefined;
-  const tokenNote = needsToken && listed.length > 0;
-  const side = (playing && currentUrl !== undefined && current !== undefined) || tokenNote;
+  // An external tab's stage already holds its URL and the token note.
+  const inPage = current !== undefined && current.kind !== 'external';
+  const nowLabel = current === undefined ? '' : KIND_LABEL[current.id as PlayKind];
 
   return (
     <Card title="Play" className="play" actions={head}>
@@ -240,34 +240,24 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
 
       <div className="play-main">
         <div className="play-stage">{stage}</div>
-        {side && (
-          <div className="play-side">
-            {playing && currentUrl !== undefined && current !== undefined && (
-              <div className="play-now">
-                <span className="play-side-title">Playing now</span>
-                <span className="play-now-label">{KIND_LABEL[current.id as PlayKind]}</span>
-                <code className="url-text">{redactUrl(currentUrl.url)}</code>
-                {!needsToken && (
-                  <CopyButton
-                    text={currentUrl.url}
-                    label="Copy"
-                    name={`Copy the ${KIND_LABEL[current.id as PlayKind]} URL`}
-                  />
-                )}
-                {failed && (
-                  <Button size="sm" icon="refresh" onClick={() => setRetry((r) => r + 1)}>
-                    Try again
-                  </Button>
-                )}
-              </div>
-            )}
 
-            {tokenNote && (
-              <div className="play-token-note">
-                {current?.kind !== 'external' && <p>Each URL needs a play token in place of xxxxx.</p>}
-                {mintButton}
-              </div>
+        {inPage && currentUrl !== undefined && (
+          <p className="play-now">
+            <span className="play-now-label">{nowLabel}</span>
+            <code className="url-text">{redactUrl(currentUrl.url)}</code>
+            {!needsToken && <CopyButton text={currentUrl.url} label="Copy" name={`Copy the ${nowLabel} URL`} />}
+            {failed && (
+              <Button size="sm" icon="refresh" onClick={() => setRetry((r) => r + 1)}>
+                Try again
+              </Button>
             )}
+          </p>
+        )}
+
+        {needsToken && listed.length > 0 && (inPage || mintButton !== false) && (
+          <div className="play-token-note">
+            {inPage && <p>Each URL needs a play token in place of xxxxx.</p>}
+            {mintButton}
           </div>
         )}
       </div>

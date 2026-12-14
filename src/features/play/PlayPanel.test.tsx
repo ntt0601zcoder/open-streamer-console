@@ -192,7 +192,8 @@ describe('PlayPanel', () => {
     expect(running()).toHaveLength(0);
     expect(screen.getByText(PREVIEW_ENDED)).toBeInTheDocument();
     expect(PREVIEW_ENDED).toBe('Preview ended: its token expired. Play again.');
-    expect(document.querySelector('.play-now')).toBeNull();
+    // The line below the stage still says which URL, masked.
+    expect(document.querySelector('.play-now')?.textContent).toMatch(/token=xxxxx$/);
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(mints(calls)).toHaveLength(2);
@@ -331,9 +332,16 @@ describe('PlayPanel', () => {
     mockFetch(() => json(500, {}));
     renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, dash: true, srt: true })} status={status()} />);
     const now = document.querySelector('.play-now') as HTMLElement;
+    expect(now.tagName).toBe('P');
     expect(now.querySelector('code')).toHaveTextContent(`${H}/cam1/cmaf/master.m3u8`);
     expect(within(now).getByRole('button', { name: 'Copy the HLS (fMP4) URL' })).toBeInTheDocument();
+    // Below the stage, in the same column, never beside it.
+    const stage = document.querySelector('.play-stage') as HTMLElement;
+    expect(stage.contains(now)).toBe(false);
+    expect(stage.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('.play-side')).toBeNull();
     const details = document.querySelector('details.play-urls') as HTMLDetailsElement;
+    expect(now.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(details.open).toBe(false);
     expect(details.querySelector('summary')).toHaveTextContent('All play URLs');
     expect(within(details).getByRole('table', { name: 'Play URLs of cam1' })).toBeInTheDocument();
@@ -346,10 +354,25 @@ describe('PlayPanel', () => {
     mockFetch(() => json(500, {}));
     const user = userEvent.setup();
     renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true })} status={status()} />);
-    const play = screen.getByRole('button', { name: 'Play' });
+    // Give an autostart every chance to happen: nothing starts, the overlay waits.
+    await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(engines).toHaveLength(0);
-    await user.click(play);
+    const overlay = document.querySelector('.player-overlay') as HTMLElement;
+    expect(overlay).toHaveAccessibleName('Play');
+    await user.click(overlay);
     await waitFor(() => expect(engines).toHaveLength(1));
+    expect(document.querySelector('.player-overlay')).toBeNull();
+  });
+
+  it('a protected stream shows its masked URL below the poster before any click', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(minted);
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, play_auth: true })} status={status()} />);
+    expect(screen.getByRole('button', { name: PREVIEW })).toBeInTheDocument();
+    const now = document.querySelector('p.play-now') as HTMLElement;
+    expect(now.querySelector('code')).toHaveTextContent(`${H}/cam1/cmaf/master.m3u8?token=xxxxx`);
+    expect(within(now).queryByRole('button')).toBeNull();
+    expect(mints(calls)).toHaveLength(0);
   });
 
   it('when the chosen output is turned off, the selection falls back to the default', async () => {
