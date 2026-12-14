@@ -188,6 +188,25 @@ describe('StreamDetail', () => {
     },
   );
 
+  it('the Play region comes before the tabs', async () => {
+    await signInAs('editor');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />);
+    const play = await screen.findByRole('region', { name: 'Play' });
+    const tabs = screen.getByRole('tablist');
+    expect(play.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Overview no longer holds it: one Play region on the page.
+    expect(screen.getAllByRole('region', { name: 'Play' })).toHaveLength(1);
+  });
+
+  it('a runtime stream has its Play region before the tabs too', async () => {
+    await signInAs('viewer');
+    runtimeServer();
+    renderUi(<StreamDetail name="cams-c1" />);
+    const play = await screen.findByRole('region', { name: 'Play' });
+    expect(play.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('a stream that does not record has no DVR link', async () => {
     await signInAs('editor');
     const off = { ...RESOLVED, dvr: { retention_hours: 0 } };

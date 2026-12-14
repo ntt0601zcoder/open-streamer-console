@@ -608,6 +608,7 @@ func configText(users []user, origins []string, tokenSecret, passphrase, header 
 	w("    outputs:")
 	w("      hls: true")
 	w("      dash: true")
+	w("      httpts: true")
 	w("  - name: %s", protStream)
 	w("    template: %s", protTemplate)
 	w("    inputs:")

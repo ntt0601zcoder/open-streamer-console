@@ -1,7 +1,6 @@
 import type { Status, Stream } from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { formatCount, formatDateTime, formatSince } from '../../ui/format';
-import { PlayPanel } from '../play/PlayPanel';
 import { viewersOf } from './rows';
 import { Thumbnail } from './Thumbnail';
 
@@ -16,8 +15,8 @@ const OUTPUT_LABEL: Record<string, string> = {
 
 /**
  * What the stream is doing now (R-CN13): its status, read again on the
- * live feed's events (every 5 s while it is down) while the tab is visible, the latest thumbnail when it makes one, and
- * the players. Every URL and error the server sends is redacted again
+ * live feed's events (every 5 s while it is down) while the tab is visible, the latest thumbnail when it makes one. The
+ * player sits above the tabs (StreamDetail). Every URL and error the server sends is redacted again
  * before it is shown.
  */
 export function Overview({ name, status, resolved }: { name: string; status: Status | undefined; resolved: Stream }) {
@@ -107,7 +106,6 @@ export function Overview({ name, status, resolved }: { name: string; status: Sta
             )}
           </dl>
         )}
-        {status !== undefined && <PlayPanel name={name} resolved={resolved} status={status} />}
       </div>
       {interval > 0 && <Thumbnail name={name} intervalSec={interval} />}
     </div>

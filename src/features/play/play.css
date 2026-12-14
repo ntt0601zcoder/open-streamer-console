@@ -1,33 +1,10 @@
-/* Players and the play panel (R-CN20). The stage is the
-   one marked element: a 16:9 monitor with the slate's left stripe, signal
-   blue while a preview runs. Everything else stays quiet. */
+/* Players and the play panel (R-CN20, issue open-streamer#61). The stage
+   is the one marked element: a dark 16:9 monitor in both themes, whatever
+   the tab holds (the picture, a poster, an external player's URL or why
+   nothing plays). Everything around it stays quiet Tabler card chrome. */
 
-.play {
-  display: grid;
-  gap: var(--space-4);
-  align-content: start;
-}
-
-.play-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.play-as {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 600;
-}
-.play-as .input {
-  width: auto;
-  font-weight: 400;
-}
-
-.play-stage {
+/* The DVR page's "Play a span" frame (Task 6 moves it into the panel). */
+.dvr-stage {
   display: grid;
   gap: var(--space-3);
   max-width: 960px;
@@ -37,7 +14,7 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
-.play-stage:has(.player-video) {
+.dvr-stage:has(.player-video) {
   border-left-color: var(--signal);
 }
 
@@ -47,15 +24,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-}
-
-.play-format {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 
 .play-preview,
@@ -214,15 +182,6 @@
   margin-top: 1px;
 }
 
-.play-now {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-  color: var(--muted);
-  max-width: none;
-}
-
 .play-ended {
   display: flex;
   flex-wrap: wrap;
@@ -238,7 +197,375 @@
 }
 
 @media (max-width: 640px) {
-  .play-stage {
+  .dvr-stage {
     padding: var(--space-3);
+  }
+}
+
+/* ---- The play panel: one card at the top of a stream's page. ---- */
+
+.play > .card-body {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+
+.play-as {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.play-as .form-select {
+  width: auto;
+  max-width: 16rem;
+}
+
+/* The Protocol tabs scroll sideways on a phone rather than wrap. */
+.play-protocols {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  /* Room for the focus ring, which the scroller would otherwise clip. */
+  margin: -4px;
+  padding: 4px;
+}
+.play-protocols .nav-segmented {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.play-idle-note,
+.play-engine-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: none;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+}
+.play-idle-note {
+  color: var(--tblr-warning-text-emphasis, var(--tblr-body-color));
+  background: var(--tblr-warning-bg-subtle, transparent);
+}
+.play-engine-note {
+  color: var(--tblr-info-text-emphasis, var(--tblr-body-color));
+  background: var(--tblr-info-bg-subtle, transparent);
+}
+.play-idle-note > .icon,
+.play-engine-note > .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* The header holds the Protocol tabs and Play as; on a phone they wrap
+   under the title and the tabs scroll sideways. */
+.play > .card-header {
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+.play > .card-header > .card-actions {
+  min-width: 0;
+  max-width: 100%;
+}
+.play-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The stage keeps its place across every tab. It is at most 60 % of the
+   viewport tall, so its bar and the page's tabs stay in reach; from 992 px
+   what plays now sits in a column beside it. */
+.play-main {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.play-stage {
+  width: 100%;
+  max-width: calc(60vh * 16 / 9);
+  min-width: 0;
+}
+@media (min-width: 992px) {
+  .play-main:has(> .play-side) {
+    grid-template-columns: minmax(0, calc(60vh * 16 / 9)) minmax(15rem, 1fr);
+    align-items: start;
+  }
+}
+.play-side {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+.play-side-title {
+  flex: 1 0 100%;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.play-stage .player-error {
+  margin: var(--space-2) 0 0;
+}
+
+/* A stage with no picture: the monitor with its message. It is the same
+   near-black as the video's letterbox, lifted a little in the middle. */
+.play-screen,
+.external-play {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  color: #e6ebf2;
+  background: radial-gradient(ellipse at 50% 45%, #232c3b 0%, #121822 70%);
+  border-radius: var(--tblr-border-radius, 4px);
+}
+.play-screen-text {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  max-width: 34rem;
+  margin: 0;
+  padding: var(--space-4);
+  text-align: center;
+}
+.play-screen-text p {
+  margin: 0;
+}
+.play-screen .player-note {
+  display: flex;
+  align-items: flex-start;
+  text-align: start;
+}
+.play-screen .player-note > .icon {
+  color: #aab4c3;
+}
+.play-screen .player-error {
+  color: #ff9aa8;
+}
+
+/* The poster of a protected stream: its latest thumbnail (or a mark),
+   dimmed, with the one action on top. */
+.play-poster > .thumb {
+  position: absolute;
+  inset: 0;
+}
+.play-poster > .thumb img,
+.play-poster > .thumb .thumb-empty {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: transparent;
+  object-fit: cover;
+  opacity: 0.45;
+}
+.play-poster-action {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  text-align: center;
+}
+.play-poster-mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: var(--space-1);
+  color: #fff;
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 50%;
+}
+.play-poster-title {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+  font-size: 1rem;
+}
+.play-poster-hint {
+  max-width: 28rem;
+  margin: 0;
+  color: #c9d1dc;
+  font-size: 0.8125rem;
+}
+
+/* An external protocol: the URL and how to open it, on the same monitor. */
+.external-play {
+  place-items: stretch;
+  align-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+.external-play p {
+  margin: 0;
+  max-width: 60ch;
+}
+.external-play-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.external-play-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: #fff;
+  background: rgb(255 255 255 / 0.1);
+  border-radius: 50%;
+}
+.external-play-title {
+  font-weight: 600;
+  font-size: 1rem;
+}
+.external-play-sub,
+.external-play-hint {
+  color: #c9d1dc;
+  font-size: 0.875rem;
+}
+.external-play-url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.external-play-url .url-text {
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  color: #f1f4f8;
+  background: rgb(0 0 0 / 0.35);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.external-play-hint code {
+  padding: 0.0625rem 0.25rem;
+  color: #f1f4f8;
+  background: rgb(255 255 255 / 0.1);
+  border-radius: 3px;
+  overflow-wrap: anywhere;
+}
+
+/* Below the stage: what plays now, then every URL folded away. */
+.play-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  color: var(--muted);
+}
+.play-now-label {
+  flex: none;
+  padding: 0.125rem 0.5rem;
+  color: var(--tblr-body-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--tblr-bg-surface-secondary);
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--radius);
+}
+.play-now .url-text {
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.play .copy .btn {
+  --tblr-btn-padding-y: 0.25rem;
+  --tblr-btn-padding-x: 0.625rem;
+  --tblr-btn-font-size: 0.8125rem;
+}
+
+.play-token-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.play-token-note p {
+  margin: 0;
+}
+
+.play-token-note > .btn {
+  flex: none;
+}
+
+.play-urls {
+  border-top: 1px solid var(--tblr-border-color);
+  padding-top: var(--space-2);
+}
+.play-urls > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+  padding: 0 var(--space-1);
+  color: var(--tblr-link-color);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius);
+}
+.play-urls > summary::-webkit-details-marker {
+  display: none;
+}
+.play-urls > summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+.play-urls[open] > summary::before {
+  transform: rotate(45deg);
+}
+.play-urls > summary:focus-visible {
+  outline: 2px solid var(--tblr-primary);
+  outline-offset: 2px;
+}
+.play-urls > .url-table {
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 575.98px) {
+  .play > .card-header > .card-actions {
+    flex: 1 1 100%;
+    margin-inline-start: 0;
+  }
+  .play-head {
+    justify-content: flex-start;
+  }
+  .external-play {
+    padding: var(--space-3);
+  }
+  .external-play-sub {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .play-urls > summary::before {
+    transition: transform 0.15s ease;
   }
 }

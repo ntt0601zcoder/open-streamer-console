@@ -51,7 +51,8 @@ message's text and the page for a token, but not that source location.
 
 ## Tokens in Resource Timing
 
-An editor's in-page player mints its own play token for a protected stream.
+An editor's in-page player mints one play token for a protected stream when
+the editor clicks Play preview, and reuses it for the visit.
 That token is in the URLs of the playlist and segment requests. The browser's
 Resource Timing API (`performance.getEntries()`) records every one of those
 URLs, so any script running on the console's origin can read the token.

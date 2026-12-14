@@ -8,6 +8,8 @@ follow `vMAJOR.MINOR.PATCH`.
 ### Added
 
 - **Autoplay previews** in Settings (on by default).
+- **HTTP-TS in the page** with mpegts.js; the external protocols (RTMP,
+  RTSP, SRT) with their URL and an ffplay/VLC hint.
 
 ### Changed
 
@@ -19,6 +21,9 @@ follow `vMAJOR.MINOR.PATCH`.
   Admin › Users opens the config editor's Users panel.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
   16.4, for the new stylesheet.
+- **The player is always on.** It sits at the top of a stream's page and
+  starts muted at once for an open stream; a protected stream mints its
+  15-minute token only when an editor clicks Play preview.
 
 ## v2.0.0 (2026-12-14)
 

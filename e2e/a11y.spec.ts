@@ -33,6 +33,17 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
     ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
   },
   {
+    // The protected stream's template turns SRT on with a passphrase.
+    name: 'an external protocol tab',
+    path: () => `/streams/${streams.protected()}`,
+    open: (p) => p.getByRole('radio', { name: 'SRT' }).click(),
+    ready: (p) =>
+      p
+        .getByRole('region', { name: 'Play', exact: true })
+        .getByText(/token=xxxxx/)
+        .first(),
+  },
+  {
     name: 'new stream',
     path: () => '/new-stream',
     ready: (p) => p.getByRole('heading', { level: 1, name: 'New stream' }),

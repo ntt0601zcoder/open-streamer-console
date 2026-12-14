@@ -6,6 +6,7 @@ import { type Status, type Stream, useResolved, useSession, useStatus, useStream
 import { leaveNow } from '../app/leaveGuard';
 import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
+import { PlayPanel } from '../features/play/PlayPanel';
 import { deleteStream, kickPublisher, makePermanent, refreshStream } from '../features/streams/actions';
 import { DocumentView } from '../features/streams/DocumentView';
 import { JsonTab } from '../features/streams/JsonTab';
@@ -198,6 +199,7 @@ function ConfiguredDetail({
           </Button>
         )}
       </Head>
+      {status !== undefined && <PlayPanel name={name} resolved={resolved} status={status} />}
       <Tabs label={`${name} views`} tabs={tabs} selected={tab} onSelect={setTab} />
       <EditorDialogs ed={ed} />
       {deleting && <DeleteDialog name={name} etag={etag} onDone={() => setDeleting(false)} />}
@@ -344,6 +346,7 @@ function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Str
         Made by a publish and held in memory: it ends 30 s after its publisher leaves, and it has nothing to edit or
         delete.
       </p>
+      {status !== undefined && <PlayPanel name={name} resolved={resolved} status={status} />}
       <Tabs label={`${name} views`} tabs={tabs} />
       <ConfirmDialog
         open={ask}

@@ -83,7 +83,7 @@ mount name of the harness is assumed), and find config lines by their text.
 | `OSC_E2E_TLS_CONSOLE_URL`                                                                                                 | optional: the console over HTTPS (self-signed is fine), its origin in `server.api.cors.origins`; `loopback.spec` skips without it (decided at run time)                                                                                                    |
 | `OSC_E2E_EDITOR`, `…_EDITOR_PASSWORD`, `OSC_E2E_VIEWER`, `…_VIEWER_PASSWORD`, `OSC_E2E_TOKENUSER`, `…_TOKENUSER_PASSWORD` | the test users, any names; the token user's `streams` include the open stream                                                                                                                                                                              |
 | `OSC_E2E_EVENTS_EDITOR`, `…_EVENTS_EDITOR_PASSWORD`                                                                       | `events.spec` only: a second editor                                                                                                                                                                                                                        |
-| `OSC_E2E_OPEN_STREAM`                                                                                                     | read only: open, `hls` and `dash` on; played, minted for, audited; its Edit tab is made dirty (never saved) by `leave-guard.spec`                                                                                                                          |
+| `OSC_E2E_OPEN_STREAM`                                                                                                     | read only: open, `hls`, `dash` and `httpts` on; played, minted for, audited; its Edit tab is made dirty (never saved) by `leave-guard.spec`                                                                                                                |
 | `OSC_E2E_PROTECTED_STREAM`                                                                                                | read only: names a template (the harness calls it `prot`) whose `outputs` hold `hls`, `srt`, `play_auth: true` and an `srt_passphrase`, which the stream inherits; its own units are an input and `dvr: {retention_hours: 1}`; played and its DVR browsed  |
 | `OSC_E2E_EDIT_STREAM`                                                                                                     | `streams.spec` only: open, `hls` on; exactly one of its inputs (an `http://` fallback, never used) has `headers` (the secret) and `timeout_sec` between 1 and 300, a value no other input of it has; the outputs edit, the 412 race, the secret round trip |
 | `OSC_E2E_INHERIT_STREAM`                                                                                                  | `streams.spec` only: names the protected stream's template and writes no `outputs` of its own; the C-2 DASH edit                                                                                                                                           |
@@ -132,6 +132,14 @@ What the server must hold, besides the variables:
   the one exemption, for the minted token only. `noleak.spec` plants each
   kind of leak and expects the check to fail.
 - **No fixed sleeps**: `expect` with deadlines, `expect.poll` and `toPass`.
+- **The always-on player**: opening the open stream's page plays it at once
+  (muted), and an editor's click opens the protected stream's preview, so
+  `a11y`, `streams` and `play` open media sessions on those two streams.
+  `sessions.spec` filters on the kick stream, which no page plays, so its
+  counts are unchanged.
+- **HTTP-TS**: `play.spec` reads the open stream's `/resolved` and skips its
+  HTTP-TS check at run time (with an annotation) when the runner's open
+  stream does not serve `httpts`.
 
 ## What was observed
 

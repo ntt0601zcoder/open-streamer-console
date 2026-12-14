@@ -318,22 +318,22 @@ Routing is by hash, so a page's address looks like
 `http://127.0.0.1:8090/#/streams/cam1`. A route your role cannot open sends you
 to your landing page.
 
-| Page       | Address                         | Roles          | What it does                                                                                                                                                                                                                                       |
-| ---------- | ------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign in    | `#/login`                       | anyone         | Pick a server and sign in.                                                                                                                                                                                                                         |
-| Rundown    | `#/`                            | viewer, editor | "Needs attention" first (no input, backoff, failing pushes, load errors, a stale or restart-required config, a certificate near expiry, failing webhooks), then one "On air" line of counts.                                                       |
-| Streams    | `#/streams`                     | viewer, editor | Every configured and runtime stream with its state.                                                                                                                                                                                                |
-| Stream     | `#/streams/<name>`              | viewer, editor | Tabs Overview (state, thumbnail, player, play URLs), Document (as written and as resolved), and for editors Edit and JSON. A DVR link when the stream records. Editors can also delete it, kick its publisher and make a runtime stream permanent. |
-| New stream | `#/new-stream`                  | editor         | Create a stream.                                                                                                                                                                                                                                   |
-| Sessions   | `#/sessions`                    | viewer, editor | Play and publish sessions, filtered by stream, output and direction. Editors can kick one.                                                                                                                                                         |
-| DVR        | `#/dvr/<name>`                  | viewer, editor | A stream's recordings: a timeline, a table of ranges, and playback from any point. The stream's page links to it when the stream records.                                                                                                          |
-| Tokens     | `#/tokens`                      | editor, token  | Mint a play or publish token for a stream.                                                                                                                                                                                                         |
-| Assets     | `#/assets`                      | viewer, editor | The server's assets. Editors upload, replace and delete.                                                                                                                                                                                           |
-| VOD        | `#/vod`, `#/vod/<mount>/<path>` | viewer, editor | Browse the VOD mounts. Editors upload and delete, and use a file as a stream's input.                                                                                                                                                              |
-| Config     | `#/config`                      | editor         | Edit the whole config file as YAML, with a diff before saving, the users panel (add a user, change a password), and reload from disk.                                                                                                              |
-| Events     | `#/events`                      | viewer, editor | The server's events, live.                                                                                                                                                                                                                         |
-| Webhooks   | `#/webhooks`                    | viewer, editor | Each webhook target's state. Editors can send a test.                                                                                                                                                                                              |
-| Metrics    | `#/metrics`                     | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                  |
+| Page       | Address                         | Roles          | What it does                                                                                                                                                                                                                                                                 |
+| ---------- | ------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign in    | `#/login`                       | anyone         | Pick a server and sign in.                                                                                                                                                                                                                                                   |
+| Rundown    | `#/`                            | viewer, editor | "Needs attention" first (no input, backoff, failing pushes, load errors, a stale or restart-required config, a certificate near expiry, failing webhooks), then one "On air" line of counts.                                                                                 |
+| Streams    | `#/streams`                     | viewer, editor | Every configured and runtime stream with its state.                                                                                                                                                                                                                          |
+| Stream     | `#/streams/<name>`              | viewer, editor | The player and its play URLs above the tabs; tabs Overview (state, thumbnail), Document (as written and as resolved), and for editors Edit and JSON. A DVR link when the stream records. Editors can also delete it, kick its publisher and make a runtime stream permanent. |
+| New stream | `#/new-stream`                  | editor         | Create a stream.                                                                                                                                                                                                                                                             |
+| Sessions   | `#/sessions`                    | viewer, editor | Play and publish sessions, filtered by stream, output and direction. Editors can kick one.                                                                                                                                                                                   |
+| DVR        | `#/dvr/<name>`                  | viewer, editor | A stream's recordings: a timeline, a table of ranges, and playback from any point. The stream's page links to it when the stream records.                                                                                                                                    |
+| Tokens     | `#/tokens`                      | editor, token  | Mint a play or publish token for a stream.                                                                                                                                                                                                                                   |
+| Assets     | `#/assets`                      | viewer, editor | The server's assets. Editors upload, replace and delete.                                                                                                                                                                                                                     |
+| VOD        | `#/vod`, `#/vod/<mount>/<path>` | viewer, editor | Browse the VOD mounts. Editors upload and delete, and use a file as a stream's input.                                                                                                                                                                                        |
+| Config     | `#/config`                      | editor         | Edit the whole config file as YAML, with a diff before saving, the users panel (add a user, change a password), and reload from disk.                                                                                                                                        |
+| Events     | `#/events`                      | viewer, editor | The server's events, live.                                                                                                                                                                                                                                                   |
+| Webhooks   | `#/webhooks`                    | viewer, editor | Each webhook target's state. Editors can send a test.                                                                                                                                                                                                                        |
+| Metrics    | `#/metrics`                     | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                                            |
 
 **Settings** is a dialog, opened from Admin or from the user menu at the top
 right. It holds the theme, the idle sign-out and **Autoplay previews** (on by
@@ -373,20 +373,44 @@ The console needs Chrome or Edge 119, Firefox 128, or Safari (macOS or iOS)
 
 ## Playing streams
 
-The Overview tab plays a stream in the page when its HLS or DASH output is on.
+A stream's page opens with its player, above the tabs, in a 16:9 frame.
 
-- **HLS** plays with hls.js, and **DASH** with dash.js, wherever the browser
-  has `MediaSource`, or `ManagedMediaSource` (iOS Safari 17.1 and later).
-- **Without either** (iOS Safari 16.4 to 17.0), the native player plays HLS
-  only, and only a stream that needs no token. A protected stream shows its
-  URLs with "This browser can only play this stream in an external player."
-  DASH shows "This browser can't play DASH in the page: use HLS, or an
-  external player."
-- **A protected stream** (`outputs.play_auth: true`). An editor's player mints its own
-  token: 900 s, for that stream, with the id `console`. When it expires the
-  player stops with "Preview ended: its token expired. Play again." A viewer
-  cannot mint, so the page says "This stream needs a play token. An editor or
-  a token user can mint one."
+- **An open stream plays at once**, muted, with an **Unmute** button. If the
+  browser still refuses to start it, a **Play** button covers the picture.
+  Turn **Autoplay previews** off in Settings and every open stream waits for
+  that button instead.
+- **Protocol** chooses what plays, and lists only what the stream serves:
+  - **HLS (fMP4)** (the default, `cmaf/master.m3u8`), **HLS (TS)** and
+    **DASH** play in the page with hls.js and dash.js;
+  - **HTTP-TS** (`/live/<name>/stream.ts`) plays in the page with mpegts.js;
+  - **RTMP**, **RTMPS**, **RTSP**, **RTSPS** and **SRT** can't play in a
+    browser. Their tab shows the URL, with **Copy** for an open stream, and how
+    to open it: `ffplay "<url>"`, or VLC's Media → Open Network Stream. A
+    stream with an SRT passphrase says to add it; the console never shows it.
+- **The live bar** has play/pause, mute, a **Live** badge and full screen,
+  and nothing to seek with. **Go live** shows when the picture has fallen more
+  than 10 s behind the live edge.
+- **A hidden tab.** The player starts only while the page is visible. After
+  60 s hidden it stops, so a forgotten tab holds no media session, and it
+  starts again when you come back.
+- **Below the player**, the URL playing now, and **All play URLs**, folded.
+- **Engines.** hls.js, dash.js and mpegts.js play wherever the browser has
+  `MediaSource`, or `ManagedMediaSource` (iOS Safari 17.1 and later).
+  **Without either** (iOS Safari 16.4 to 17.0), the native player plays HLS
+  only, and only a stream that needs no token; DASH and HTTP-TS get no tab. A
+  protected stream says "This browser can only play this stream in an
+  external player." An open DASH-only stream says "This browser can't play
+  DASH in the page: use HLS, or an external player."
+- **A protected stream** (`outputs.play_auth: true`) never mints on its own.
+  An editor sees its thumbnail (when it makes one) and **Play preview (mints a
+  15-min token)**. That click mints one token, 900 s, for that stream, with
+  the id `console`; the player holds it, shows it nowhere, and reuses it for
+  every protocol you switch to in the same visit. When it expires the player
+  stops with "Preview ended: its token expired. Play again.", and
+  **Play again** mints a new one. A viewer cannot mint, so the page says "This
+  stream needs a play token. An editor or a token user can mint one." The
+  URLs show `token=xxxxx` where the token goes, and an editor can **Mint a
+  play token** to share.
 - **Tokens page.** A minted token is shown once, with its play or publish
   URLs. Copy it then: closing the dialog forgets it.
 
