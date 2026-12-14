@@ -502,7 +502,7 @@ pushes to them, and in every run of `release.yml`, which calls it:
 - `go`: `go vet`, `gofmt -l` and `go test -race` against that site, then the
   release build (`scripts/release/build.sh`), which publishes nothing. A
   version bump without its `CHANGELOG.md` section fails here.
-- `e2e`: the suite in standalone mode, against the server repo's `rebuild`
+- `e2e`: the suite in standalone mode, against the server repo's `main`
   branch. The repository variable `OSV2_SERVER_REF` overrides that branch.
 
 A pull request into `release` runs `release-gate` alone
