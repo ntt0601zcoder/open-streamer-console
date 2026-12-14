@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { formatBitrate, formatBytes, formatCount, formatDateTime, formatDuration, formatSince } from './format';
+import {
+  formatAgo,
+  formatBitrate,
+  formatBytes,
+  formatCount,
+  formatDateTime,
+  formatDuration,
+  formatSince,
+} from './format';
 
 describe('format', () => {
   it('counts with group separators', () => {
@@ -18,6 +26,20 @@ describe('format', () => {
     expect(formatDuration(2 * 86400 + 3600)).toBe('2 d 1 h');
     expect(formatDuration(-5)).toBe('0 s');
     expect(formatDuration(Number.NaN)).toBe('—');
+  });
+
+  it('formatAgo: just now, 42 s ago, 5 min ago, 3 h 12 min ago, 2 d ago', () => {
+    const now = new Date('2026-12-07T10:00:00Z');
+    const ago = (s: number) => new Date(now.getTime() - s * 1000);
+    expect(formatAgo(ago(3), now)).toBe('just now');
+    expect(formatAgo(ago(42), now)).toBe('42 s ago');
+    expect(formatAgo(ago(5 * 60 + 20), now)).toBe('5 min ago');
+    expect(formatAgo(ago(3 * 3600 + 12 * 60), now)).toBe('3 h 12 min ago');
+    expect(formatAgo(ago(2 * 86400 + 7200), now)).toBe('2 d ago');
+    expect(formatAgo('2026-12-07T09:59:00Z', now)).toBe('1 min ago');
+    // A time ahead of now is written out.
+    const ahead = new Date(now.getTime() + 90_000);
+    expect(formatAgo(ahead, now)).toBe(formatDateTime(ahead));
   });
 
   it('since a time', () => {

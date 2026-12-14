@@ -1,5 +1,19 @@
 import type { CSSProperties, ReactNode } from 'react';
 
+/** Tabler's movie: VOD in the nav, and a video track in a chip. */
+const MOVIE = (
+  <>
+    <path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12" />
+    <path d="M8 4l0 16" />
+    <path d="M16 4l0 16" />
+    <path d="M4 8l4 0" />
+    <path d="M4 16l4 0" />
+    <path d="M4 12l16 0" />
+    <path d="M16 8l4 0" />
+    <path d="M16 16l4 0" />
+  </>
+);
+
 /**
  * The console's icons (R-CN14 as amended 2026-12-14: no icon package).
  * Every path is copied from Tabler Icons 3.54.0 (MIT; its licence is
@@ -93,18 +107,7 @@ const ICONS = {
     </>
   ),
   // movie
-  vod: (
-    <>
-      <path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12" />
-      <path d="M8 4l0 16" />
-      <path d="M16 4l0 16" />
-      <path d="M4 8l4 0" />
-      <path d="M4 16l4 0" />
-      <path d="M4 12l16 0" />
-      <path d="M16 8l4 0" />
-      <path d="M16 16l4 0" />
-    </>
-  ),
+  vod: MOVIE,
   // file-code
   config: (
     <>
@@ -303,6 +306,8 @@ const ICONS = {
       <path d="M12 4l0 12" />
     </>
   ),
+  // movie, as vod: a video track in a chip
+  video: MOVIE,
   lock: (
     <>
       <path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6" />

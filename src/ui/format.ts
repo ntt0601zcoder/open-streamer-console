@@ -36,6 +36,23 @@ export function formatSince(t: string | Date | null | undefined, now: Date = new
   return formatDuration((now.getTime() - d.getTime()) / 1000);
 }
 
+/**
+ * How long ago t was, for a past event: "just now" under 10 s, "42 s ago",
+ * "5 min ago", "3 h 12 min ago", then "2 d ago". A time ahead of now (a
+ * clock out of step) is written out with formatDateTime.
+ */
+export function formatAgo(t: string | Date, now: Date = new Date()): string {
+  const d = dateOf(t);
+  if (d === null) return '—';
+  const s = Math.floor((now.getTime() - d.getTime()) / 1000);
+  if (s < 0) return formatDateTime(d);
+  if (s < 10) return 'just now';
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
 const UNITS = ['KiB', 'MiB', 'GiB', 'TiB'];
 
 /** Bytes in binary units: "512 B", "1.5 KiB". */

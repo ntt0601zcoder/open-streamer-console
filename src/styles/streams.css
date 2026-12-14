@@ -1,45 +1,136 @@
-/* The Streams list (R-CN15). Plain CSS on the tokens. */
+/* Streams, one stream and its editor (R-CN15 as amended 2026-12-14), on
+   Tabler's cards, card tables and datagrids. Colours come from Tabler's
+   variables and the console's AA status tones (theme.css), so both themes
+   follow data-bs-theme. Text on a tinted surface uses the secondary text
+   colour, never Tabler's mid grey (R-CN16). */
 
-/* Streams: the filter bar over a full-width table. */
-.streams {
-  display: grid;
-  gap: var(--space-3);
+/* ---- The Streams list: a flush card, its filter bar, then the table. ---- */
+
+/* Grid items may shrink below their content (a long URL scrolls inside its table, not the page). */
+.sd > *,
+.sd-editor > *,
+.jsontab > * {
+  min-width: 0;
 }
 
-.stream-table {
-  width: 100%;
-  border-collapse: collapse;
+/* Tabler's .toolbar pulls itself out by its gutter (and spaces its children by
+   margins); in a card body the console's gap spaces them, edge to edge. */
+.card-body.toolbar {
+  margin: 0;
+  padding-block: 0.75rem;
+}
+
+.card-body.toolbar > :where(*) {
+  margin-block: 0;
+  margin-inline-end: 0;
+}
+
+.card-body.toolbar > :not(.toolbar-end) {
+  margin-inline-start: 0;
+}
+
+.streams .toolbar-count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .stream-table td {
   vertical-align: middle;
 }
 
-.st-name {
+.stream-table .st-thumb {
+  width: 1%;
+  padding-inline-end: 0.25rem;
+}
+
+/* A 16:9 shot, 64×36, or the placeholder with the streams icon. */
+.row-thumb {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 36px;
+  overflow: hidden;
+  color: var(--tblr-secondary-color);
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius-sm);
+}
+
+.row-thumb .icon {
+  --tblr-icon-size: 1rem;
+}
+
+.row-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.st-name-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.st-link {
+  font-weight: var(--tblr-font-weight-medium);
   white-space: nowrap;
 }
 
-.st-name a {
-  margin-right: var(--space-2);
-  font-weight: 600;
-}
-
-.st-input {
-  max-width: 32ch;
+/* The line under a cell's main value: the template, a stopped stream's last error. */
+.st-sub {
+  max-width: 28ch;
   overflow: hidden;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.st-served {
-  max-width: 24ch;
-  overflow-wrap: anywhere;
+.st-sub.mono {
+  font-size: 0.75rem;
 }
 
-.st-error {
-  max-width: 48ch;
-  color: var(--muted);
-  overflow-wrap: anywhere;
+.st-state {
+  white-space: nowrap;
+}
+
+.st-state .st-sub {
+  margin-top: 0.125rem;
+}
+
+/* Protocols: one quiet chip per output that is on. */
+.stream-table .st-protocols {
+  width: 1%;
+}
+
+.st-chips {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+}
+
+/* A quiet chip: a protocol on the list, a track on the Now card. */
+.badge.os-chip {
+  --tblr-badge-color: var(--tblr-secondary-color);
+  --tblr-badge-font-weight: var(--tblr-font-weight-medium);
+  background: transparent;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  letter-spacing: 0.02em;
+}
+
+.stream-table .st-input {
+  max-width: 30ch;
+  padding-inline-start: 1.5rem;
+}
+
+.st-input > span {
+  display: block;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .st-actions {
@@ -51,201 +142,92 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: 0.75rem;
 }
 
-/* Narrow screens drop the input and alias columns rather than scroll the page sideways. */
-@media (max-width: 1100px) {
-  .stream-table .st-input,
-  .stream-table .st-served {
+/* Narrower screens drop the input, then the protocols, rather than scroll the page. */
+@media (max-width: 1199.98px) {
+  .stream-table .st-input {
     display: none;
   }
 }
 
-/* A phone keeps state, name, viewers and Delete; the table may scroll inside its box, never the page. */
-@media (max-width: 720px) {
-  .stream-table .st-template,
-  .stream-table .st-error {
+@media (max-width: 767.98px) {
+  .stream-table .st-protocols {
     display: none;
   }
 
-  .streams .table-wrap {
-    overflow-x: auto;
+  .stream-table .st-sub {
+    max-width: 18ch;
   }
 
-  .stream-table th,
-  .stream-table td {
-    padding-right: var(--space-2);
-    padding-left: var(--space-2);
-  }
-
-  .stream-table .st-name {
-    white-space: normal;
+  .streams .toolbar-count {
+    margin-inline-start: 0;
   }
 }
 
-/* One stream (R-CN13): the heading, Overview, Document and the editor. */
-.sd {
-  gap: var(--space-5);
+/* ---- One stream: the header, the player beside Now, the configuration, the documents. ---- */
+
+/* The pretitle as a way back up: Tabler's small caps, a link's colour; a stream name keeps its case. */
+.page-pretitle .pretitle-link {
+  color: var(--tblr-link-color);
+  text-decoration: none;
 }
 
-/* Grid items may shrink below their content (a long JSON line scrolls inside the editor, not the page). */
-.sd > *,
-.sd .tabs,
-.sd .tabpanel,
-.sd-edit > *,
-.jsontab > * {
-  min-width: 0;
+.page-pretitle .pretitle-link:hover {
+  text-decoration: underline;
 }
 
-.sd-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
+.page-pretitle .font-monospace {
+  text-transform: none;
+  letter-spacing: 0;
 }
 
-.sd-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  min-width: 0;
-}
-
-.sd h1.mono {
-  font-size: var(--fs-28);
+.page-title.sd-name {
+  font-size: 1.5rem;
   overflow-wrap: anywhere;
+}
+
+/* A phone puts the actions under the name, so a long name keeps its line. */
+@media (max-width: 575.98px) {
+  .sd .page-header .row > .col {
+    flex-basis: 100%;
+  }
+}
+
+.sd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.sd-uptime {
+  --tblr-badge-color: var(--tblr-body-color);
+  font-variant-numeric: tabular-nums;
+  background: var(--tblr-bg-surface-tertiary);
 }
 
 .sd-template {
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
+  font-size: 0.875rem;
 }
 
-.sd-template .mono {
-  color: var(--ink);
+.sd-template .font-monospace {
+  color: var(--tblr-body-color);
 }
 
-.sd-template a.mono {
-  color: var(--signal);
+.sd-template a.font-monospace {
+  color: var(--tblr-link-color);
 }
 
-/* The link to the stream's DVR page: a 24 px target (R-CN16). */
-.sd-dvr {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-}
-
-.sd-actions,
-.editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.sd-intro,
 .sd-runtime-note {
   max-width: var(--measure);
-}
-
-/* Where a unit comes from. Each mark is its own word and its own edge, never colour alone:
-   inherited is a dashed patch cord to the template, own a solid edge, unset plain muted text. */
-.src-mark {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 2px;
-  font-family: var(--sans);
-  font-size: var(--fs-12);
-  font-weight: 600;
-  line-height: 1.6;
-  white-space: nowrap;
-  vertical-align: 1px;
-}
-
-.src-mark[data-src="inherited"] {
-  border: 1px dashed var(--signal);
-  color: var(--signal);
-}
-
-.src-mark[data-src="own"] {
-  border-color: var(--off);
-  color: var(--ink);
-}
-
-.src-mark[data-src="unset"] {
-  padding-left: 0;
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.src-mark[data-src="leaving"] {
-  border: 1px solid var(--standby);
-  border-left-width: var(--slate-stripe);
-  color: var(--standby);
-}
-
-/* Overview: the facts beside the thumbnail. */
-.overview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
-}
-
-@media (min-width: 1024px) {
-  .overview:has(.thumb) {
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 360px);
-  }
-}
-
-.overview-main {
-  display: grid;
-  gap: var(--space-5);
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: var(--space-3) var(--space-5);
   margin: 0;
 }
 
-.facts > div {
-  display: grid;
-  gap: 2px;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--rule);
-}
-
-.facts dt {
-  color: var(--muted);
-  font-size: var(--fs-12);
-  font-weight: 600;
-}
-
-.facts dd {
-  margin: 0;
-  font-size: var(--fs-16);
-  overflow-wrap: anywhere;
-}
-
-.facts .facts-sub {
-  display: block;
-  color: var(--muted);
-  font-size: var(--fs-12);
-}
-
-.facts .facts-url {
-  font-size: var(--fs-14);
-}
-
-.facts .facts-wide {
-  grid-column: 1 / -1;
-}
-
+/* The thumbnail (Thumbnail): 16:9 on black, or a quiet note in its place. */
 .thumb {
   margin: 0;
 }
@@ -255,45 +237,309 @@
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--ink);
+  background: #000;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
   object-fit: contain;
 }
 
 .thumb-empty {
   display: grid;
   place-items: center;
-  padding: var(--space-4);
-  background: var(--surface);
-  color: var(--muted);
+  padding: 1rem;
+  color: var(--tblr-secondary-color);
   text-align: center;
+  background: var(--tblr-bg-surface-tertiary);
+}
+
+/* ---- The Now card: the shot, the state, the viewers with their line, then the facts. ---- */
+
+.now-card .card-body {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.now-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.now-viewers {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  border-block: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.now-figure {
+  font-size: 1.75rem;
+  font-weight: var(--tblr-font-weight-bold);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-sub {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+}
+
+.now-spark {
+  position: relative;
+  min-width: 0;
+}
+
+.now-spark .sparkline {
+  display: block;
+  width: 100%;
+  height: 2.75rem;
+}
+
+.now-stale {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  --tblr-badge-color: var(--os-standby);
+  background: var(--tblr-bg-surface);
+  border: var(--tblr-border-width) solid var(--os-standby);
+}
+
+.now-grid {
+  --tblr-datagrid-item-width: 100%;
+  gap: 0.875rem;
+}
+
+.now-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+}
+
+/* One dot per input: filled for the one in use, a ring for the others (the words say which). */
+.input-dots {
+  display: inline-flex;
+  gap: 0.3125rem;
+}
+
+.input-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--os-off);
+  border-radius: 50%;
+}
+
+.input-dot[data-active="true"] {
+  background: var(--os-program);
+  border-color: var(--os-program);
+}
+
+.now-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.now-error {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* Tabler's datagrid titles are its mid grey, under 4.5:1; the secondary text colour is AA. */
+.datagrid-title {
+  color: var(--tblr-secondary-color);
+}
+
+.datagrid-content {
+  overflow-wrap: anywhere;
+}
+
+/* ---- The configuration: one card per section. ---- */
+
+.sc {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sc-title {
+  margin: 0.75rem 0 0;
+  font-size: 1.125rem;
+  font-weight: var(--tblr-font-weight-bold);
+  color: var(--tblr-body-color);
+}
+
+.sc-intro {
+  max-width: var(--measure);
+  margin: 0 0 0.5rem;
+}
+
+.sc-card {
+  height: 100%;
+}
+
+.sc-card .card-header {
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.sc-card .card-subtitle {
+  margin-top: 0.25rem;
+}
+
+.sc-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  color: var(--tblr-secondary-color);
+  font-size: 0.8125rem;
+}
+
+.sc-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.sc-card .datagrid {
+  --tblr-datagrid-item-width: 11rem;
+}
+
+.sc-empty {
+  margin: 0;
+}
+
+.sc-table td > span {
+  white-space: nowrap;
+}
+
+.sc-table .font-monospace {
+  display: inline-block;
+  max-width: 40ch;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.sc-notes {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.sc-notes p {
+  margin: 0;
+}
+
+/* Not Tabler's warning yellow, under 3:1 on white: the standby amber is AA in both themes. */
+.sc-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  color: var(--os-standby);
+}
+
+.sc-warn .icon {
+  flex: none;
+  margin-top: 0.125rem;
+}
+
+/* The documents: a closed card that opens on its header. */
+.sd-docs > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.sd-docs > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sd-docs > summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.75rem;
+  border-block-end: 2px solid currentColor;
+  border-inline-end: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--fade) ease;
+}
+
+.sd-docs[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.sd-docs:not([open]) > summary.card-header {
+  border-block-end: 0;
+}
+
+.sd-docs > summary:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+/* Where a unit comes from. Each mark is its own word and its own edge, never colour alone:
+   inherited is a dashed patch cord to the template, own a solid edge, unset plain muted text. */
+.src-mark {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border: var(--tblr-border-width) solid transparent;
+  border-radius: var(--tblr-border-radius-sm);
+  font-family: var(--tblr-font-sans-serif);
+  font-size: 0.75rem;
+  font-weight: var(--tblr-font-weight-medium);
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
+.src-mark[data-src="inherited"] {
+  color: var(--tblr-link-color);
+  border: var(--tblr-border-width) dashed var(--tblr-link-color);
+}
+
+.src-mark[data-src="own"] {
+  color: var(--tblr-body-color);
+  border-color: var(--os-off);
+}
+
+.src-mark[data-src="unset"] {
+  padding-inline-start: 0;
+  color: var(--tblr-secondary-color);
+  font-weight: 400;
+}
+
+.src-mark[data-src="leaving"] {
+  color: var(--os-standby);
+  border: var(--tblr-border-width) solid var(--os-standby);
+  border-inline-start-width: 4px;
 }
 
 /* Document: the unit table, then raw beside resolved. */
 .docview {
   display: grid;
-  gap: var(--space-5);
-}
-
-.unit-table {
-  width: 100%;
-  border-collapse: collapse;
+  gap: 1.5rem;
 }
 
 .unit-table tbody th {
-  font-weight: 600;
+  font-weight: var(--tblr-font-weight-medium);
   white-space: nowrap;
 }
 
 .unit-note {
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
 }
 
 .docpair {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
+  gap: 1.5rem;
 }
 
 @media (min-width: 1100px) {
@@ -304,30 +550,89 @@
 
 .docpair section {
   display: grid;
-  gap: var(--space-2);
+  gap: 0.5rem;
   align-content: start;
   min-width: 0;
 }
 
 .docpair-title {
-  font-size: var(--fs-16);
+  margin: 0;
+  font-size: 1rem;
+  font-weight: var(--tblr-font-weight-bold);
+}
+
+.docpair .page-note {
+  margin: 0;
 }
 
 .doc {
   max-height: 60vh;
   margin: 0;
-  padding: var(--space-3);
+  padding: 0.75rem 1rem;
   overflow: auto;
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: var(--fs-12);
+  color: var(--tblr-body-color);
+  font-size: 0.75rem;
   line-height: 1.5;
   white-space: pre;
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
 }
 
-/* The form: one group per unit, each with its source mark in the legend. */
-.sd-edit,
+/* ---- The stream editor (provisional, Task 8b replaces it): the form, the JSON, one save bar. ---- */
+
+.editor-status {
+  margin: 0;
+  color: var(--tblr-secondary-color);
+  font-size: 0.875rem;
+}
+
+/* The save row: a card footer kept in reach at the bottom of a long page. */
+.editor-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+
+.editor-bar {
+  display: grid;
+  gap: 0.75rem;
+  /* The cap colour is a translucent tint in the dark theme; on the opaque card
+     colour, the page scrolling under the sticky footer does not show through. */
+  background: linear-gradient(var(--tblr-card-cap-bg), var(--tblr-card-cap-bg)) var(--tblr-bg-surface);
+}
+
+/* New stream's bar, outside a card until Task 8b moves it into one. */
+.editor-bar:not(.card-footer) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 0.75rem 0;
+  background: var(--tblr-body-bg);
+  border-top: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.sd-intro {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+.editor-dock > .card-footer {
+  border-block-start: 0;
+}
+
+.editor-bar .page-note,
+.editor-bar .field-error {
+  margin: 0;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* The form (New stream and the editor): one group per unit, each with its source mark in the legend. */
 .jsontab {
   display: grid;
   gap: var(--space-4);
@@ -448,18 +753,6 @@
   color: var(--standby);
 }
 
-/* The save row stays in reach at the bottom of a long form. */
-.editor-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--off);
-  background: var(--paper);
-}
-
 .confirm-warn {
   display: flex;
   align-items: flex-start;
@@ -524,7 +817,10 @@
   }
 }
 
-/* The tabs wrap rather than push the page sideways when "Edit (unsaved)" grows. */
-.sd .tablist {
-  flex-wrap: wrap;
+/* An icon before a value in the configuration (a lock, a link); last, so it outranks nothing it should not. */
+.datagrid-content > .icon,
+.sc-table td .icon {
+  margin-inline-end: 0.375rem;
+  vertical-align: -0.1875rem;
+  color: var(--tblr-secondary-color);
 }

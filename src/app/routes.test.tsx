@@ -9,7 +9,7 @@ import { signInAs } from '../test/render';
 import { App } from './App';
 import { clearKeptRoute, peekKeptRoute } from './kept';
 import { peekRescue, useLeaveGuard } from './leaveGuard';
-import { allowed, landingFor, ROUTES } from './routes';
+import { allowed, landingFor, matchPath, ROUTES } from './routes';
 
 function Editing() {
   useLeaveGuard({ key: 'draft', dirty: true, ask: () => ({ title: 't', body: 'b' }), rescue: () => 'mine' });
@@ -29,6 +29,7 @@ const SAMPLES: Record<string, string> = {
   '/': '/',
   '/streams': '/streams',
   '/streams/:name': '/streams/cam1',
+  '/streams/:name/edit': '/streams/cam1/edit',
   '/new-stream': '/new-stream',
   '/sessions': '/sessions',
   '/dvr/:name': '/dvr/cam1',
@@ -63,6 +64,7 @@ describe('route table', () => {
       ['/', 'viewer,editor'],
       ['/streams', 'viewer,editor'],
       ['/streams/:name', 'viewer,editor'],
+      ['/streams/:name/edit', 'editor'],
       ['/new-stream', 'editor'],
       ['/sessions', 'viewer,editor'],
       ['/dvr/:name', 'viewer,editor'],
@@ -94,6 +96,15 @@ describe('route table', () => {
     expect(allowed('/config?tab=users', 'viewer')).toBe(false);
     expect(allowed('/tokens', 'token')).toBe(true);
   });
+
+  it('/streams/edit still opens the stream named edit', () => {
+    expect(matchPath('/streams/edit')).toMatchObject({ route: { path: '/streams/:name' }, params: { name: 'edit' } });
+    expect(matchPath('/streams/edit/edit')).toMatchObject({
+      route: { path: '/streams/:name/edit' },
+      params: { name: 'edit' },
+    });
+    expect(ROUTES.find((r) => r.path === '/streams/:name/edit')?.title({ name: 'cam1' })).toBe('Edit cam1');
+  });
 });
 
 describe('role routing', () => {
@@ -112,6 +123,16 @@ describe('role routing', () => {
   it('a viewer on /config goes to /', async () => {
     await signInAs('viewer');
     go('/config');
+    render(<App />);
+    await waitFor(() => expect(hashPath()).toBe('/'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+  });
+
+  it('/streams/:name/edit is for editors only; a viewer goes to /', async () => {
+    expect(allowed('/streams/cam1/edit', 'viewer')).toBe(false);
+    expect(allowed('/streams/cam1/edit', 'editor')).toBe(true);
+    await signInAs('viewer');
+    go('/streams/cam1/edit');
     render(<App />);
     await waitFor(() => expect(hashPath()).toBe('/'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();

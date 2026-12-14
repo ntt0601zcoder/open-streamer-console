@@ -33,6 +33,18 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
     ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
   },
   {
+    name: 'the stream documents',
+    path: () => `/streams/${streams.protected()}`,
+    open: (p) => p.getByText('Documents: as written and as it runs').click(),
+    ready: (p) => p.getByRole('region', { name: 'As written' }),
+  },
+  {
+    // The provisional editor (Task 8b keeps this entry for the full editor).
+    name: 'the stream editor',
+    path: () => `/streams/${streams.edit()}/edit`,
+    ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
+  },
+  {
     // The protected stream's template turns SRT on with a passphrase.
     name: 'an external protocol tab',
     path: () => `/streams/${streams.protected()}`,

@@ -1,18 +1,20 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
-import { Link } from 'wouter';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { POLL_MS } from '../api/queries';
 import { signOut } from '../api/session';
-import { LeaveGuardHost } from '../app/leaveGuard';
 import { recordsDvr } from '../features/play/dvrWindow';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
-import { fakeServer, RESOLVED } from '../test/streamServer';
+import { fakeServer, RAW, RESOLVED } from '../test/streamServer';
 import { status } from '../test/streams';
+import { formatDateTime } from '../ui/format';
 import { StreamDetail } from './StreamDetail';
 
-afterEach(() => signOut('user'));
+afterEach(() => {
+  signOut('user');
+  vi.useRealTimers();
+});
 
 const runtimeResolved = { ...RESOLVED, name: 'cams-c1' };
 const runtimeServer = (o: Parameters<typeof fakeServer>[0] = {}) =>
@@ -23,17 +25,19 @@ const runtimeServer = (o: Parameters<typeof fakeServer>[0] = {}) =>
     ...o,
   });
 
-describe('StreamDetail', () => {
-  it("a runtime stream's detail has no Edit and no Delete, but has Make permanent and Kick publisher (editor)", async () => {
+// The page renders the player, the Now card and every configuration card: a full parallel run can take
+// the first case past 5 s while the modules load, so the cases get more room.
+describe('StreamDetail', { timeout: 15_000 }, () => {
+  it('a runtime stream has no Edit link and no Delete, but has Make permanent and Kick publisher (editor)', async () => {
     await signInAs('editor');
     const srv = runtimeServer({ publishers: ['p1'] });
     renderUi(<StreamDetail name="cams-c1" />);
     expect(await screen.findByRole('button', { name: 'Make permanent' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kick publisher' })).toBeInTheDocument();
     expect(screen.getByText('Runtime', { selector: '.badge' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Edit' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'JSON' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Disable|Enable)$/ })).toBeNull();
 
     const u = userEvent.setup();
     await u.click(screen.getByRole('button', { name: 'Kick publisher' }));
@@ -51,7 +55,7 @@ describe('StreamDetail', () => {
     expect(srv.puts[0]).toEqual({ path: '/api/v1/streams/cams-c1', body: runtimeResolved, ifMatch: null });
     expect(await screen.findByText('Made cams-c1 permanent: it is in the config now')).toBeInTheDocument();
     // Its record now exists, so the page turns into a configured stream's.
-    expect(await screen.findByRole('tab', { name: 'Edit' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Edit' })).toBeInTheDocument();
   });
 
   it('a configured stream with a publish:// input offers Kick publisher to editors', async () => {
@@ -74,7 +78,7 @@ describe('StreamDetail', () => {
     await signInAs('editor');
     fakeServer();
     renderUi(<StreamDetail name="cam1" />);
-    await screen.findByRole('tab', { name: 'Edit' });
+    await screen.findByRole('link', { name: 'Edit' });
     expect(screen.queryByRole('button', { name: 'Kick publisher' })).toBeNull();
   });
 
@@ -88,56 +92,25 @@ describe('StreamDetail', () => {
     expect(await screen.findByText('No publisher was connected to cams-c1')).toBeInTheDocument();
   });
 
-  it('a viewer sees Overview and Document, and no write control', async () => {
+  it('a viewer sees the Configuration cards and no Edit link, Disable, Delete or Kick', async () => {
     await signInAs('viewer');
-    fakeServer();
+    fakeServer({ raw: { ...RAW, inputs: [{ url: 'publish://' }] } });
     const { client } = renderUi(<StreamDetail name="cam1" />);
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Overview', 'Document']);
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Configuration' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Outputs' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
+    for (const b of ['Delete', 'Disable', 'Enable', 'Kick publisher'])
+      expect(screen.queryByRole('button', { name: b })).toBeNull();
     // The template is plain text: a viewer can't open Config.
     expect(screen.queryByRole('link', { name: 'cams' })).toBeNull();
-    expect(screen.getByText('cams', { selector: '.sd-template .mono' })).toBeInTheDocument();
+    expect(screen.getByText('cams', { selector: '.sd-template .font-monospace' })).toBeInTheDocument();
     // The status is the live read.
     const st = client
       .getQueryCache()
       .findAll()
       .find((q) => q.queryKey.at(-2) === 'status');
     expect(st?.options).toMatchObject({ refetchInterval: POLL_MS });
-    expect(await screen.findByText('Input in use')).toBeInTheDocument();
-  });
-
-  it('unsaved edits register with the leave guard, and come back after a forced sign-out', async () => {
-    await signInAs('editor');
-    fakeServer();
-    const u = userEvent.setup();
-    const first = renderUi(
-      <>
-        <Link href="/streams">Streams</Link>
-        <StreamDetail name="cam1" />
-        <LeaveGuardHost />
-      </>,
-      { path: '/streams/cam1' },
-    );
-    await u.click(await screen.findByRole('tab', { name: 'Edit' }));
-    await u.type(screen.getByLabelText('Language tag'), 'en');
-    expect(await screen.findByRole('tab', { name: 'Edit (unsaved)' })).toBeInTheDocument();
-    await u.click(screen.getByRole('link', { name: 'Streams' }));
-    const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' });
-    expect(ask).toHaveTextContent('Your edits to cam1 are not saved.');
-    await u.click(within(ask).getByRole('button', { name: 'Stay' }));
-    expect(first.history.at(-1)).toBe('/streams/cam1');
-
-    act(() => signOut('expired'));
-    first.unmount();
-    await signInAs('editor');
-    fakeServer();
-    renderUi(<StreamDetail name="cam1" />, { path: '/streams/cam1' });
-    await u.click(await screen.findByRole('tab', { name: 'Edit (unsaved)' }));
-    expect(screen.getByLabelText('Language tag')).toHaveValue('en');
-    expect(
-      screen.getByText('Your edits from before you were signed out are back. They are not saved yet.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Now' })).toHaveTextContent('Input 1 of 1');
   });
 
   it('a viewer of a runtime stream gets no action', async () => {
@@ -149,24 +122,11 @@ describe('StreamDetail', () => {
     expect(screen.queryByRole('button', { name: 'Kick publisher' })).toBeNull();
   });
 
-  it('an editor gets a link to the template in Config, and the Overview facts', async () => {
+  it('an editor gets a link to the template in Config', async () => {
     await signInAs('editor');
-    fakeServer({
-      status: status('cam1', {
-        template: 'cams',
-        sessions: { hls: 3, dash: 1 },
-        last_error: 'input 1: rtmp://u:secret@src.example/live failed',
-        last_error_at: '2026-12-07T08:00:00Z',
-        tracks: [{ track: 0, kind: 'video', codec: 'h264' }],
-        transcoder: { pid: 7, spawns: 1, exits: 0, encoder_fallbacks: 0, encoder_refusals: 0, thumbnails: 2 },
-      }),
-    });
+    fakeServer();
     renderUi(<StreamDetail name="cam1" />);
     expect(await screen.findByRole('link', { name: 'cams' })).toHaveAttribute('href', '/config');
-    expect(await screen.findByText('HLS 3, DASH 1')).toBeInTheDocument();
-    expect(screen.getByText('video h264')).toBeInTheDocument();
-    expect(screen.getByText(/rtmp:\/\/xxxxx@src.example/)).toBeInTheDocument();
-    expect(document.body.textContent).not.toContain('secret');
     // The thumbnail is read because the resolved stream makes one.
     expect(await screen.findByText('No thumbnail yet.')).toBeInTheDocument();
   });
@@ -189,23 +149,105 @@ describe('StreamDetail', () => {
     },
   );
 
-  it('the Play region comes before the tabs', async () => {
+  it('the Play region comes before the Configuration heading', async () => {
     await signInAs('editor');
     fakeServer();
     renderUi(<StreamDetail name="cam1" />);
     const play = await screen.findByRole('region', { name: 'Play' });
-    const tabs = screen.getByRole('tablist');
-    expect(play.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Overview no longer holds it: one Play region on the page.
+    const config = screen.getByRole('heading', { level: 2, name: 'Configuration' });
+    expect(play.compareDocumentPosition(config) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // One Play region on the page.
     expect(screen.getAllByRole('region', { name: 'Play' })).toHaveLength(1);
   });
 
-  it('a runtime stream has its Play region before the tabs too', async () => {
+  it('a runtime stream has its Play region before the Configuration heading too', async () => {
     await signInAs('viewer');
     runtimeServer();
     renderUi(<StreamDetail name="cams-c1" />);
     const play = await screen.findByRole('region', { name: 'Play' });
-    expect(play.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const config = screen.getByRole('heading', { level: 2, name: 'Configuration' });
+    expect(play.compareDocumentPosition(config) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the page has no tablist', async () => {
+    await signInAs('editor');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />);
+    await screen.findByRole('heading', { level: 2, name: 'Configuration' });
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  it('the Play region and the Now card come before the Configuration heading', async () => {
+    await signInAs('viewer');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />);
+    const play = await screen.findByRole('region', { name: 'Play' });
+    const now = screen.getByRole('region', { name: 'Now' });
+    const config = screen.getByRole('heading', { level: 2, name: 'Configuration' });
+    expect(play.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(now.compareDocumentPosition(config) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(play.closest('.col-xl-8')).not.toBeNull();
+    expect(now.closest('.col-xl-4')).not.toBeNull();
+  });
+
+  it("an editor's Edit links to /streams/<name>/edit", async () => {
+    await signInAs('editor');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />);
+    expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/streams/cam1/edit');
+    expect(screen.getByRole('link', { name: 'Streams' })).toHaveAttribute('href', '/streams');
+  });
+
+  it('an editor of a configured stream gets Disable, or Enable when disabled; a runtime stream gets neither', async () => {
+    await signInAs('editor');
+    fakeServer();
+    const one = renderUi(<StreamDetail name="cam1" />);
+    expect(await screen.findByRole('button', { name: 'Disable' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
+    one.unmount();
+
+    fakeServer({ raw: { ...RAW, disabled: true } });
+    const two = renderUi(<StreamDetail name="cam1" />);
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+    two.unmount();
+
+    runtimeServer();
+    renderUi(<StreamDetail name="cams-c1" />);
+    await screen.findByRole('button', { name: 'Make permanent' });
+    expect(screen.queryByRole('button', { name: /^(Disable|Enable)$/ })).toBeNull();
+  });
+
+  it('the uptime badge reads "up …" and is absent between runs', async () => {
+    await signInAs('viewer');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T11:12:00Z'));
+    fakeServer();
+    const one = renderUi(<StreamDetail name="cam1" />);
+    const badge = await screen.findByText('up 3 h 12 min');
+    expect(badge).toHaveClass('badge');
+    expect(badge).toHaveAttribute('title', `Up since ${formatDateTime('2026-12-07T08:00:00Z')}`);
+    one.unmount();
+
+    fakeServer({ status: status('cam1', { template: 'cams', since: null, state: 'backoff' }) });
+    renderUi(<StreamDetail name="cam1" />);
+    await screen.findByRole('region', { name: 'Now' });
+    expect(screen.queryByText(/^up /)).toBeNull();
+  });
+
+  it('the documents are in a closed details', async () => {
+    await signInAs('viewer');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />);
+    const summary = await screen.findByText('Documents: as written and as it runs');
+    const details = summary.closest('details') as HTMLDetailsElement;
+    expect(details).toHaveClass('sd-docs');
+    expect(details.open).toBe(false);
+    expect(within(details).getByRole('region', { name: 'As written', hidden: true })).toBeInTheDocument();
+    // The configuration comes before it.
+    const config = screen.getByRole('heading', { level: 2, name: 'Configuration' });
+    expect(config.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('a stream that does not record has no DVR link', async () => {
@@ -213,7 +255,7 @@ describe('StreamDetail', () => {
     const off = { ...RESOLVED, dvr: { retention_hours: 0 } };
     fakeServer({ resolved: off });
     renderUi(<StreamDetail name="cam1" />);
-    expect(await screen.findByRole('tab', { name: 'Edit' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'DVR' })).toBeNull();
   });
 

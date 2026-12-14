@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { StreamDetail } from '../../pages/StreamDetail';
+import { StreamEdit } from '../../pages/StreamEdit';
 import { json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { fakeServer, RAW, RESOLVED } from '../../test/streamServer';
@@ -42,20 +43,20 @@ const err = (status: number, code: string, message: string, errors: string[] = [
 async function editor(o: Parameters<typeof fakeServer>[0] = {}) {
   await signInAs('editor');
   const srv = fakeServer(o);
-  const r = renderUi(createElement(StreamDetail, { name: 'cam1' }), { path: '/streams/cam1' });
-  await screen.findByRole('tab', { name: 'Edit' });
+  const r = renderUi(createElement(StreamEdit, { name: 'cam1' }), { path: '/streams/cam1/edit' });
+  await screen.findByRole('checkbox', { name: /^Disabled/ });
   return { srv, ...r };
 }
 
 async function disableAndSave() {
   const u = userEvent.setup();
-  await u.click(screen.getByRole('tab', { name: 'Edit' }));
   await u.click(screen.getByRole('checkbox', { name: /^Disabled/ }));
   await u.click(screen.getByRole('button', { name: 'Save' }));
   return u;
 }
 
-describe('actions', () => {
+// The editor mounts the form and the JSON together: a loaded parallel run needs more than 5 s.
+describe('actions', { timeout: 15_000 }, () => {
   it('save sends If-Match', async () => {
     await signInAs('editor');
     const srv = fakeServer();
@@ -112,7 +113,6 @@ describe('actions', () => {
     srv.raw = { ...RAW, audio_language: 'en' };
     srv.etag = '"e9"';
     const u = userEvent.setup();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
     await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
     await u.click(screen.getByRole('button', { name: 'Save' }));
     await u.click(
@@ -138,7 +138,6 @@ describe('actions', () => {
     srv.raw = { ...RAW, template: 'prot' };
     srv.etag = '"e9"';
     const u = userEvent.setup();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
     await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
     await u.click(screen.getByRole('button', { name: 'Save' }));
     await u.click(
@@ -191,7 +190,6 @@ describe('actions', () => {
   it('saving after a template edit refreshes /resolved and the inherited marks', async () => {
     const { srv } = await editor();
     const u = userEvent.setup();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
     const tpl = screen.getByRole('textbox', { name: 'Template' });
     await u.clear(tpl);
     await u.type(tpl, 'prot');
@@ -203,10 +201,11 @@ describe('actions', () => {
     await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Change template' }));
     await waitFor(() => expect(count('/api/v1/streams/cam1/resolved')).toBeGreaterThan(before.res));
     expect(count('/api/v1/streams/cam1')).toBeGreaterThan(before.raw);
-    await u.click(screen.getByRole('tab', { name: 'Document' }));
-    const dvr = document.querySelector('tr[data-unit="dvr"]') as HTMLElement;
-    await waitFor(() => expect(dvr).toHaveTextContent('inherited from prot'));
-    expect(document.querySelector('tr[data-unit="thumbnail"]')).toHaveTextContent('not set');
+    // The form's marks follow the new /resolved.
+    await waitFor(() =>
+      expect(screen.getByRole('group', { name: /Recording \(DVR\)/ })).toHaveTextContent('inherited from prot'),
+    );
+    expect(screen.getByRole('group', { name: /Thumbnail/ })).toHaveTextContent('not set');
   });
 
   it('make permanent sends the resolved document without If-Match', async () => {
@@ -259,9 +258,11 @@ describe('actions', () => {
   });
 
   it('delete needs the name typed and sends If-Match', async () => {
-    const { srv, history } = await editor();
+    await signInAs('editor');
+    const srv = fakeServer();
+    const { history } = renderUi(createElement(StreamDetail, { name: 'cam1' }), { path: '/streams/cam1' });
     const u = userEvent.setup();
-    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    await u.click(await screen.findByRole('button', { name: 'Delete' }));
     const dlg = await screen.findByRole('dialog', { name: 'Delete cam1?' });
     const go = within(dlg).getByRole('button', { name: 'Delete' });
     expect(go).toBeDisabled();

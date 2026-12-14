@@ -46,8 +46,18 @@ describe('buildRows', () => {
       disabled: false,
       state: 'stopped',
       served: [],
+      outputs: [],
       viewers: 0,
     });
+  });
+
+  it('outputs come from the status, [] without one', () => {
+    const rows = buildRows(streamList([{ name: 'cam1' }, { name: 'cam2' }]), [
+      status('cam1', { outputs: { srt: true, hls: true, httpts: true, dash: false, play_auth: true } }),
+    ]);
+    // In the order the console lists outputs, only those on, and no setting that is not an output.
+    expect(rows[0]?.outputs).toEqual(['hls', 'httpts', 'srt']);
+    expect(rows[1]?.outputs).toEqual([]);
   });
 
   it('the active input, the served names and the last error, redacted', () => {

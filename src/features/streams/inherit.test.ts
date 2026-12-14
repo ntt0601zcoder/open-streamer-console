@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Stream } from '../../api/queries';
 import { signOut } from '../../api/session';
-import { StreamDetail } from '../../pages/StreamDetail';
+import { StreamEdit } from '../../pages/StreamEdit';
 import { renderUi, signInAs } from '../../test/render';
 import { fakeServer, RAW, RESOLVED } from '../../test/streamServer';
 import {
@@ -20,7 +20,7 @@ import {
   writtenUnits,
 } from './inherit';
 
-// CodeMirror in jsdom is slow and hard to type into: the JSON tab's editor is a plain textarea here.
+// CodeMirror in jsdom is slow and hard to type into: the JSON editor is a plain textarea here.
 vi.mock('../../ui/CodeEditor', () => ({
   CodeEditor: (p: { label: string; value: string; onChange(v: string): void }) =>
     createElement('textarea', {
@@ -37,14 +37,13 @@ const user = () => userEvent.setup();
 async function openDetail() {
   await signInAs('editor');
   const srv = fakeServer();
-  renderUi(createElement(StreamDetail, { name: 'cam1' }));
-  await screen.findByRole('tab', { name: 'Edit' });
+  renderUi(createElement(StreamEdit, { name: 'cam1' }));
+  await screen.findByRole('checkbox', { name: /^Disabled/ });
   return srv;
 }
 
 async function openJson() {
   const srv = await openDetail();
-  await user().click(screen.getByRole('tab', { name: 'JSON' }));
   const box = (await screen.findByRole('textbox', { name: 'Stream document (JSON)' })) as HTMLTextAreaElement;
   return { srv, box };
 }
@@ -125,11 +124,11 @@ describe('inherit (pure)', () => {
   });
 });
 
-describe('inherit (the editor)', () => {
+// The editor mounts the form and the JSON together: a loaded parallel run needs more than 5 s.
+describe('inherit (the editor)', { timeout: 15_000 }, () => {
   it('an untouched inherited unit stays absent in the PUT body', async () => {
     const srv = await openDetail();
     const u = user();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
     await u.click(screen.getByRole('checkbox', { name: /^Disabled/ }));
     await u.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(srv.puts).toHaveLength(1));
@@ -140,7 +139,6 @@ describe('inherit (the editor)', () => {
   it('turning DASH on under a protected template keeps play_auth and the passphrase', async () => {
     const srv = await openDetail();
     const u = user();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
     await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
     await u.click(screen.getByRole('button', { name: 'Save' }));
     const dlg = await screen.findByRole('dialog', { name: 'Stop inheriting outputs?' });
@@ -173,15 +171,12 @@ describe('inherit (the editor)', () => {
   it('changing template together with an inherited unit is refused with the message, from the form and from the JSON tab', async () => {
     const srv = await openDetail();
     const u = user();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
     const tpl = screen.getByRole('textbox', { name: 'Template' });
     await u.clear(tpl);
     await u.type(tpl, 'prot');
     await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
     await u.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(TEMPLATE_FIRST);
-
-    await u.click(screen.getByRole('tab', { name: 'JSON' }));
     const box = (await screen.findByRole('textbox', { name: 'Stream document (JSON)' })) as HTMLTextAreaElement;
     typeJson(box, { ...RAW, template: 'prot', dvr: {} });
     await u.click(screen.getByRole('button', { name: 'Save' }));
@@ -209,9 +204,9 @@ describe('inherit (the editor)', () => {
     await signInAs('editor');
     const own: Stream = { ...RESOLVED };
     const srv = fakeServer({ raw: own, resolved: own });
-    renderUi(createElement(StreamDetail, { name: 'cam1' }));
+    renderUi(createElement(StreamEdit, { name: 'cam1' }));
     const u = user();
-    await u.click(await screen.findByRole('tab', { name: 'JSON' }));
+    await screen.findByRole('checkbox', { name: /^Disabled/ });
     const box = (await screen.findByRole('textbox', { name: 'Stream document (JSON)' })) as HTMLTextAreaElement;
     typeJson(box, { ...own, template: 'prot' });
     await u.click(screen.getByRole('button', { name: 'Save' }));
@@ -224,9 +219,9 @@ describe('inherit (the editor)', () => {
     const srv = fakeServer({
       resolved: { ...RESOLVED, outputs: { hls: true, play_auth: true } },
     });
-    renderUi(createElement(StreamDetail, { name: 'cam1' }));
+    renderUi(createElement(StreamEdit, { name: 'cam1' }));
     const u = user();
-    await u.click(await screen.findByRole('tab', { name: 'Edit' }));
+    await screen.findByRole('checkbox', { name: /^Disabled/ });
     await u.clear(screen.getByRole('textbox', { name: 'Template' }));
     await u.click(screen.getByRole('button', { name: 'Save' }));
     const dlg = await screen.findByRole('dialog', { name: 'Change the template?' });

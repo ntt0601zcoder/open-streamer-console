@@ -1,8 +1,12 @@
 import { useMemo } from 'react';
+import { Link } from 'wouter';
 import { useStatuses, useStreams } from '../api/queries';
+import { useCan } from '../app/useCan';
 import { buildRows } from '../features/streams/rows';
 import { StreamTable } from '../features/streams/StreamTable';
 import { ErrorBanner } from '../ui/ErrorBanner';
+import { Icon } from '../ui/icons';
+import { PageHeader } from '../ui/PageHeader';
 
 const LIVE = { live: true } as const;
 
@@ -11,9 +15,10 @@ const LIVE = { live: true } as const;
  * the runtime array, and one /status read for every state (R-CN11), both
  * read again as the live feed reports changes (every 5 s while it is down),
  * only while the tab is visible. A failed refresh keeps
- * the last rows under the error.
+ * the last rows under the error. An editor's action is New stream.
  */
 export function Streams() {
+  const can = useCan();
   const streams = useStreams(LIVE);
   const statuses = useStatuses(LIVE);
   const rows = useMemo(
@@ -31,7 +36,18 @@ export function Streams() {
 
   return (
     <section className="os-page">
-      <h1>Streams</h1>
+      <PageHeader
+        pretitle="Overview"
+        title="Streams"
+        actions={
+          can.write ? (
+            <Link href="/new-stream" className="btn btn-primary btn--primary">
+              <Icon name="plus" />
+              New stream
+            </Link>
+          ) : undefined
+        }
+      />
       {error !== null && <ErrorBanner error={error} onRetry={retry} />}
       {rows !== undefined ? (
         <StreamTable rows={rows} />

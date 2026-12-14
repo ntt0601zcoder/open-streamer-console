@@ -37,6 +37,32 @@ describe('Streams', () => {
     expect(calls.map((c) => new URL(c.url).pathname).sort()).toEqual(['/api/v1/status', '/api/v1/streams']);
   });
 
+  it('a page header, and New stream for editors only', async () => {
+    const reply = (url: string) => {
+      if (url.endsWith('/api/v1/streams')) return json(200, streamList([{ name: 'cam1' }]));
+      if (url.endsWith('/api/v1/status')) return json(200, { streams: [status('cam1')] });
+      return json(404, { error: { code: 'not_found', message: 'no' } });
+    };
+    await signInAs('editor');
+    mockFetch(reply);
+    const { unmount } = renderUi(<Streams />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Streams' })).toBeInTheDocument();
+    expect(screen.getByText('Overview', { selector: '.page-pretitle' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New stream' })).toHaveAttribute('href', '/new-stream');
+    // The table sits in a flush card, in Tabler's compact rows.
+    const table = await screen.findByRole('table', { name: 'Streams' });
+    expect(table).toHaveClass('table-sm', 'card-table');
+    expect(table.closest('.card')).not.toBeNull();
+    unmount();
+    signOut('user');
+
+    await signInAs('viewer');
+    mockFetch(reply);
+    renderUi(<Streams />);
+    await screen.findByRole('table', { name: 'Streams' });
+    expect(screen.queryByRole('link', { name: 'New stream' })).toBeNull();
+  });
+
   it('a failed read shows the error with Retry', async () => {
     await signInAs('viewer');
     const { calls } = mockFetch(() => json(500, { error: { code: 'internal', message: 'the server failed' } }));

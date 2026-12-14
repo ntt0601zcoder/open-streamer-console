@@ -1,5 +1,6 @@
 import type { Status, StreamList } from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
+import { type OutputName, servedOutputs } from '../play/urls';
 
 /**
  * One line of the Streams list: a configured stream (from /streams'
@@ -16,6 +17,8 @@ export interface StreamRow {
   /** The input in use, redacted; absent when none is. */
   activeInput?: string;
   served: string[];
+  /** The outputs that are on, from the status; [] with no status. */
+  outputs: OutputName[];
   /** Live play sessions over every output. */
   viewers: number;
   /** Redacted. */
@@ -23,6 +26,16 @@ export interface StreamRow {
 }
 
 export type RowState = StreamRow['state'];
+
+/** An output's word: a protocol chip, a viewer count. */
+export const OUTPUT_LABEL: Record<OutputName, string> = {
+  hls: 'HLS',
+  dash: 'DASH',
+  httpts: 'HTTP-TS',
+  rtmp: 'RTMP',
+  rtsp: 'RTSP',
+  srt: 'SRT',
+};
 
 /** Names in natural order: cam2 before cam10. */
 export const nameOrder = new Intl.Collator('en', { numeric: true });
@@ -48,13 +61,22 @@ function fromStatus(row: StreamRow, st: Status | undefined): StreamRow {
   const input = st.active_input >= 0 ? st.inputs[st.active_input] : undefined;
   if (input !== undefined) row.activeInput = redactUrl(input);
   row.served = st.served;
+  row.outputs = servedOutputs(st.outputs);
   row.viewers = viewersOf(st);
   if (st.last_error !== undefined && st.last_error !== '') row.lastError = redactText(st.last_error);
   return row;
 }
 
 function base(name: string, kind: StreamRow['kind'], disabled: boolean, template: string | undefined): StreamRow {
-  const row: StreamRow = { name, kind, disabled, state: disabled ? 'disabled' : 'stopped', served: [], viewers: 0 };
+  const row: StreamRow = {
+    name,
+    kind,
+    disabled,
+    state: disabled ? 'disabled' : 'stopped',
+    served: [],
+    outputs: [],
+    viewers: 0,
+  };
   if (template !== undefined && template !== '') row.template = template;
   return row;
 }

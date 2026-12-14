@@ -21,6 +21,8 @@ follow `vMAJOR.MINOR.PATCH`.
   only once the player gives up, not while it reconnects. The live bar names the quality hls.js picked (`Auto · 720p`); the DVR bar
   shows the time under the mouse, and a seek on a stream still recording
   never lands in the 8 s retention is about to prune.
+- **Disable/Enable** on the stream page, an uptime badge, input dots and
+  track chips.
 
 ### Changed
 
@@ -38,6 +40,9 @@ follow `vMAJOR.MINOR.PATCH`.
 - **Dashboard** (was Rundown): stat cards with sparklines above Needs
   attention.
 - **Sign in** uses Tabler's sign-in card, with the console's version below it.
+- **Streams** shows a thumbnail, the state and the protocols of each stream.
+- **The stream page** shows the whole configuration as read-only cards;
+  editing moves to its own page behind **Edit**.
 
 ## v2.0.0 (2026-12-14)
 

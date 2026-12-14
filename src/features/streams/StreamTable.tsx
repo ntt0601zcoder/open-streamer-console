@@ -4,13 +4,16 @@ import { api } from '../../api/client';
 import { invalidate, useSession } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { EmptyState } from '../../ui/EmptyState';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatCount } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { StatusLamp } from '../../ui/StatusLamp';
 import { useAnnounce, useToast } from '../../ui/Toasts';
-import { nameOrder, type RowState, type StreamRow, stateRank } from './rows';
+import { RowThumb } from './RowThumb';
+import { nameOrder, OUTPUT_LABEL, type RowState, type StreamRow, stateRank } from './rows';
 
 type SortKey = 'name' | 'state' | 'viewers';
 type SortDir = 'ascending' | 'descending';
@@ -67,7 +70,9 @@ function sameRow(a: StreamRow, b: StreamRow): boolean {
       a.viewers === b.viewers &&
       a.lastError === b.lastError &&
       a.served.length === b.served.length &&
-      a.served.every((s, i) => s === b.served[i]))
+      a.served.every((s, i) => s === b.served[i]) &&
+      a.outputs.length === b.outputs.length &&
+      a.outputs.every((o, i) => o === b.outputs[i]))
   );
 }
 
@@ -84,25 +89,46 @@ interface RowProps {
  */
 const Row = memo(
   function Row({ r, canDelete, onDelete }: RowProps) {
-    const others = r.served.filter((s) => s !== r.name);
+    const quiet = r.state === 'running' || r.lastError === undefined;
     return (
       <tr data-name={r.name}>
-        <td className="st-state">
-          <StatusLamp state={r.state} />
+        <td className="st-thumb">
+          <RowThumb name={r.name} />
         </td>
         <td className="st-name">
-          <Link href={`/streams/${encodeURIComponent(r.name)}`} className="mono">
-            {r.name}
-          </Link>
-          {r.kind === 'runtime' && <span className="badge">Runtime</span>}
+          <div className="st-name-line">
+            <Link href={`/streams/${encodeURIComponent(r.name)}`} className="mono st-link">
+              {r.name}
+            </Link>
+            {r.kind === 'runtime' && <span className="badge">Runtime</span>}
+          </div>
+          {r.template !== undefined && <div className="st-sub text-secondary mono">{r.template}</div>}
         </td>
-        <td className="st-template">{r.template ?? ''}</td>
-        <td className="st-input mono" title={r.activeInput}>
-          {r.activeInput ?? ''}
+        <td className="st-state">
+          <StatusLamp state={r.state} />
+          {!quiet && (
+            <div className="st-sub st-error text-secondary" title={r.lastError}>
+              {r.lastError}
+            </div>
+          )}
         </td>
-        <td className="st-served mono">{others.join(', ')}</td>
+        <td className="st-protocols">
+          <span className="st-chips">
+            {r.outputs.map((o) => (
+              <span key={o} className="badge os-chip">
+                {OUTPUT_LABEL[o]}
+              </span>
+            ))}
+          </span>
+        </td>
         <td className="num">{formatCount(r.viewers)}</td>
-        <td className="st-error">{r.state === 'running' ? '' : (r.lastError ?? '')}</td>
+        <td className="st-input">
+          {r.activeInput !== undefined && (
+            <span className="mono text-secondary" title={r.activeInput}>
+              {r.activeInput}
+            </span>
+          )}
+        </td>
         {canDelete && (
           <td className="st-actions">
             {r.kind === 'configured' && (
@@ -129,16 +155,19 @@ function SortHeader({
   sort,
   onSort,
   numeric = false,
+  className,
 }: {
   k: SortKey;
   label: string;
   sort: { key: SortKey; dir: SortDir } | undefined;
   onSort(k: SortKey): void;
   numeric?: boolean;
+  className?: string;
 }) {
   const dir = sort?.key === k ? sort.dir : undefined;
+  const cls = [numeric ? 'num' : '', className ?? ''].filter(Boolean).join(' ');
   return (
-    <th scope="col" aria-sort={dir} className={numeric ? 'num' : undefined}>
+    <th scope="col" aria-sort={dir} className={cls === '' ? undefined : cls}>
       <button type="button" className="sort" onClick={() => onSort(k)}>
         {label}
         <Icon name={dir === 'ascending' ? 'sort-up' : dir === 'descending' ? 'sort-down' : 'sort-both'} size={14} />
@@ -151,8 +180,11 @@ function SortHeader({
  * The Streams list (R-CN13): configured and runtime streams in one table,
  * filtered by text (name, template, served names), state and kind, and
  * sorted by name, state or viewers. A filter change says the new count
- * through the console's polite region. Editors get New stream and, on a
- * configured stream, Delete; a runtime stream has no record to delete.
+ * through the console's polite region. Each row shows the stream's
+ * thumbnail (RowThumb: only rows on screen read theirs), its template,
+ * state, protocols, viewers and input. Editors get Delete on a configured
+ * stream; a runtime stream has no record to delete. New stream is the
+ * page's action (Streams).
  */
 export function StreamTable({ rows }: { rows: StreamRow[] }) {
   const can = useCan();
@@ -206,9 +238,10 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
     setKind('');
   };
 
+  const cols = can.write ? 7 : 6;
   return (
-    <div className="streams">
-      <div className="toolbar">
+    <Card flush className="streams">
+      <div className="card-body border-bottom toolbar">
         <input
           type="search"
           className="input toolbar-search"
@@ -239,37 +272,28 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
             ))}
           </select>
         </label>
-        <p className="toolbar-count">{count}</p>
-        {can.write && (
-          <Link href="/new-stream" className="btn btn-primary btn--primary toolbar-end">
-            <Icon name="plus" />
-            New stream
-          </Link>
-        )}
+        <p className="toolbar-count toolbar-end">{count}</p>
       </div>
 
-      <div className="table-wrap">
-        <table className="table stream-table">
+      <div className="table-responsive table-wrap">
+        <table className="table table-vcenter card-table table-sm stream-table">
           <caption className="visually-hidden">Streams</caption>
           <thead>
             <tr>
-              <SortHeader k="state" label="State" sort={sort} onSort={onSort} />
-              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
-              <th scope="col" className="st-template">
-                Template
+              <th scope="col" className="st-thumb">
+                <span className="visually-hidden">Thumbnail</span>
               </th>
+              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
+              <SortHeader k="state" label="State" sort={sort} onSort={onSort} />
+              <th scope="col" className="st-protocols">
+                Protocols
+              </th>
+              <SortHeader k="viewers" label="Viewers" sort={sort} onSort={onSort} numeric />
               <th scope="col" className="st-input">
                 Input
               </th>
-              <th scope="col" className="st-served">
-                Also served as
-              </th>
-              <SortHeader k="viewers" label="Viewers" sort={sort} onSort={onSort} numeric />
-              <th scope="col" className="st-error">
-                Last error
-              </th>
               {can.write && (
-                <th scope="col">
+                <th scope="col" className="st-actions">
                   <span className="visually-hidden">Actions</span>
                 </th>
               )}
@@ -278,7 +302,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
           <tbody>
             {shown.length === 0 ? (
               <tr>
-                <td colSpan={can.write ? 8 : 7} className="table-empty">
+                <td colSpan={cols} className="table-empty">
                   {filtered ? (
                     <span className="table-empty-line">
                       No stream matches this filter.
@@ -287,7 +311,9 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
                       </Button>
                     </span>
                   ) : (
-                    'No streams yet.'
+                    <EmptyState title="No streams yet." icon="streams">
+                      {can.write ? 'Add one with New stream.' : 'An editor adds them.'}
+                    </EmptyState>
                   )}
                 </td>
               </tr>
@@ -299,7 +325,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
       </div>
 
       {deleting !== null && <DeleteDialog name={deleting} onDone={() => setDeleting(null)} />}
-    </div>
+    </Card>
   );
 }
 

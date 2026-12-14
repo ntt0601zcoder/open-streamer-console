@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Stream } from '../../api/queries';
-import { redactText } from '../../lib/redact';
+import { MASK, redactText } from '../../lib/redact';
 import type { Unit } from '../../lib/x13';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
@@ -28,7 +28,7 @@ const SWITCHES: readonly { key: 'hls' | 'dash' | 'httpts' | 'rtmp' | 'rtsp' | 's
   { key: 'srt', label: 'SRT' },
 ];
 
-/** The units the form has fields for; the others (layout, transcode) are edited in the JSON tab. */
+/** The units the form has fields for; the others (layout, transcode) are edited in the JSON. */
 export const FORM_UNITS: readonly Unit[] = ['inputs', 'outputs', 'dvr', 'thumbnail', 'audio_language'];
 const OTHER_UNITS: readonly Unit[] = ['layout', 'transcode.renditions', 'transcode.audio', 'transcode.watermark'];
 
@@ -278,13 +278,14 @@ export function StreamForm({ draft, onChange, raw, resolved, isNew = false, erro
           label="SRT passphrase"
           hint="Asked of SRT players. Empty: none."
           value={outputs.srt_passphrase ?? ''}
+          stored={resolved?.outputs?.srt_passphrase === MASK}
           onChange={(v) => edit<Outputs>('outputs', (cur) => compact({ ...(cur ?? {}), srt_passphrase: v }))}
         />
         {err('outputs.srt_passphrase') !== undefined && <FieldsetError text={err('outputs.srt_passphrase') ?? ''} />}
         {(outputs.push?.length ?? 0) > 0 && (
           <p className="field-hint">
             {outputs.push?.length === 1 ? '1 push target' : `${outputs.push?.length} push targets`}: kept as stored.
-            Edit them in the JSON tab.
+            Edit them in the JSON below.
           </p>
         )}
         {err('outputs') !== undefined && <FieldsetError text={err('outputs') ?? ''} />}
@@ -378,7 +379,7 @@ export function StreamForm({ draft, onChange, raw, resolved, isNew = false, erro
 
       {!isNew && (
         <div className="sform-other">
-          <p>Edited in the JSON tab:</p>
+          <p>Edited in the JSON below:</p>
           <ul>
             {OTHER_UNITS.map((u) => (
               <li key={u}>

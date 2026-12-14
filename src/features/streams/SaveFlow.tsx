@@ -387,13 +387,23 @@ export function EditorDialogs({ ed }: { ed: StreamEditor }) {
 }
 
 /**
- * Under the form and the JSON tab: why a save was refused, the save's
- * error (a 409 config_changed offers Reload from disk), and the actions.
+ * The editor's save bar, a card footer: why a save was refused, the
+ * save's error (a 409 config_changed offers Reload from disk), and the
+ * actions. While blocked is set (the JSON has an error), Save sends
+ * nothing and says why.
  */
-export function EditorBar({ ed, onSave }: { ed: StreamEditor; onSave(): void }) {
+export function EditorBar({ ed, onSave, blocked }: { ed: StreamEditor; onSave(): void; blocked?: string }) {
   const changed = ed.error instanceof ApiError && ed.error.code === 'config_changed';
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    if (blocked === undefined) setRefused(false);
+  }, [blocked]);
+  const save = () => {
+    if (blocked === undefined) onSave();
+    else setRefused(true);
+  };
   return (
-    <div className="editor-bar">
+    <div className="card-footer editor-bar">
       {ed.restored && (
         <p className="page-note">Your edits from before you were signed out are back. They are not saved yet.</p>
       )}
@@ -422,8 +432,14 @@ export function EditorBar({ ed, onSave }: { ed: StreamEditor; onSave(): void }) 
         ) : (
           <ErrorBanner error={ed.error} />
         ))}
+      {refused && blocked !== undefined && (
+        <p className="field-error" role="alert">
+          <Icon name="warn" size={14} />
+          {blocked}
+        </p>
+      )}
       <div className="editor-actions">
-        <Button variant="primary" busy={ed.busy} onClick={onSave}>
+        <Button variant="primary" busy={ed.busy} onClick={save}>
           Save
         </Button>
         {ed.dirty && (

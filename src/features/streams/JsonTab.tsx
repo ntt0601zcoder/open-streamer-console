@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Stream } from '../../api/queries';
 import { CodeEditor } from '../../ui/CodeEditor';
 import { canonical } from './inherit';
-import { EditorBar, type StreamEditor } from './SaveFlow';
+import type { StreamEditor } from './SaveFlow';
 import { RebuildHint } from './StreamForm';
 
 const pretty = (s: Stream) => `${JSON.stringify(s, null, 2)}\n`;
@@ -22,14 +22,20 @@ export function parseDoc(text: string): { doc: Stream } | { error: string } {
 
 /**
  * The whole document as JSON (R-CN13). It edits the same draft as the
- * form, and its save goes through the same checks: a unit added here that
- * the stream inherited asks "stop inheriting" exactly as the form does
- * (N-5), and a template change with such a unit is refused.
+ * form beside it, and the page's one Save goes through the same checks: a
+ * unit added here that the stream inherited asks "stop inheriting" exactly
+ * as the form does (N-5), and a template change with such a unit is
+ * refused. It has no save bar of its own: it reports whether its text
+ * parses through onParseError, so the page's Save can refuse to save the
+ * last valid draft while the text has an error.
  */
-export function JsonTab({ ed }: { ed: StreamEditor }) {
+export function JsonTab({ ed, onParseError }: { ed: StreamEditor; onParseError(e: string | null): void }) {
   const [text, setText] = useState(() => pretty(ed.doc));
   const [parseError, setParseError] = useState<string | null>(null);
   const last = useRef(canonical(ed.doc));
+  const report = useRef(onParseError);
+  report.current = onParseError;
+  useEffect(() => report.current(parseError), [parseError]);
 
   // A change from outside (the form, Keep inheriting, a save) replaces the text.
   useEffect(() => {
@@ -52,15 +58,6 @@ export function JsonTab({ ed }: { ed: StreamEditor }) {
     ed.setDoc(r.doc);
   };
 
-  const save = () => {
-    const r = parseDoc(text);
-    if ('error' in r) {
-      setParseError(r.error);
-      return;
-    }
-    ed.save(r.doc);
-  };
-
   return (
     <div className="jsontab">
       <p className="page-note">
@@ -76,7 +73,6 @@ export function JsonTab({ ed }: { ed: StreamEditor }) {
           {parseError}
         </p>
       )}
-      <EditorBar ed={ed} onSave={save} />
     </div>
   );
 }

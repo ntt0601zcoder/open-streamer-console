@@ -15,13 +15,19 @@ const row = (name: string, o: Partial<StreamRow> = {}): StreamRow => ({
   disabled: false,
   state: 'running',
   served: [name],
+  outputs: [],
   viewers: 0,
   ...o,
 });
 
 const ROWS: StreamRow[] = [
   row('cam2', { state: 'no_input', lastError: 'input 1: timeout', viewers: 0 }),
-  row('cam1', { viewers: 12, template: 'prot', activeInput: 'rtmp://src/cam1' }),
+  row('cam1', {
+    viewers: 12,
+    template: 'prot',
+    activeInput: 'rtmp://src/cam1',
+    outputs: ['hls', 'dash', 'httpts', 'rtmp', 'rtsp', 'srt'],
+  }),
   row('lobby', { state: 'disabled', disabled: true }),
   row('live-a', { kind: 'runtime', template: 'pub', viewers: 3 }),
   row('cam10', { state: 'backoff' }),
@@ -68,18 +74,50 @@ describe('StreamTable', () => {
     ).toBeVisible();
   });
 
-  it('cells: lamp, link, template, input, served, viewers, last error', async () => {
+  it('cells: thumbnail, link with the template under it, lamp, protocols, viewers, input, last error', async () => {
     await signInAs('viewer');
     renderUi(<StreamTable rows={ROWS} />);
-    const cam1 = screen.getByRole('link', { name: 'cam1' }).closest('tr') as HTMLElement;
-    expect(screen.getByRole('link', { name: 'cam1' })).toHaveAttribute('href', '/streams/cam1');
-    expect(cam1).toHaveTextContent('running');
-    expect(cam1).toHaveTextContent('prot');
-    expect(cam1).toHaveTextContent('rtmp://src/cam1');
-    expect(cam1).toHaveTextContent('12');
+    expect(
+      within(table())
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual(['Thumbnail', 'Name', 'State', 'Protocols', 'Viewers', 'Input']);
+    const link = screen.getByRole('link', { name: 'cam1' });
+    expect(link).toHaveAttribute('href', '/streams/cam1');
+    expect(link).toHaveClass('mono');
+    const cam1 = link.closest('tr') as HTMLElement;
+    expect(within(cam1).getByText('prot')).toHaveClass('text-secondary');
+    expect(within(cam1).getByText('running')).toBeInTheDocument();
+    expect(cam1.querySelector('.lamp[data-tone="program"]')).not.toBeNull();
+    expect(within(cam1).getByText('rtmp://src/cam1')).toHaveClass('text-secondary');
+    expect(cam1.querySelector('td.num')).toHaveTextContent(/^12$/);
     const cam2 = screen.getByRole('link', { name: 'cam2' }).closest('tr') as HTMLElement;
     expect(cam2).toHaveTextContent('no input');
     expect(cam2).toHaveTextContent('input 1: timeout');
+  });
+
+  it('protocol chips list the outputs on', async () => {
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={ROWS} />);
+    const chips = (name: string) =>
+      [...(screen.getByRole('link', { name }).closest('tr') as HTMLElement).querySelectorAll('span.badge.os-chip')].map(
+        (c) => c.textContent,
+      );
+    expect(chips('cam1')).toEqual(['HLS', 'DASH', 'HTTP-TS', 'RTMP', 'RTSP', 'SRT']);
+    expect(chips('cam2')).toEqual([]);
+  });
+
+  it('the thumbnail column fetches nothing without IntersectionObserver', async () => {
+    await signInAs('viewer');
+    expect('IntersectionObserver' in window).toBe(false);
+    const { calls } = mockFetch(() => new Response(new Blob(['jpeg']), { headers: { 'Content-Type': 'image/jpeg' } }));
+    renderUi(<StreamTable rows={ROWS} />);
+    await act(async () => {});
+    expect(calls).toHaveLength(0);
+    const cam1 = screen.getByRole('link', { name: 'cam1' }).closest('tr') as HTMLElement;
+    // The placeholder: decorative, the streams icon, no image.
+    expect(cam1.querySelector('.row-thumb[data-state="none"] svg')).not.toBeNull();
+    expect(cam1.querySelector('img')).toBeNull();
   });
 
   it('filter by text and state', async () => {
@@ -167,16 +205,9 @@ describe('StreamTable', () => {
     expect(within(cam1).getByRole('button', { name: 'Delete cam1' })).toBeInTheDocument();
   });
 
-  it('New stream for editors only', async () => {
-    await signInAs('editor');
-    const { unmount } = renderUi(<StreamTable rows={ROWS} />);
-    expect(screen.getByRole('link', { name: 'New stream' })).toHaveAttribute('href', '/new-stream');
-    unmount();
-    signOut('user');
-
+  it('a viewer gets no Delete', async () => {
     await signInAs('viewer');
     renderUi(<StreamTable rows={ROWS} />);
-    expect(screen.queryByRole('link', { name: 'New stream' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
   });
 

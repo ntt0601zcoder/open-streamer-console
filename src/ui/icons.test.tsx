@@ -19,6 +19,12 @@ describe('icons', () => {
     }
   });
 
+  it('video is Tabler movie, for the track chips', () => {
+    expect(ICON_NAMES).toContain('video');
+    const { container } = render(<Icon name="video" />);
+    expect(svgOf(container).querySelectorAll('path')).toHaveLength(8);
+  });
+
   it('size sets --tblr-icon-size and no width, height or stroke-width attribute; without size there is no style', () => {
     const sized = render(<Icon name="copy" size={14} />);
     const s = svgOf(sized.container);

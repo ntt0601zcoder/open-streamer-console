@@ -8,6 +8,7 @@ import { Events } from '../pages/Events';
 import { Metrics } from '../pages/Metrics';
 import { Sessions } from '../pages/Sessions';
 import { StreamDetail } from '../pages/StreamDetail';
+import { StreamEdit } from '../pages/StreamEdit';
 import { StreamNew } from '../pages/StreamNew';
 import { Streams } from '../pages/Streams';
 import { Tokens } from '../pages/Tokens';
@@ -41,6 +42,12 @@ export const ROUTES: readonly RouteDef[] = [
     roles: VE,
     title: (p) => req(p, 'name'),
     render: (p) => <StreamDetail key={req(p, 'name')} name={req(p, 'name')} />,
+  },
+  {
+    path: '/streams/:name/edit',
+    roles: ['editor'],
+    title: (p) => `Edit ${req(p, 'name')}`,
+    render: (p) => <StreamEdit key={req(p, 'name')} name={req(p, 'name')} />,
   },
   { path: '/new-stream', roles: ['editor'], title: () => 'New stream', render: () => <StreamNew /> },
   { path: '/sessions', roles: VE, title: () => 'Sessions', render: () => <Sessions /> },

@@ -12,7 +12,8 @@ export function PageHeader({
   titleClassName,
 }: {
   title: ReactNode;
-  pretitle?: string;
+  /** The section, or a link back up (Streams, the stream an editor belongs to). */
+  pretitle?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
   titleClassName?: string;

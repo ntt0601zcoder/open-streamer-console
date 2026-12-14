@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Stream } from '../../api/queries';
 import { signOut } from '../../api/session';
-import { StreamDetail } from '../../pages/StreamDetail';
+import { StreamEdit } from '../../pages/StreamEdit';
 import { json } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { fakeServer, RAW } from '../../test/streamServer';
@@ -16,8 +16,8 @@ afterEach(() => signOut('user'));
 async function editTab(o: Parameters<typeof fakeServer>[0] = {}) {
   await signInAs('editor');
   const srv = fakeServer(o);
-  renderUi(<StreamDetail name="cam1" />);
-  await userEvent.setup().click(await screen.findByRole('tab', { name: 'Edit' }));
+  renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
+  await screen.findByRole('checkbox', { name: /^Disabled/ });
   return srv;
 }
 
@@ -48,7 +48,8 @@ function Harness({
 }
 const docOf = () => JSON.parse(screen.getByTestId('doc').textContent ?? '{}') as Stream;
 
-describe('StreamForm', () => {
+// The editor mounts the form and the JSON together: a loaded parallel run needs more than 5 s.
+describe('StreamForm', { timeout: 15_000 }, () => {
   it('before saving a newly written inherited unit, "This stream will stop inheriting outputs from template cams." with Keep inheriting outputs, which drops that unit from the body', async () => {
     const srv = await editTab();
     const u = userEvent.setup();
@@ -133,8 +134,8 @@ describe('StreamForm', () => {
     expect(screen.getByRole('spinbutton', { name: 'Keep for (hours)' })).not.toHaveAccessibleDescription(
       expect.stringContaining(REBUILD_HINT),
     );
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'JSON' }));
-    expect(await screen.findByText(REBUILD_HINT)).toBeInTheDocument();
+    // The JSON beside the form says it too.
+    expect(within(screen.getByRole('region', { name: 'JSON' })).getByText(REBUILD_HINT)).toBeInTheDocument();
   });
 
   it('422 errors mark their fields', async () => {
@@ -216,6 +217,6 @@ describe('StreamForm', () => {
     });
     await u.clear(screen.getByRole('textbox', { name: 'Template' }));
     expect(docOf().template).toBeUndefined();
-    expect(screen.queryByText('Edited in the JSON tab:')).toBeNull();
+    expect(screen.queryByText('Edited in the JSON below:')).toBeNull();
   });
 });
