@@ -364,6 +364,21 @@ describe('PlayPanel', () => {
     expect(document.querySelector('.player-overlay')).toBeNull();
   });
 
+  it('Autoplay previews off: a protected preview still starts on its one Play preview click', async () => {
+    writePrefs({ ...readPrefs(), autoplay: false });
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(minted);
+    const user = userEvent.setup();
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, play_auth: true })} status={status()} />);
+    expect(mints(calls)).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: PREVIEW }));
+    // The click was the user's request to play: no second Play is needed.
+    await waitFor(() => expect(engines).toHaveLength(1));
+    expect(engines[0]?.url).toBe(`${H}/cam1/cmaf/master.m3u8?token=${TOKEN}`);
+    expect(document.querySelector('.player-overlay')).toBeNull();
+    expect(mints(calls)).toHaveLength(1);
+  });
+
   it('a protected stream shows its masked URL below the poster before any click', async () => {
     await signInAs('editor', undefined, { endpoints: ENDPOINTS });
     const { calls } = mockFetch(minted);
