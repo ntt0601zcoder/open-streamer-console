@@ -12,6 +12,12 @@ follow `vMAJOR.MINOR.PATCH`.
   RTSP, SRT) with their URL and an ffplay/VLC hint.
 - **DVR in the player.** A DVR tab beside the live protocols, with a
   seekable timeline.
+- **The player recovers by itself.** It says Connecting… until the picture
+  plays, reconnects after a lost stream (3 s, 5 s, then every 10 s for a
+  minute) with a Retry button, and starts again when the stream comes up.
+  The live bar names the quality hls.js picked (`Auto · 720p`); the DVR bar
+  shows the time under the mouse, and a seek on a stream still recording
+  never lands in the 8 s retention is about to prune.
 
 ### Changed
 

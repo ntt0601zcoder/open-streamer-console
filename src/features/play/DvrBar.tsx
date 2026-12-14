@@ -26,6 +26,13 @@ function useWidth(el: HTMLElement | null): number {
   return w;
 }
 
+/** Which way the hover readout leans at x % along the track, so it never leaves the stage. */
+function edgeOf(x: number): 'start' | 'end' | undefined {
+  if (x < 12) return 'start';
+  if (x > 88) return 'end';
+  return undefined;
+}
+
 /**
  * The DVR tab's seek bar (issue open-streamer#61): the recorded ranges in
  * the window, the gaps between them hatched, the playhead, and round local
@@ -34,6 +41,9 @@ function useWidth(el: HTMLElement | null): number {
  * keys move 10 s, Page keys 60 s, Home and End to the window's ends; the
  * preview moves at once and the seek follows 500 ms after the last key.
  * The readout shows the preview, else the playhead, as wall-clock time.
+ * A mouse hovering over the track shows the time under it in a small
+ * tooltip (hidden from assistive tech: the slider's value is unchanged);
+ * hovering never seeks.
  */
 export function DvrBar(p: {
   info: DvrInfo;
@@ -45,6 +55,8 @@ export function DvrBar(p: {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const width = useWidth(el);
   const [preview, setPreview] = useState<number | null>(null);
+  // The time under a hovering pointer (no button pressed): shown, never sought.
+  const [hover, setHover] = useState<number | null>(null);
   const drag = useRef<number | null>(null);
   const keyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSeek = useRef(p.onSeek);
@@ -73,9 +85,15 @@ export function DvrBar(p: {
     clearTimeout(keyTimer.current);
     drag.current = e.pointerId;
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    setHover(null);
     setPreview(timeAt(e));
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current === null) {
+      // A touch only moves while pressed; a mouse or pen may hover.
+      if (e.buttons === 0 && e.pointerType !== 'touch') setHover(timeAt(e));
+      return;
+    }
     if (drag.current !== e.pointerId) return;
     setPreview(timeAt(e));
   };
@@ -145,6 +163,7 @@ export function DvrBar(p: {
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={cancel}
+        onPointerLeave={() => setHover(null)}
         onKeyDown={key}
       >
         <span className="dvr-bar-rail" aria-hidden="true">
@@ -172,6 +191,16 @@ export function DvrBar(p: {
           )}
         </span>
         <span className="dvr-bar-playhead" data-kind="playhead" aria-hidden="true" style={{ left: `${pct(shown)}%` }} />
+        {hover !== null && (
+          <div
+            className="dvr-hover"
+            aria-hidden="true"
+            data-edge={edgeOf(pct(hover))}
+            style={{ left: `${pct(hover)}%` }}
+          >
+            {formatDateTime(new Date(hover))}
+          </div>
+        )}
         <span className="dvr-bar-ticks" aria-hidden="true">
           {/* A label cut by the track's edge reads as noise: the ends keep none. */}
           {sc.ticks

@@ -26,6 +26,9 @@ const fakes = vi.hoisted(() => {
     destroyed = false;
     recovered = 0;
     playingDate: Date | null = null;
+    levels: { height: number }[] = [];
+    currentLevel = -1;
+    autoLevelEnabled = true;
     constructor(config: Record<string, unknown>) {
       this.config = config;
       state.hls.push(this);
@@ -245,9 +248,12 @@ describe('Player', () => {
     (fakes.state.dash[0] as FakeDash).emit('error', {
       error: { code: 25, message: `Failed loading manifest: ${TOKEN_URL}` },
     });
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('token=xxxxx');
-    expect(alert.textContent).not.toContain('SECRETSIG');
+    // A load failure is retried: the reason shows under Reconnecting…, redacted.
+    const note = await screen.findByText(/Reconnecting…/);
+    const box = note.closest('[role="status"]') as HTMLElement;
+    expect(box.textContent).toContain('token=xxxxx');
+    expect(box.textContent).not.toContain('SECRETSIG');
+    expect(document.body.innerHTML).not.toContain('SECRETSIG');
     expect(onError).toHaveBeenCalledTimes(1);
     expect(String(onError.mock.calls[0]?.[0])).not.toContain('SECRETSIG');
     expect(fakes.state.dash[0]?.destroyed).toBe(true);
@@ -314,7 +320,8 @@ describe('Player', () => {
     await waitFor(() => expect(video.src).toBe(url));
     expect(fakes.state.hls).toHaveLength(0);
     video.dispatchEvent(new Event('error'));
-    expect(await screen.findByRole('alert')).toHaveTextContent("The browser couldn't play this stream.");
+    expect(await screen.findByText("The browser couldn't play this stream.")).toBeInTheDocument();
+    expect(screen.getByText(/Reconnecting…/)).toBeInTheDocument();
     expect(onError).toHaveBeenCalledWith("The browser couldn't play this stream.");
     unmount();
     expect(video.hasAttribute('src')).toBe(false);
@@ -377,9 +384,9 @@ describe('Player', () => {
     act(() => {
       m.emit('error', 'NetworkError', 'fetch failed for ?token=abc', {});
     });
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('token=xxxxx');
-    expect(alert.textContent).not.toContain('abc');
+    const box = (await screen.findByText(/Reconnecting…/)).closest('[role="status"]') as HTMLElement;
+    expect(box.textContent).toContain('token=xxxxx');
+    expect(box.textContent).not.toContain('abc');
     expect(m.destroyed).toBe(true);
     expect(onError).toHaveBeenCalledTimes(1);
     expect(String(onError.mock.calls[0]?.[0])).toContain('token=xxxxx');
@@ -778,6 +785,245 @@ describe('Player', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(fakes.state.hlsLoads).toBe(1);
     expect(fakes.state.hls[0]?.destroyed).toBe(false);
+  });
+
+  it('Connecting… shows until the video plays', async () => {
+    withMse(true);
+    let resolve: () => void = () => {};
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(
+      () =>
+        new Promise<void>((r) => {
+          resolve = r;
+        }),
+    );
+    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    const note = screen.getByText('Connecting…').closest('p') as HTMLElement;
+    expect(note).toHaveClass('player-note');
+    expect(note).toHaveAttribute('role', 'status');
+    await act(async () => {
+      resolve();
+    });
+    expect(screen.queryByText('Connecting…')).toBeNull();
+  });
+
+  it('Connecting… also ends on the playing event, and never shows over the Play overlay', async () => {
+    withMse(true);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(() => {}));
+    const { unmount } = render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" />);
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    expect(screen.getByText('Connecting…')).toBeInTheDocument();
+    fireEvent(screen.getByLabelText('P'), new Event('playing'));
+    expect(screen.queryByText('Connecting…')).toBeNull();
+    unmount();
+    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="Q" bar="live" autoStart={false} />);
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    expect(screen.queryByText('Connecting…')).toBeNull();
+  });
+
+  it('a fatal network error retries after 3 s, and Retry restarts at once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    const onError = vi.fn();
+    render(<Player src={{ type: 'hls', url: TOKEN_URL }} needsToken={true} label="P" bar="live" onError={onError} />);
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    const fail = (h: FakeHls) =>
+      act(() => {
+        h.emit('hlsError', {
+          fatal: true,
+          type: 'networkError',
+          details: 'manifestLoadError',
+          response: { code: 404 },
+          url: TOKEN_URL,
+        });
+      });
+    fail(fakes.state.hls[0] as FakeHls);
+    expect(fakes.state.hls[0]?.destroyed).toBe(true);
+    const status = screen.getByText(/Reconnecting…/).closest('[role="status"]') as HTMLElement;
+    expect(status).toHaveTextContent("The stream couldn't be loaded (HTTP 404).");
+    // Retry is the action now: the bar offers no Pause or Play.
+    expect(screen.queryByRole('button', { name: /^(Pause|Play)$/ })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onError).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(2_900);
+    });
+    expect(fakes.state.hls).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(2));
+    expect(fakes.state.hls[1]?.url).toBe(TOKEN_URL);
+    // The second wait is 5 s; Retry does not wait for it.
+    fail(fakes.state.hls[1] as FakeHls);
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(fakes.state.hls).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(3));
+    // The 5 s timer is gone with it.
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(fakes.state.hls).toHaveLength(3);
+    expect(document.body.innerHTML).not.toContain('SECRETSIG');
+  });
+
+  it("after a minute of failures it says it couldn't play, with Retry, and stops retrying", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    // Nothing ever plays: play() stays pending, as it does while no media arrives.
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(() => {}));
+    render(<Player src={{ type: 'httpts', url: TS_URL }} needsToken={false} label="P" bar="live" />);
+    const waits = [3000, 5000, 10_000, 10_000, 10_000, 10_000, 10_000];
+    for (const [i, w] of waits.entries()) {
+      await waitFor(() => expect(fakes.state.mpegts).toHaveLength(i + 1));
+      act(() => {
+        fakes.state.mpegts[i]?.emit('error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 404 });
+      });
+      expect(screen.getByText(/Reconnecting…/)).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(w);
+      });
+    }
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(8));
+    act(() => {
+      fakes.state.mpegts[7]?.emit('error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 404 });
+    });
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't play");
+    expect(alert).toHaveTextContent("The stream couldn't be loaded (HTTP 404).");
+    expect(screen.queryByText(/Reconnecting…/)).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(fakes.state.mpegts).toHaveLength(8);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(9));
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Retry goes away with the box: focus lands in the bar, not on the page.
+    expect(screen.getByRole('button', { name: 'Unmute' })).toHaveFocus();
+  });
+
+  it('a refusal (HTTP 403) is not retried: it says so at once, with Retry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    render(<Player src={{ type: 'httpts', url: TS_URL }} needsToken={false} label="P" bar="live" />);
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(1));
+    act(() => {
+      fakes.state.mpegts[0]?.emit('error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 403 });
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('The media server refused this stream (HTTP 403).');
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(fakes.state.mpegts).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('a playing engine starts the retry waits afresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(() => {}));
+    render(<Player src={{ type: 'httpts', url: TS_URL }} needsToken={false} label="P" bar="live" />);
+    const failAndWait = async (i: number, ms: number) => {
+      act(() => {
+        fakes.state.mpegts[i]?.emit('error', 'NetworkError', 'Exception', {});
+      });
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(1));
+    await failAndWait(0, 3000);
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(2));
+    // Without playing, the next wait is 5 s.
+    await failAndWait(1, 3000);
+    expect(fakes.state.mpegts).toHaveLength(2);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(3));
+    // Once it plays, the next wait is 3 s again.
+    fireEvent(screen.getByLabelText('P'), new Event('playing'));
+    await failAndWait(2, 3000);
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(4));
+  });
+
+  it('a retry waits while the tab is hidden, and goes on return', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    render(<Player src={{ type: 'httpts', url: TS_URL }} needsToken={false} label="P" bar="live" />);
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(1));
+    setVisibility('hidden');
+    act(() => {
+      fakes.state.mpegts[0]?.emit('error', 'NetworkError', 'Exception', {});
+    });
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(fakes.state.mpegts).toHaveLength(1);
+    setVisibility('visible');
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(2));
+  });
+
+  it('a retried recording resumes where it was', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    const url = 'http://h:8080/dvr/cam1/index.m3u8?from=100&dur=600';
+    render(<Player src={{ type: 'hls', url }} needsToken={false} label="P" bar="dvr" recorded />);
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    const video = screen.getByLabelText('P') as HTMLVideoElement;
+    setProp(video, 'currentTime', 42);
+    fireEvent(video, new Event('timeupdate'));
+    act(() => {
+      fakes.state.hls[0]?.emit('hlsError', { fatal: true, type: 'networkError', details: 'fragLoadError' });
+    });
+    setProp(video, 'currentTime', 0);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(2));
+    expect(fakes.state.hls[1]?.url).toBe(url);
+    fireEvent(video, new Event('loadedmetadata'));
+    expect(video.currentTime).toBe(42);
+  });
+
+  it('the live bar shows "Auto · 720p" while hls.js picks the level of a master, and nothing otherwise', async () => {
+    withMse(true);
+    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    const h = fakes.state.hls[0] as FakeHls;
+    const video = screen.getByLabelText('P');
+    const level = () => document.querySelector('.player-level');
+    fireEvent(video, new Event('timeupdate'));
+    expect(level()).toBeNull();
+    h.levels = [{ height: 360 }, { height: 720 }];
+    h.currentLevel = 1;
+    fireEvent(video, new Event('timeupdate'));
+    expect(level()).toHaveTextContent('Auto · 720p');
+    h.currentLevel = 0;
+    fireEvent(video, new Event('timeupdate'));
+    expect(level()).toHaveTextContent('Auto · 360p');
+    // A level chosen by hand, or a single-level playlist (Play as a rendition), is not "Auto".
+    h.autoLevelEnabled = false;
+    fireEvent(video, new Event('timeupdate'));
+    expect(level()).toBeNull();
+    h.autoLevelEnabled = true;
+    h.levels = [{ height: 720 }];
+    h.currentLevel = 0;
+    fireEvent(video, new Event('timeupdate'));
+    expect(level()).toBeNull();
+  });
+
+  it("the bar's icon buttons carry a visible title as well as their name", async () => {
+    withMse(true);
+    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    for (const name of ['Pause', 'Unmute']) {
+      expect(await screen.findByRole('button', { name })).toHaveAttribute('title', name);
+    }
   });
 });
 

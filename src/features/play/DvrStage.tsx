@@ -104,7 +104,7 @@ export function DvrStage(p: {
   useEffect(() => {
     if (play !== null || info === undefined || winFrom === undefined || winTo === undefined) return;
     const at = resumeAt != null && resumeAt >= winFrom && resumeAt <= winTo ? resumeAt : winTo - DVR_START_BACK_MS;
-    const t = seekTarget(info.ranges, at);
+    const t = seekTarget(info.ranges, at, info.recording);
     if (t !== null) start(selectionOf(t, winTo));
   }, [play, info, winFrom, winTo, resumeAt, start]);
 
@@ -120,7 +120,7 @@ export function DvrStage(p: {
       const resolve = (i: DvrInfo, at: number) => {
         const w = dvrWindow(i, Date.now());
         if (w === null) return;
-        const target = seekTarget(i.ranges, Math.min(at, w.to));
+        const target = seekTarget(i.ranges, Math.min(at, w.to), i.recording);
         if (target !== null) start(selectionOf(target, w.to));
       };
       if (end !== null && t >= end) {

@@ -37,7 +37,10 @@ const NO_URL = "None of this stream's outputs has a listener on this server, so 
  * muted (Autoplay previews, on by default). A protected one never mints on
  * its own: an editor's Play preview mints a 15-minute token held by the
  * player alone, reused by every protocol of the visit; a viewer sees why it
- * can't play. Every URL the page shows is redacted (token=xxxxx).
+ * can't play. Every URL the page shows is redacted (token=xxxxx). The
+ * player reconnects on its own after an error, and starts again once when
+ * the stream's state turns running (after starting, no input or backoff),
+ * without a click and without a mint.
  */
 export function PlayPanel({ name, resolved, status }: { name: string; resolved: Stream; status: Status }): JSX.Element {
   const session = useSession();
@@ -58,9 +61,14 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
     if (wentLive > 0) protocolsRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
   }, [wentLive]);
   const [mintOpen, setMintOpen] = useState(false);
-  // Try again restarts the engine on the same URL; failedOn says which run failed.
-  const [retry, setRetry] = useState(0);
-  const [failedOn, setFailedOn] = useState<string | null>(null);
+  // A stream that comes up while its page is open: the live player starts again on its own, once.
+  const [cameUp, setCameUp] = useState(0);
+  const lastState = useRef(status.state);
+  useEffect(() => {
+    const was = lastState.current;
+    lastState.current = status.state;
+    if (status.state === 'running' && was !== undefined && was !== 'running') setCameUp((n) => n + 1);
+  }, [status.state]);
 
   if (session === null)
     return (
@@ -98,8 +106,6 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   // Go live, from a caught-up DVR tab: the default of the live tabs, when there is one.
   const goLive = defaultProtocol(list.filter((p) => p.kind === 'live'));
 
-  const runKey = `${current?.id ?? ''}|${as}|${retry}`;
-  const failed = failedOn === runKey;
   let stage: ReactNode;
   if (outputs.length === 0) stage = <Screen icon="info" text={ALL_OFF} />;
   else if (current === undefined) stage = <Screen icon="info" text={engineText ?? NO_URL} />;
@@ -160,8 +166,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
             label={`Preview of ${as}`}
             bar="live"
             autoStart={token.state === 'open' ? readPrefs().autoplay : true}
-            restartKey={retry}
-            onError={() => setFailedOn(runKey)}
+            restartKey={cameUp}
           />
         );
         break;
@@ -294,11 +299,6 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
             <span className="play-now-label">{nowLabel}</span>
             <code className="url-text">{redactUrl(currentUrl.url)}</code>
             {!needsToken && <CopyButton text={currentUrl.url} label="Copy" name={`Copy the ${nowLabel} URL`} />}
-            {failed && (
-              <Button size="sm" icon="refresh" onClick={() => setRetry((r) => r + 1)}>
-                Try again
-              </Button>
-            )}
           </p>
         )}
 

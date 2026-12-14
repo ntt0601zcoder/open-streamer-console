@@ -14,6 +14,21 @@ export interface FakeEngine {
   kind: 'hls' | 'dash' | 'mpegts';
   url: string;
   destroyed: boolean;
+  /** Makes the engine fail as the real one does on a lost connection. */
+  failNetwork(): void;
+}
+
+type Listener = (...a: unknown[]) => void;
+
+/** The handlers an engine was given with on(), by event. */
+class Handlers {
+  map = new Map<string, Listener[]>();
+  on(event: string, h: Listener) {
+    this.map.set(event, [...(this.map.get(event) ?? []), h]);
+  }
+  emit(event: string, ...a: unknown[]) {
+    for (const h of this.map.get(event) ?? []) h(...a);
+  }
 }
 
 /** Every engine made, in order. Reset with resetEngines() in beforeEach. */
@@ -34,8 +49,15 @@ class FakeHls implements FakeEngine {
   destroyed = false;
   playingDate: Date | null = null;
   media: HTMLMediaElement | null = null;
+  levels: { height: number }[] = [];
+  currentLevel = -1;
+  autoLevelEnabled = true;
+  handlers = new Handlers();
   constructor() {
     engines.push(this);
+  }
+  failNetwork() {
+    this.handlers.emit('hlsError', 'hlsError', { fatal: true, type: 'networkError', details: 'manifestLoadError' });
   }
   loadSource(url: string) {
     this.url = url;
@@ -44,7 +66,9 @@ class FakeHls implements FakeEngine {
     this.media = media;
     media.src = 'blob:http://localhost/hls';
   }
-  on() {}
+  on(event: string, h: Listener) {
+    this.handlers.on(event, h);
+  }
   recoverMediaError() {}
   destroy() {
     this.destroyed = true;
@@ -56,8 +80,14 @@ class FakeDash implements FakeEngine {
   kind = 'dash' as const;
   url = '';
   destroyed = false;
+  handlers = new Handlers();
+  failNetwork() {
+    this.handlers.emit('error', { error: { message: 'manifest load failed' } });
+  }
   updateSettings() {}
-  on() {}
+  on(event: string, h: Listener) {
+    this.handlers.on(event, h);
+  }
   initialize(view: HTMLMediaElement, url: string) {
     this.url = url;
     view.src = 'blob:http://localhost/dash';
@@ -75,7 +105,13 @@ class FakeMpegtsPlayer implements FakeEngine {
     this.url = source.url;
     engines.push(this);
   }
-  on() {}
+  handlers = new Handlers();
+  failNetwork() {
+    this.handlers.emit('error', 'NetworkError', 'Exception', {});
+  }
+  on(event: string, h: Listener) {
+    this.handlers.on(event, h);
+  }
   attachMediaElement(media: HTMLMediaElement) {
     media.src = 'blob:http://localhost/mpegts';
   }

@@ -397,14 +397,26 @@ A stream's page opens with its player, above the tabs, in a 16:9 frame.
     stream with an SRT passphrase says to add it; the console never shows it.
 - **The live bar** has play/pause, mute, a **Live** badge and full screen,
   and nothing to seek with. **Go live** shows when the picture has fallen more
-  than 10 s behind the live edge.
+  than 10 s behind the live edge. While hls.js picks the quality of a master
+  playlist by itself, the bar says which (`Auto · 720p`).
+- **Connecting and reconnecting.** The player says **Connecting…** until the
+  picture plays. When the stream is lost (a network error, a missing
+  playlist) it says **Reconnecting…** with the reason, and tries again after
+  3 s, 5 s, then every 10 s for a minute, only while the tab is visible;
+  **Retry** tries at once. After that minute, or at once when the server
+  refuses the stream (HTTP 401 or 403), it says **Couldn't play**, with
+  **Retry**. A stream that comes up while its page is open (its state turns
+  running) starts playing again without a click. None of this mints a token.
 - **DVR**, beside the live protocols when the stream records (its
   `dvr.retention_hours` is above 0), plays the last 6 h of the recording in
   the same player over `/dvr/<name>/index.m3u8`. It needs HLS on and an HTTP
   media listener; otherwise the tab says why. Its bar is a timeline of the
   recorded ranges, with the gaps hatched and a playhead: click or drag to
   seek, or use the keys (arrows 10 s, Page Up/Down 60 s, Home and End), and
-  read the wall-clock time beside it. It starts 5 minutes before the end.
+  read the wall-clock time beside it; a mouse over the bar shows the time
+  under it. It starts 5 minutes before the end. While the stream records, a
+  seek never lands in the recording's first 8 s, which retention is about to
+  prune.
   At the end of what it was asked for it goes on when more is recorded, and
   otherwise says it caught up, with **Go live**. The live tabs keep their
   **Live** badge and no seek bar. For anything older than 6 h, **Open the

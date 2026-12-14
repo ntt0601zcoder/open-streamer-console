@@ -42,6 +42,9 @@ async function playsLive(play: Locator, video: Locator): Promise<void> {
   await expect(video).not.toHaveAttribute('controls');
   await expect(play.getByRole('slider')).toHaveCount(0);
   await expect(play.getByText('Live', { exact: true })).toBeVisible();
+  // Playing, it says nothing about connecting, and nothing went wrong.
+  await expect(play.getByText(/^(Connecting|Reconnecting)…$/)).toHaveCount(0);
+  await expect(play.getByText("Couldn't play")).toHaveCount(0);
 }
 
 test('the open stream plays at once over HLS (fMP4), then over DASH and HTTP-TS, from blob: URLs', async ({

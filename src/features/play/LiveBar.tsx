@@ -27,6 +27,7 @@ export function PlayControls(p: {
           type="button"
           className="btn btn-icon player-btn"
           aria-label={p.playing ? 'Pause' : 'Play'}
+          title={p.playing ? 'Pause' : 'Play'}
           onClick={p.onPlayPause}
         >
           <Icon name={p.playing ? 'pause' : 'play'} />
@@ -34,8 +35,9 @@ export function PlayControls(p: {
       )}
       <button
         type="button"
-        className="btn btn-icon player-btn"
+        className="btn btn-icon player-btn player-mute"
         aria-label={p.muted ? 'Unmute' : 'Mute'}
+        title={p.muted ? 'Unmute' : 'Mute'}
         onClick={p.onMute}
       >
         <Icon name={p.muted ? 'volume-off' : 'volume'} />
@@ -47,12 +49,14 @@ export function PlayControls(p: {
 /**
  * The live bar (issue open-streamer#61): play/pause, mute, a Live badge,
  * Go live while the player has drifted more than LIVE_DRIFT_SEC behind the
- * edge, and full screen where the browser has it. It has no slider, no
- * progress and no key handler: a live source is not seekable here.
+ * edge, the level hls.js picked for itself from a master ("Auto · 720p"),
+ * and full screen where the browser has it. It has no slider, no progress
+ * and no key handler: a live source is not seekable here.
  */
 export function LiveBar(p: {
   video: HTMLVideoElement | null;
   stage: HTMLElement | null;
+  level?: number | null;
   playing: boolean;
   muted: boolean;
   showPlay: boolean;
@@ -92,6 +96,11 @@ export function LiveBar(p: {
     <>
       <PlayControls {...p} />
       <span className="badge player-live">Live</span>
+      {p.level != null && (
+        <span className="player-level" title="The player picks the quality for this connection">
+          {`Auto · ${p.level}p`}
+        </span>
+      )}
       {behind && (
         <button type="button" className="btn btn-sm player-btn player-golive" onClick={goLive}>
           <Icon name="go-live" />
@@ -100,7 +109,13 @@ export function LiveBar(p: {
       )}
       <span className="player-bar-fill" />
       {canFull && (
-        <button type="button" className="btn btn-icon player-btn" aria-label="Full screen" onClick={toggleFull}>
+        <button
+          type="button"
+          className="btn btn-icon player-btn"
+          aria-label="Full screen"
+          title="Full screen"
+          onClick={toggleFull}
+        >
           <Icon name="maximize" />
         </button>
       )}

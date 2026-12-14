@@ -11,6 +11,7 @@ import {
   dvrWindow,
   lastEnd,
   NOTHING_YET,
+  PRUNE_MARGIN_MS,
   READ_FAILED,
   READING,
   recordsDvr,
@@ -106,6 +107,20 @@ describe('seekTarget', () => {
     // Never before the last range's start.
     expect(seekTarget([{ from: at(0), to: new Date(T0 + 4000).toISOString() }], ms(5))).toBe(T0);
     expect(seekTarget([], ms(5))).toBeNull();
+  });
+
+  it('Home on a recording at its retention floor starts 8 s in', () => {
+    // Retention prunes the oldest end while it records: a seek never lands in its first 8 s.
+    expect(PRUNE_MARGIN_MS).toBe(8000);
+    expect(seekTarget(r, ms(0), true)).toBe(ms(0) + 8000);
+    expect(seekTarget(r, ms(-10), true)).toBe(ms(0) + 8000);
+    expect(seekTarget(r, ms(0) + 3000, true)).toBe(ms(0) + 8000);
+    // Past the floor, or a stopped recording (nothing prunes it under the player), nothing moves.
+    expect(seekTarget(r, ms(30), true)).toBe(ms(30));
+    expect(seekTarget(r, ms(0))).toBe(ms(0));
+    // A first range shorter than the margin is about to go: the next range's start.
+    const short = [{ from: at(0), to: new Date(T0 + 5000).toISOString() }, ...r.slice(1)];
+    expect(seekTarget(short, ms(0), true)).toBe(ms(70));
   });
 });
 

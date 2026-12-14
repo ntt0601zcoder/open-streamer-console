@@ -529,6 +529,71 @@ describe('PlayPanel', () => {
     expect(document.querySelector('.play-poster .thumb')).not.toBeNull();
     expect(screen.getByRole('button', { name: PREVIEW })).toBeInTheDocument();
   });
+
+  it('a stream that starts while its page is open starts playing without a click', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(500, {}));
+    const resolved = stream({ hls: true });
+    const { rerender } = renderUi(<PlayPanel name="cam1" resolved={resolved} status={status({ state: 'starting' })} />);
+    await waitFor(() => expect(engines).toHaveLength(1));
+    // A poll that changes nothing restarts nothing.
+    rerender(<PlayPanel name="cam1" resolved={resolved} status={status({ state: 'starting' })} />);
+    await act(() => Promise.resolve());
+    expect(engines).toHaveLength(1);
+    rerender(<PlayPanel name="cam1" resolved={resolved} status={status({ state: 'running' })} />);
+    await waitFor(() => expect(engines).toHaveLength(2));
+    expect(engines[0]?.destroyed).toBe(true);
+    expect(running().map((e) => e.url)).toEqual([`${H}/cam1/cmaf/master.m3u8`]);
+    // Once: the next running read leaves it alone.
+    rerender(<PlayPanel name="cam1" resolved={resolved} status={status({ state: 'running' })} />);
+    await act(() => Promise.resolve());
+    expect(engines).toHaveLength(2);
+    // From no_input and backoff as well.
+    for (const from of ['no_input', 'backoff'] as const) {
+      rerender(<PlayPanel name="cam1" resolved={resolved} status={status({ state: from })} />);
+      const n = engines.length;
+      rerender(<PlayPanel name="cam1" resolved={resolved} status={status({ state: 'running' })} />);
+      await waitFor(() => expect(engines).toHaveLength(n + 1));
+    }
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+  });
+
+  it('a protected stream that starts mints nothing and starts nothing before the click', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(minted);
+    const resolved = stream({ hls: true, play_auth: true });
+    const { rerender } = renderUi(<PlayPanel name="cam1" resolved={resolved} status={status({ state: 'starting' })} />);
+    rerender(<PlayPanel name="cam1" resolved={resolved} status={status({ state: 'running' })} />);
+    await act(() => Promise.resolve());
+    expect(mints(calls)).toHaveLength(0);
+    expect(engines).toHaveLength(0);
+    expect(screen.getByRole('button', { name: PREVIEW })).toBeInTheDocument();
+  });
+
+  it('a lost connection reconnects on its own and never mints', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { calls } = mockFetch(minted);
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, play_auth: true })} status={status()} />);
+    fireEvent.click(screen.getByRole('button', { name: PREVIEW }));
+    await vi.waitFor(() => expect(engines).toHaveLength(1));
+    act(() => {
+      engines[0]?.failNetwork();
+    });
+    expect(screen.getByText(/Reconnecting…/)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await vi.waitFor(() => expect(engines).toHaveLength(2));
+    expect(engines[1]?.url).toBe(engines[0]?.url);
+    expect(mints(calls)).toHaveLength(1);
+    // Retry at once, still on the same token.
+    act(() => {
+      engines[1]?.failNetwork();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await vi.waitFor(() => expect(engines).toHaveLength(3));
+    expect(mints(calls)).toHaveLength(1);
+    expect(document.body.innerHTML).not.toContain('SECRETSIG');
+  });
 });
 
 /* ---- The DVR tab (Task 6). ---- */
@@ -825,7 +890,8 @@ describe('PlayPanel: the DVR tab', () => {
     await key('Home');
     expect(dvrEngines()).toHaveLength(made + 1);
     const home = lastUrl();
-    expect(fromOf(home)).toBe((n - 2 * HOUR) / 1000);
+    // Home on a recording lands 8 s in: retention prunes its oldest end.
+    expect(fromOf(home)).toBe((n - 2 * HOUR + 8000) / 1000);
     (hold as unknown as (r: Response) => void)(json(200, rec(n + 30_000, 2 * HOUR, true)));
     await flush();
     await flush();

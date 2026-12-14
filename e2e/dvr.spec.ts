@@ -24,6 +24,8 @@ test('a range shows within 30 s, and Play from start plays', async ({ page }) =>
  * (its from=, parsed and never printed) and by where it plays from.
  */
 test('the DVR tab plays a recorded range and seeks', async ({ page }) => {
+  // Up to a minute of it waits for the recording to grow (the click seek).
+  test.setTimeout(150_000);
   const name = streams.protected();
   let mints = 0;
   const froms: number[] = [];
@@ -53,7 +55,13 @@ test('the DVR tab plays a recorded range and seeks', async ({ page }) => {
   const first = froms[0] as number;
   const num = async (attr: string) => Number(await slider.getAttribute(attr));
 
-  // A click seek, a quarter of the way along.
+  // A click seek, a quarter of the way along. The harness's recording is
+  // young: wait until the bar spans 40 s, so a quarter lies past the first
+  // 8 s, where a seek on a recording that is still growing never lands (and
+  // where the first play started).
+  await expect
+    .poll(async () => (await num('aria-valuemax')) - (await num('aria-valuemin')), { timeout: 60_000 })
+    .toBeGreaterThanOrEqual(40);
   const min = await num('aria-valuemin');
   const max = await num('aria-valuemax');
   const t = min + 0.25 * (max - min);
@@ -71,18 +79,27 @@ test('the DVR tab plays a recorded range and seeks', async ({ page }) => {
   expect(now1).toBeLessThanOrEqual(clicked + 30);
   await expect.poll(() => num('aria-valuenow'), { timeout: 3_500 }).toBeGreaterThanOrEqual(now1 + 1);
 
-  // A key seek: three ArrowLeft presses, 30 s back (or the recording's start).
+  // A key seek: three ArrowLeft presses, 30 s back (or the recording's start;
+  // 8 s past it while it records, as retention prunes that end).
   await slider.focus();
   const v = await num('aria-valuenow');
   const m = await num('aria-valuemin');
   const expected = Math.max(v - 30, m);
+  const floored = Math.max(v - 30, m + 8);
   const gaps = await slider.locator('[data-kind="gap"]').count();
   const before = froms.length;
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
   await expect.poll(() => froms.length, { timeout: 5_000 }).toBeGreaterThan(before);
   const keyed = froms[froms.length - 1] as number;
   expect(keyed).toBeGreaterThanOrEqual(expected - 5);
-  expect(keyed).toBeLessThanOrEqual(gaps > 0 ? Math.max(v, expected + 5) : expected + 5);
+  expect(keyed).toBeLessThanOrEqual(gaps > 0 ? Math.max(v, floored + 5) : floored + 5);
+
+  // Hovering the track shows the time under the mouse, and seeks nothing.
+  const seeks = froms.length;
+  await slider.hover({ position: { x: box.width * 0.6, y: box.height / 2 } });
+  await expect(slider.locator('.dvr-hover')).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(froms.length).toBe(seeks);
 
   expect(mints).toBe(1);
 

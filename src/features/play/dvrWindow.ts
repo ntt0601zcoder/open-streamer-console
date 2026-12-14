@@ -19,6 +19,11 @@ export const END_BACKOFF_MS = 10_000;
 export const DVR_START_BACK_MS = 5 * 60_000;
 /** At the end, playback continues only when at least this much more is recorded. */
 export const CONTINUE_MIN_MS = 30_000;
+/**
+ * While it records, retention prunes the recording's oldest end: a seek
+ * never lands in its first 8 s, so the segment it asks for is still there.
+ */
+export const PRUNE_MARGIN_MS = 8_000;
 
 /** The one request the engine plays; seq makes each one new, even to the same point. */
 export type DvrPlay = Selection & { seq: number };
@@ -57,12 +62,15 @@ export function continueAt(ranges: Ranges, t: number): number | null {
 /**
  * Where a seek the user asks for lands: t inside a range, the next range's
  * start from a gap or before the first, and 10 s before the last end at or
- * past it (never before the last range's start). Null with no ranges.
+ * past it (never before the last range's start). While recording, never
+ * within PRUNE_MARGIN_MS of the first range's start. Null with no ranges.
  */
-export function seekTarget(ranges: Ranges, t: number): number | null {
+export function seekTarget(ranges: Ranges, t: number, recording = false): number | null {
+  const first = ranges[0];
   const last = ranges[ranges.length - 1];
-  if (last === undefined) return null;
-  const at = continueAt(ranges, t);
+  if (first === undefined || last === undefined) return null;
+  const floor = recording ? Date.parse(first.from) + PRUNE_MARGIN_MS : Number.NEGATIVE_INFINITY;
+  const at = continueAt(ranges, Math.max(t, floor));
   if (at !== null) return at;
   return Math.max(Date.parse(last.from), Date.parse(last.to) - END_BACKOFF_MS);
 }

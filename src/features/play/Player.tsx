@@ -4,6 +4,7 @@ import { Icon } from '../../ui/icons';
 import { chooseEngine, detectSupport, noEngineText, type PlayType } from './choose';
 import { type Fail, type Handle, startDash, startHls, startHttpTs } from './engines';
 import { LiveBar, PlayControls } from './LiveBar';
+import { retryDelay } from './live';
 import { useActiveWhileVisible } from './useVisibility';
 import './play.css';
 
@@ -15,6 +16,12 @@ export type Bar = 'native' | 'live' | 'dvr';
 const NATIVE_FAILED = "The browser couldn't play this stream.";
 const LOAD_FAILED = "The player couldn't be loaded. Reload the page and try again.";
 const PAUSED_HIDDEN = 'Paused while this tab was hidden.';
+const CONNECTING = 'Connecting…';
+const RECONNECTING = 'Reconnecting…';
+const COULDNT_PLAY = "Couldn't play";
+
+/** Where the engine is: loading, playing, waiting to retry after an error, or given up. */
+type Phase = 'connecting' | 'playing' | 'reconnecting' | 'failed';
 /** A recording stalled this close to its end, for END_STALL_MS, has ended. */
 const END_SLACK_SEC = 0.5;
 const END_STALL_MS = 1500;
@@ -41,6 +48,14 @@ interface Saved {
  * callback or startMs. Unmounting destroys it: no MediaSource or fetch
  * outlives it. Errors are redacted before they are shown or passed to
  * onError.
+ *
+ * It says "Connecting…" until the picture plays. An engine that stops on
+ * an error is retried on its own (3 s, then 5 s, then every 10 s, for a
+ * minute: retryDelay), only while the tab is visible, under "Reconnecting…"
+ * with the reason and a Retry button; a recording resumes where it was.
+ * After that minute, or at once when the server refused the stream, it
+ * says it couldn't play, with Retry. A retry reuses the src it was given:
+ * it never mints a token.
  */
 export function Player(p: {
   src: { type: PlayType; url: string };
@@ -62,11 +77,23 @@ export function Player(p: {
   const { active, pausedHidden } = useActiveWhileVisible();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
+  const [phase, setPhase] = useState<Phase>('connecting');
+  const [reason, setReason] = useState<string | null>(null);
+  // A pending retry: a new object each time, so two equal waits still schedule two.
+  const [retryIn, setRetryIn] = useState<{ ms: number } | null>(null);
+  // Each retry, on its own or by the button, restarts the engine on the same src.
+  const [tries, setTries] = useState(0);
+  const [level, setLevel] = useState<number | null>(null);
+  // Failures since the picture last played: which wait the next retry takes.
+  const failures = useRef(0);
+  // Whether the engine's next start is a retry made on its own (it keeps "Reconnecting…").
+  const autoRetry = useRef(false);
+  // The last position the video reported, for a recording's resume after a retry.
+  const pos = useRef(0);
   const handle = useRef<Handle | null>(null);
   const saved = useRef<Saved | null>(null);
   // Whether this engine's end was reported: a new engine (or a seek) may end again.
@@ -92,25 +119,48 @@ export function Player(p: {
     setVideo(v);
   }, []);
 
+  // The picture plays: the next failure starts the waits afresh.
+  const played = useCallback(() => {
+    failures.current = 0;
+    setPhase('playing');
+    setReason(null);
+  }, []);
+
   // The engine follows src.type (each type has its own), src.url and restartKey.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tries is each retry's restart of the same src.
   useEffect(() => {
     const v = video;
     if (v === null || engine === 'none' || !run) return;
-    setError(null);
     setBlocked(false);
+    setLevel(null);
+    if (autoRetry.current) autoRetry.current = false;
+    else {
+      // A new source, a restart or the Retry button: the waits start afresh.
+      failures.current = 0;
+      setPhase('connecting');
+      setReason(null);
+      setRetryIn(null);
+    }
     endReported.current = false;
-    const fail: Fail = (m) => {
-      const text = redactText(m);
-      setError(text);
-      live.current.onError?.(text);
-    };
-    // AirPlay would hand the device the source URL; a MediaSource has none to give.
-    v.disableRemotePlayback = true;
     const ac = new AbortController();
     const url = src.url;
     const key = restartKey;
+    const fail: Fail = (m, retry = true) => {
+      if (ac.signal.aborted) return;
+      const text = redactText(m);
+      setReason(text);
+      live.current.onError?.(text);
+      // A recording picks up where it was when the retry starts it again.
+      if (live.current.recorded) saved.current = { url, restartKey: key, at: pos.current };
+      const wait = retry ? retryDelay(failures.current) : null;
+      failures.current += 1;
+      setPhase(wait === null ? 'failed' : 'reconnecting');
+      setRetryIn(wait === null ? null : { ms: wait });
+    };
+    // AirPlay would hand the device the source URL; a MediaSource has none to give.
+    v.disableRemotePlayback = true;
 
-    // A recording stopped by a hidden spell resumes at its position, once.
+    // A recording stopped by a hidden spell, or by an error it is retried after, resumes at its position, once.
     const resume = saved.current;
     saved.current = null;
     let onMeta: (() => void) | null = null;
@@ -125,7 +175,9 @@ export function Player(p: {
     const autoplay = () => {
       v.play().then(
         () => {
-          if (!ac.signal.aborted) setPlaying(true);
+          if (ac.signal.aborted) return;
+          setPlaying(true);
+          played();
         },
         (e: unknown) => {
           if (!ac.signal.aborted && e instanceof DOMException && e.name === 'NotAllowedError') setBlocked(true);
@@ -145,6 +197,7 @@ export function Player(p: {
           v.load();
         },
         playingDate: () => null,
+        autoLevel: () => null,
       };
       autoplay();
     } else {
@@ -171,12 +224,37 @@ export function Player(p: {
       handle.current = null;
       setPlaying(false);
     };
-  }, [video, engine, src.url, restartKey, run]);
+  }, [video, engine, src.url, restartKey, run, tries, played]);
+
+  // A pending retry: after its wait, and only while the tab is visible (else on its return).
+  useEffect(() => {
+    if (retryIn === null) return;
+    const go = () => {
+      autoRetry.current = true;
+      setRetryIn(null);
+      setTries((t) => t + 1);
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', onVisible);
+      go();
+    };
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible') go();
+      else document.addEventListener('visibilitychange', onVisible);
+    }, retryIn.ms);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [retryIn]);
 
   // The clock, the end, and the state the bars show.
   useEffect(() => {
     if (video === null) return;
     const onTime = () => {
+      pos.current = video.currentTime;
+      setLevel(handle.current?.autoLevel() ?? null);
       const { onTime: report, startMs } = live.current;
       if (report === undefined) return;
       const date = handle.current?.playingDate()?.getTime();
@@ -205,6 +283,7 @@ export function Player(p: {
       if (stuck >= END_STALL_MS) onEnded();
     }, END_CHECK_MS);
     const onPlay = () => setPlaying(true);
+    const onPlaying = () => played();
     const onPause = () => setPlaying(false);
     const onVolume = () => setMuted(video.muted);
     video.addEventListener('timeupdate', onTime);
@@ -212,6 +291,7 @@ export function Player(p: {
     video.addEventListener('emptied', onSource);
     video.addEventListener('seeking', onSource);
     video.addEventListener('play', onPlay);
+    video.addEventListener('playing', onPlaying);
     video.addEventListener('pause', onPause);
     video.addEventListener('volumechange', onVolume);
     return () => {
@@ -221,10 +301,19 @@ export function Player(p: {
       video.removeEventListener('seeking', onSource);
       clearInterval(stall);
       video.removeEventListener('play', onPlay);
+      video.removeEventListener('playing', onPlaying);
       video.removeEventListener('pause', onPause);
       video.removeEventListener('volumechange', onVolume);
     };
-  }, [video]);
+  }, [video, played]);
+
+  // Retry goes away with its box: focus moves to the bar's mute button (always there), not to the page.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || phase === 'reconnecting' || phase === 'failed') return;
+    refocus.current = false;
+    stage?.querySelector<HTMLElement>('.player-mute')?.focus();
+  });
 
   const play = () => {
     video?.play().then(
@@ -261,11 +350,18 @@ export function Player(p: {
   }
 
   const waiting = !autoStart && !requested;
-  const overlay = !pausedHidden && (waiting || blocked);
+  const trouble = phase === 'reconnecting' || phase === 'failed';
+  const overlay = !pausedHidden && !trouble && (waiting || blocked);
+  const connecting = run && !pausedHidden && !overlay && phase === 'connecting';
+  const retryNow = () => {
+    refocus.current = true;
+    setTries((t) => t + 1);
+  };
   const controls = {
     playing,
     muted,
-    showPlay: !overlay,
+    // Nothing to pause while it reconnects or has given up: Retry is the action then.
+    showPlay: !overlay && !trouble,
     onPlayPause: playPause,
     onMute: toggleMute,
   };
@@ -301,9 +397,41 @@ export function Player(p: {
             {PAUSED_HIDDEN}
           </p>
         )}
+        {connecting && (
+          <p className="player-note player-connecting" role="status">
+            <span className="spinner-border spinner-border-sm" aria-hidden="true" />
+            <span>{CONNECTING}</span>
+          </p>
+        )}
+        {!pausedHidden && phase === 'reconnecting' && (
+          <div className="player-trouble" role="status">
+            <p className="player-trouble-title">
+              <span className="spinner-border spinner-border-sm" aria-hidden="true" />
+              <span>{RECONNECTING}</span>
+            </p>
+            {reason !== null && <p className="player-trouble-reason">{reason}</p>}
+            <button type="button" className="btn btn-sm player-btn player-retry" onClick={retryNow}>
+              <Icon name="refresh" />
+              Retry
+            </button>
+          </div>
+        )}
+        {phase === 'failed' && (
+          <div className="player-trouble player-trouble--failed" role="alert">
+            <p className="player-trouble-title">
+              <Icon name="warn" />
+              <span>{COULDNT_PLAY}</span>
+            </p>
+            {reason !== null && <p className="player-trouble-reason">{reason}</p>}
+            <button type="button" className="btn btn-sm player-btn player-retry" onClick={retryNow}>
+              <Icon name="refresh" />
+              Retry
+            </button>
+          </div>
+        )}
         {bar === 'live' && (
           <div className="player-bar">
-            <LiveBar video={video} stage={stage} {...controls} />
+            <LiveBar video={video} stage={stage} level={level} {...controls} />
           </div>
         )}
         {bar === 'dvr' && (
@@ -313,12 +441,6 @@ export function Player(p: {
           </div>
         )}
       </div>
-      {error !== null && (
-        <p className="player-error" role="alert">
-          <Icon name="warn" />
-          <span>{error}</span>
-        </p>
-      )}
     </div>
   );
 }

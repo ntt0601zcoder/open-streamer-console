@@ -53,6 +53,26 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
     ready: (p) => p.getByRole('slider', { name: 'Recording position' }),
   },
   {
+    // The media server is unreachable: the player retries under Reconnecting…, with Retry.
+    name: 'a player reconnecting',
+    path: () => `/streams/${streams.open()}`,
+    open: async (p) => {
+      await p.route(`**/live/${streams.open()}/**`, (r) => r.abort('connectionrefused'));
+      await p.getByRole('radio', { name: 'HLS (TS)' }).click();
+    },
+    ready: (p) => p.getByRole('region', { name: 'Play', exact: true }).getByText('Reconnecting…'),
+  },
+  {
+    // The media server refuses the stream: the player says it couldn't play, with Retry.
+    name: "a player that couldn't play",
+    path: () => `/streams/${streams.open()}`,
+    open: async (p) => {
+      await p.route(`**/live/${streams.open()}/**`, (r) => r.fulfill({ status: 403, body: '' }));
+      await p.getByRole('radio', { name: 'HLS (TS)' }).click();
+    },
+    ready: (p) => p.getByRole('region', { name: 'Play', exact: true }).getByRole('alert'),
+  },
+  {
     name: 'new stream',
     path: () => '/new-stream',
     ready: (p) => p.getByRole('heading', { level: 1, name: 'New stream' }),

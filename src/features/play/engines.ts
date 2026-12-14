@@ -11,15 +11,29 @@ import type Mpegts from 'mpegts.js';
 
 /** Stops a player: its loaders, its MediaSource and its object URL. Idempotent. */
 export type Stop = () => void;
-export type Fail = (message: string) => void;
+/**
+ * Reports an engine that stopped on an error. retry is false when trying
+ * again can't help (the server refused the stream: HTTP 401 or 403); a
+ * lost connection, a missing playlist or a decode error may pass.
+ */
+export type Fail = (message: string, retry?: boolean) => void;
 
-/** A running engine: how to stop it, and the wall-clock time it is playing, where its source says. */
+/**
+ * A running engine: how to stop it, the wall-clock time it is playing
+ * where its source says, and the height of the level it picks by itself
+ * from a master with several (hls.js only), else null.
+ */
 export interface Handle {
   stop: Stop;
   playingDate(): Date | null;
+  autoLevel(): number | null;
 }
 
-const stopped: Handle = { stop: () => {}, playingDate: () => null };
+const none = () => null;
+const stopped: Handle = { stop: () => {}, playingDate: none, autoLevel: none };
+
+/** Whether an HTTP status says the server refused: retrying can't help. */
+const refused = (code: number | undefined) => code === 401 || code === 403;
 
 interface HlsErrorData {
   fatal: boolean;
@@ -40,7 +54,8 @@ export function hlsMessage(d: HlsErrorData, mediaError: string): string {
 /**
  * Plays url on video with hls.js. Its transmuxing runs in hls.js's own
  * worker file, served from this origin (worker-src 'self'). A media error
- * is recovered once; any other fatal error stops the player and calls fail.
+ * is recovered once; any other fatal error stops the player and calls fail,
+ * which may retry unless the server refused the stream.
  */
 export async function startHls(video: HTMLVideoElement, url: string, fail: Fail, signal: AbortSignal): Promise<Handle> {
   const [{ default: Hls }, { default: workerPath }] = await Promise.all([
@@ -64,11 +79,18 @@ export async function startHls(video: HTMLVideoElement, url: string, fail: Fail,
       return;
     }
     stop();
-    fail(hlsMessage(data, Hls.ErrorTypes.MEDIA_ERROR));
+    fail(hlsMessage(data, Hls.ErrorTypes.MEDIA_ERROR), !refused(data.response?.code));
   });
   hls.loadSource(url);
   hls.attachMedia(video);
-  return { stop, playingDate: () => hls.playingDate };
+  return {
+    stop,
+    playingDate: () => hls.playingDate,
+    autoLevel: () => {
+      if (!hls.autoLevelEnabled || hls.levels.length < 2) return null;
+      return hls.levels[hls.currentLevel]?.height ?? null;
+    },
+  };
 }
 
 /** Plays url on video with dash.js; any error it reports stops the player and calls fail. */
@@ -95,7 +117,7 @@ export async function startDash(
     fail(typeof m === 'string' && m !== '' ? `DASH playback failed: ${m}` : 'DASH playback failed.');
   });
   player.initialize(video, url, true);
-  return { stop, playingDate: () => null };
+  return { stop, playingDate: none, autoLevel: none };
 }
 
 /**
@@ -155,9 +177,9 @@ export async function startHttpTs(
   player.on(mpegts.Events.ERROR, (type: string, detail: string, info?: { code?: number }) => {
     if (done) return;
     stop();
-    fail(httpTsMessage(type, detail, info));
+    fail(httpTsMessage(type, detail, info), !refused(info?.code));
   });
   player.attachMediaElement(video);
   player.load();
-  return { stop, playingDate: () => null };
+  return { stop, playingDate: none, autoLevel: none };
 }

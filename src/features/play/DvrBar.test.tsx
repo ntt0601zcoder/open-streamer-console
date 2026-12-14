@@ -105,6 +105,42 @@ describe('DvrBar', () => {
     expect(onSeek).toHaveBeenCalledWith(WIN.from + (WIN.to - WIN.from) / 4);
   });
 
+  it('hovering shows the time under the pointer, and never seeks', () => {
+    const p = T0 + 30 * MIN;
+    const { slider, onSeek } = bar(p);
+    const hover = () => slider.querySelector('.dvr-hover');
+    expect(hover()).toBeNull();
+    fireEvent.pointerMove(slider, { clientX: 750, buttons: 0, pointerId: 1, pointerType: 'mouse' });
+    expect(hover()).toHaveTextContent(fmt(WIN.from + (WIN.to - WIN.from) * 0.75));
+    expect(hover()).toHaveAttribute('aria-hidden', 'true');
+    // The slider's value and the readout stay on the playhead: hovering is not a preview.
+    expect(slider).toHaveAttribute('aria-valuetext', fmt(p));
+    expect(slider).toHaveAttribute('aria-valuenow', String(p / 1000));
+    expect(readout()).toBe(fmt(p));
+    fireEvent.pointerMove(slider, { clientX: 100, buttons: 0, pointerId: 1, pointerType: 'mouse' });
+    expect(hover()).toHaveTextContent(fmt(WIN.from + (WIN.to - WIN.from) * 0.1));
+    fireEvent.pointerLeave(slider, { pointerId: 1, pointerType: 'mouse' });
+    expect(hover()).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onSeek).not.toHaveBeenCalled();
+  });
+
+  it('a press hides the hover readout: the drag preview takes over', () => {
+    const { slider, onSeek } = bar();
+    const hover = () => slider.querySelector('.dvr-hover');
+    fireEvent.pointerMove(slider, { clientX: 300, buttons: 0, pointerId: 1, pointerType: 'mouse' });
+    expect(hover()).not.toBeNull();
+    fireEvent.pointerDown(slider, { clientX: 300, button: 0, pointerId: 1 });
+    expect(hover()).toBeNull();
+    fireEvent.pointerMove(slider, { clientX: 400, buttons: 1, pointerId: 1 });
+    expect(hover()).toBeNull();
+    expect(readout()).toBe(fmt(WIN.from + (WIN.to - WIN.from) * 0.4));
+    fireEvent.pointerUp(slider, { clientX: 400, pointerId: 1 });
+    expect(onSeek).toHaveBeenCalledTimes(1);
+  });
+
   it('arrow keys move the readout at once and seek once after 500 ms', () => {
     const p = T0 + 60 * MIN;
     const { slider, onSeek } = bar(p);
