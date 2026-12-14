@@ -6,8 +6,15 @@ import { headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
 import { formatDateTime } from '../../ui/format';
+import { InputDots } from './InputDots';
 import type { StreamRow } from './rows';
 import { StreamTable } from './StreamTable';
+
+// The real InputDots, watched: a row's renders are counted through it.
+vi.mock('./InputDots', async (actual) => {
+  const m = await actual<typeof import('./InputDots')>();
+  return { ...m, InputDots: vi.fn(m.InputDots) };
+});
 
 afterEach(() => {
   signOut('user');
@@ -141,6 +148,10 @@ describe('StreamTable', () => {
     }),
     row('cam5', { state: 'backoff', status: status('cam5', { state: 'backoff', since: null, active_input: -1 }) }),
     row('cam6', { state: 'stopped', status: status('cam6', { state: 'stopped', since: null, active_input: -1 }) }),
+    row('cam7', {
+      state: 'starting',
+      status: status('cam7', { state: 'starting', since: '2026-12-07T08:00:00Z', active_input: -1 }),
+    }),
   ];
   const tr = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
   const cell = (name: string, cls: string) => tr(name).querySelector(`td.${cls}`) as HTMLElement;
@@ -154,10 +165,12 @@ describe('StreamTable', () => {
     expect(state).toHaveTextContent('no input');
     expect(within(state).getByText('Exhausted')).toBeInTheDocument();
     expect(state.querySelector('.badge.bg-red-lt')).not.toBeNull();
-    const up = within(state).getByText('up 3 h 12 min');
+    // Up only while running: a stream with no input in use is not up, whatever its generation's age.
+    expect(state).not.toHaveTextContent(/\bup /);
+    const up = within(cell('cam3', 'st-state')).getByText('up 3 h 12 min');
     expect(up).toHaveAttribute('title', `Up since ${formatDateTime('2026-12-07T08:00:00Z')}`);
-    expect(cell('cam3', 'st-state')).toHaveTextContent('up 3 h 12 min');
     expect(cell('cam3', 'st-state').querySelector('.bg-red-lt, .bg-yellow-lt')).toBeNull();
+    expect(cell('cam7', 'st-state')).toHaveTextContent(/^starting$/);
     expect(cell('cam5', 'st-state')).toHaveTextContent('between runs');
     // A stopped stream is not between runs: the lamp says it all.
     expect(cell('cam6', 'st-state')).toHaveTextContent(/^stopped$/);
@@ -194,12 +207,23 @@ describe('StreamTable', () => {
     expect(dead.querySelector('.input-dot[data-failed]')).not.toBeNull();
   });
 
-  it('a refresh with a new status object but the same values keeps the row elements; a new error renders it', async () => {
+  it('a refresh with a new status object but the same values does not render the row again; a new error does', async () => {
     await signInAs('viewer');
     const { rerender } = renderUi(<StreamTable rows={healthRows} />);
-    const before = tr('cam3');
+    // Renders of cam3's row, counted through its input dots (each render of the row renders them).
+    const renders = () => vi.mocked(InputDots).mock.calls.filter(([p]) => p.status.name === 'cam3').length;
+    const before = renders();
+    expect(before).toBeGreaterThan(0);
     rerender(<StreamTable rows={healthRows.map((r) => ({ ...r, status: r.status && structuredClone(r.status) }))} />);
-    expect(tr('cam3')).toBe(before);
+    expect(renders()).toBe(before);
+    rerender(
+      <StreamTable
+        rows={healthRows.map((r) =>
+          r.name === 'cam3' && r.status ? { ...r, status: { ...r.status, since: '2026-12-07T09:00:00Z' } } : r,
+        )}
+      />,
+    );
+    expect(renders()).toBe(before + 1);
     rerender(
       <StreamTable
         rows={healthRows.map((r) =>

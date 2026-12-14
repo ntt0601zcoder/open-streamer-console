@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { consoleUrl, creds, expect, go, menu, mode, serverAddress, streams, test } from './fixtures';
 
 /**
@@ -18,14 +18,69 @@ async function noSeriousViolation(page: Page, what: string): Promise<void> {
   expect(bad, `axe on ${what}`).toEqual([]);
 }
 
-/** Each page by its route, and what shows once it has loaded. */
-const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<void>; ready: (p: Page) => Locator }[] = [
+type StatusDoc = Record<string, unknown> & { name: string };
+
+/** No input in use, and the only input's failure in last_error: the console marks it Exhausted. */
+const exhausted = (s: StatusDoc): StatusDoc => ({
+  ...s,
+  state: 'no_input',
+  active_input: -1,
+  last_error: 'input 0: connection refused',
+  last_error_at: new Date().toISOString(),
+});
+/** Running on its second input, a backup: the console marks it Degraded. */
+const degraded = (s: StatusDoc): StatusDoc => ({ ...s, state: 'running', active_input: 1 });
+
+/**
+ * Answers the status reads at path with the server's own answer, each
+ * stream's entry changed by its function in edit: so the labels show at
+ * once, without making a stream fail on the server (a stream PUT here
+ * would race config.spec's whole-config ETag).
+ */
+async function relabel(p: Page, path: string, edit: Record<string, (s: StatusDoc) => StatusDoc>): Promise<void> {
+  await p.route(
+    (url) => url.pathname === path,
+    async (route: Route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as StatusDoc & { streams?: StatusDoc[] };
+      const one = (s: StatusDoc) => edit[s.name]?.(s) ?? s;
+      const list = body.streams;
+      await route.fulfill({ response: res, json: list === undefined ? one(body) : { streams: list.map(one) } });
+    },
+  );
+}
+
+/** Each page by its route, and what shows once it has loaded; before sets up routes before it is opened. */
+const PAGES: {
+  name: string;
+  path: () => string;
+  before?: (p: Page) => Promise<void>;
+  open?: (p: Page) => Promise<void>;
+  ready: (p: Page) => Locator;
+}[] = [
   { name: 'the dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
   {
     name: 'the stream list',
     path: () => '/streams',
     // A row with its health cells (Task 8a): the input dots come with the first status read.
     ready: (p) => p.getByRole('table', { name: 'Streams' }).locator('td.st-input .input-dots').first(),
+  },
+  {
+    // Labelled rows (Task 8a): Exhausted and Degraded badges, the failed dot and the part chip.
+    name: 'the stream list with Exhausted and Degraded rows',
+    path: () => '/streams',
+    before: (p) => relabel(p, '/api/v1/status', { [streams.open()]: exhausted, [streams.edit()]: degraded }),
+    ready: (p) =>
+      p
+        .getByRole('table', { name: 'Streams' })
+        .locator(`tr[data-name="${streams.edit()}"] td.st-state`)
+        .getByText('Degraded'),
+  },
+  {
+    name: 'an Exhausted stream page',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => relabel(p, `/api/v1/streams/${streams.open()}/status`, { [streams.open()]: exhausted }),
+    ready: (p) => p.locator('.sd-meta').getByText('Exhausted'),
   },
   {
     name: 'the open stream',
@@ -136,6 +191,7 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
 
 for (const pg of PAGES) {
   test(`axe: ${pg.name}`, async ({ page }, testInfo) => {
+    await pg.before?.(page);
     await go(page, pg.path());
     // The theme follows the system's: this project's color scheme.
     const dark = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);

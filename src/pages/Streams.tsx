@@ -24,14 +24,16 @@ export function Streams() {
   const streams = useStreams(LIVE);
   const statuses = useStatuses(LIVE);
   const memos = useInputMemos();
-  // Each read is noted in the input memory the stream page shares (health.ts): noting is
-  // idempotent, so doing it while rendering is safe.
+  // Each read is noted in the input memory the stream page shares (health.ts), with its time,
+  // so a cached read shown again on remount is older than the page's and changes nothing.
+  // Noting is idempotent, so doing it while rendering is safe.
+  const at = statuses.dataUpdatedAt;
   const rows = useMemo(
     () =>
       streams.data !== undefined && statuses.data !== undefined
-        ? buildRows(streams.data, statuses.data.streams, memos.note)
+        ? buildRows(streams.data, statuses.data.streams, (st) => memos.note(st, at))
         : undefined,
-    [streams.data, statuses.data, memos.note],
+    [streams.data, statuses.data, memos, at],
   );
   const error = streams.error ?? statuses.error;
   const retry = () => {

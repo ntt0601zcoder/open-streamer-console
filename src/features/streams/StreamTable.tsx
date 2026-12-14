@@ -117,11 +117,16 @@ function sameRow(a: StreamRow, b: StreamRow): boolean {
 
 const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
 
-/** The State cell's second line: how long it has been up, or between runs; nothing when stopped. */
+/**
+ * The State cell's second line: how long it has been up while running, or
+ * between runs; nothing when stopped, nor while a generation waits for an
+ * input (starting, no input), which is not up.
+ */
 function Uptime({ r, now }: { r: StreamRow; now: Date }) {
   const st = r.status;
   if (st === undefined || r.state === 'stopped' || r.state === 'disabled') return null;
   if (st.since === null) return <div className="st-sub text-secondary">between runs</div>;
+  if (r.state !== 'running') return null;
   return (
     <div className="st-sub text-secondary">
       <time

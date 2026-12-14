@@ -62,8 +62,8 @@ export function StreamDetail({ name }: { name: string }) {
   const resolved = useResolved(name);
   const status = useStatus(name, LIVE);
   const memos = useInputMemos();
-  // Noting a read is idempotent, so it may run in render.
-  const memo = status.data === undefined ? undefined : memos.note(status.data);
+  // Noting a read (with its time) is idempotent, so it may run in render.
+  const memo = status.data === undefined ? undefined : memos.note(status.data, status.dataUpdatedAt);
   const live: LiveRead = {
     status: status.data,
     at: status.dataUpdatedAt,
@@ -125,7 +125,7 @@ function StreamsLink() {
 
 /**
  * The page header: the name, then the lamp, Exhausted or Degraded, how
- * long it has been up, the Runtime badge and the template; the role's actions at the end, with the
+ * long it has been up (while running only), the Runtime badge and the template; the role's actions at the end, with the
  * DVR link first when the stream records and the role may open that page.
  */
 function Head({
@@ -172,7 +172,7 @@ function Head({
       <div className="sd-meta">
         <StatusLamp state={state} />
         {state !== 'disabled' && <HealthBadge health={health} />}
-        {since !== null && since !== undefined && state !== 'disabled' && (
+        {since !== null && since !== undefined && state === 'running' && (
           <span className="badge sd-uptime" title={`Up since ${formatDateTime(since)}`}>
             {`up ${formatSince(since)}`}
           </span>

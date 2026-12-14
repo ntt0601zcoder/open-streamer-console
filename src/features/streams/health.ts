@@ -43,32 +43,50 @@ export function partOf(lastError: string): { part: string | null; text: string }
   return { part: null, text: redactText(lastError) };
 }
 
-/** What the console has seen of a stream's inputs failing: inputs is status.inputs joined by \n (redacted URLs). */
+/**
+ * What the console has seen of a stream's inputs failing: inputs is
+ * status.inputs joined by \n (redacted URLs); at is the time of the latest
+ * read noted (a query's dataUpdatedAt), when the caller gave one.
+ */
 export interface InputMemo {
   inputs: string;
   failed: readonly number[];
+  at?: number;
 }
 
 /**
- * The memo after one more read of s. It starts again when there is none,
- * when the inputs changed, or when an input is in use; then the input that
- * s.last_error names (when it is one of s.inputs) is added once. While an
- * input is in use, the memo holds at most the input the last error names
- * (the one that failed over), so a backup that then fails makes the stream
- * Exhausted at that read. The same
- * read twice gives the same memo, so this may run in render.
+ * The memo after one more read of s, made at time at (a query's
+ * dataUpdatedAt). A read older than the last one noted changes nothing: a
+ * cached read shown again on remount must not undo what later reads saw.
+ * The memo starts again when there is none, when the inputs changed, or
+ * when an input is in use; then the input that s.last_error names (when it
+ * is one of s.inputs) is added once, unless it is the input in use. The
+ * server keeps an input's error after that input recovers, so while it is
+ * in use its error is old news; the input a failover left (another index)
+ * is kept, so a backup that then fails makes the stream Exhausted at that
+ * read. The same read twice gives the same memo, so this may run in
+ * render.
  */
-export function noteStatus(memo: InputMemo | undefined, s: Status): InputMemo {
+export function noteStatus(memo: InputMemo | undefined, s: Status, at?: number): InputMemo {
+  if (memo?.at !== undefined && at !== undefined && at < memo.at) return memo;
   const inputs = s.inputs.join('\n');
+  const when = at ?? memo?.at;
   let next: InputMemo =
     memo === undefined || memo.inputs !== inputs || s.active_input >= 0 ? { inputs, failed: [] } : memo;
   const n = inputOf(s.last_error);
-  if (n !== null && n < s.inputs.length && !next.failed.includes(n)) next = { inputs, failed: [...next.failed, n] };
+  if (n !== null && n < s.inputs.length && n !== s.active_input && !next.failed.includes(n))
+    next = { inputs, failed: [...next.failed, n] };
+  if (when !== undefined && next.at !== when) next = { ...next, at: when };
   return memo !== undefined && sameMemo(memo, next) ? memo : next;
 }
 
 function sameMemo(a: InputMemo, b: InputMemo): boolean {
-  return a.inputs === b.inputs && a.failed.length === b.failed.length && a.failed.every((v, i) => v === b.failed[i]);
+  return (
+    a.inputs === b.inputs &&
+    a.at === b.at &&
+    a.failed.length === b.failed.length &&
+    a.failed.every((v, i) => v === b.failed[i])
+  );
 }
 
 /** The failed inputs memo holds for s's inputs; [] for another set of inputs or none. */
@@ -124,8 +142,11 @@ export function forgetInputMemos(): void {
 }
 
 export interface InputMemos {
-  /** Notes s for the stream named s.name and returns its memo. Idempotent, so it may run in render. */
-  note(s: Status): InputMemo;
+  /**
+   * Notes s, read at time at (its query's dataUpdatedAt), for the stream
+   * named s.name and returns its memo. Idempotent, so it may run in render.
+   */
+  note(s: Status, at?: number): InputMemo;
 }
 
 /** The input memory of the signed-in user on the current server; the same object while they stay. */
@@ -134,9 +155,9 @@ export function useInputMemos(): InputMemos {
   const prefix = session === null ? '' : `${session.server.url}\n${session.user}\n`;
   return useMemo(
     () => ({
-      note(s: Status) {
+      note(s: Status, at?: number) {
         const key = prefix + s.name;
-        const memo = noteStatus(MEMOS.get(key), s);
+        const memo = noteStatus(MEMOS.get(key), s, at);
         MEMOS.set(key, memo);
         return memo;
       },

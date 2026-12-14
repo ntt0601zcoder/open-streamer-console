@@ -1,9 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { POLL_MS } from '../api/queries';
+import { POLL_MS, type Status } from '../api/queries';
 import { signOut } from '../api/session';
-import { forgetInputMemos } from '../features/streams/health';
+import { forgetInputMemos, useInputMemos } from '../features/streams/health';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { status, streamList } from '../test/streams';
@@ -13,6 +13,13 @@ afterEach(() => {
   signOut('user');
   forgetInputMemos();
 });
+
+/** The stream page, as far as the input memory goes: it notes its own reads, with their time. */
+function PageReads({ reads, at }: { reads: Status[]; at: number }) {
+  const memos = useInputMemos();
+  for (const r of reads) memos.note(r, at);
+  return <p>the stream page</p>;
+}
 
 describe('Streams', () => {
   it('joins /streams and the one /status read, runtime streams included', async () => {
@@ -95,6 +102,36 @@ describe('Streams', () => {
     await waitFor(() => expect(row()).toHaveTextContent('No input in use · 1 of 2 failed'));
     expect(row()).not.toHaveTextContent('Exhausted');
     await client.refetchQueries();
+    await waitFor(() => expect(row()).toHaveTextContent('Exhausted'));
+    expect(row()).toHaveTextContent('No input in use · 2 of 2 failed');
+  });
+
+  it("a cached read the list shows again is older than the stream page's reads: it does not wipe the memory", async () => {
+    await signInAs('viewer');
+    const two = ['rtmp://a.example/x', 'rtmp://b.example/y'];
+    const fail = (n: number) =>
+      status('cam1', { state: 'no_input', active_input: -1, inputs: two, last_error: `input ${n}: refused` });
+    const running = status('cam1', { state: 'running', active_input: 0, inputs: two });
+    let n = 0;
+    mockFetch((url) => {
+      if (url.endsWith('/api/v1/streams')) return json(200, streamList([{ name: 'cam1' }]));
+      if (url.endsWith('/api/v1/status')) return json(200, { streams: [n++ === 0 ? running : fail(1)] });
+      return json(404, { error: { code: 'not_found', message: 'no' } });
+    });
+    const view = renderUi(<Streams />);
+    const row = () => screen.getByRole('link', { name: 'cam1' }).closest('tr') as HTMLElement;
+    await waitFor(() => expect(row()).toHaveTextContent('Input 1 of 2'));
+    const listAt = view.client
+      .getQueryCache()
+      .getAll()
+      .find((q) => q.queryKey.at(-1) === 'status')?.state.dataUpdatedAt as number;
+    expect(listAt).toBeGreaterThan(0);
+    // On the page, after the list's read, both inputs are seen failing.
+    view.rerender(<PageReads reads={[fail(0), fail(1)]} at={listAt + 1} />);
+    await screen.findByText('the stream page');
+    await new Promise((r) => setTimeout(r, 5));
+    // Back on the list: its cached read (running on input 1, from before) shows first, then a new read.
+    view.rerender(<Streams />);
     await waitFor(() => expect(row()).toHaveTextContent('Exhausted'));
     expect(row()).toHaveTextContent('No input in use · 2 of 2 failed');
   });

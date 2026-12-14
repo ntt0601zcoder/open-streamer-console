@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { POLL_MS } from '../api/queries';
+import { feedState, setFeedState } from '../api/freshness';
+import { POLL_MS, SAFETY_POLL_MS } from '../api/queries';
 import { signOut } from '../api/session';
 import { recordsDvr } from '../features/play/dvrWindow';
 import { forgetInputMemos } from '../features/streams/health';
@@ -233,9 +234,43 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     one.unmount();
 
     fakeServer({ status: status('cam1', { template: 'cams', since: null, state: 'backoff' }) });
+    const two = renderUi(<StreamDetail name="cam1" />);
+    await screen.findByRole('region', { name: 'Now' });
+    expect(screen.queryByText(/^up /)).toBeNull();
+    two.unmount();
+
+    // Up only while running: a generation still starting (its inputs dead from the start) is not up.
+    fakeServer({ status: status('cam1', { template: 'cams', state: 'starting', active_input: -1 }) });
     renderUi(<StreamDetail name="cam1" />);
     await screen.findByRole('region', { name: 'Now' });
     expect(screen.queryByText(/^up /)).toBeNull();
+  });
+
+  it('relative times on the page follow the clock: every live read redraws them, 30 s apart at most with the feed open', async () => {
+    await signInAs('viewer');
+    const was = feedState();
+    setFeedState('open');
+    try {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(new Date('2026-12-07T11:12:00Z'));
+      fakeServer({
+        status: status('cam1', {
+          template: 'cams',
+          last_error: 'transcoder: exited 1',
+          last_error_at: '2026-12-07T11:07:00Z',
+        }),
+      });
+      renderUi(<StreamDetail name="cam1" />);
+      expect(await screen.findByText('up 3 h 12 min')).toBeInTheDocument();
+      const now = screen.getByRole('region', { name: 'Now' });
+      expect(within(now).getByText('5 min ago')).toBeInTheDocument();
+      // The same status read again (the safety poll): nothing in it changed, yet the times move on.
+      await act(() => vi.advanceTimersByTimeAsync(SAFETY_POLL_MS * 2));
+      expect(await screen.findByText('up 3 h 13 min')).toBeInTheDocument();
+      expect(within(now).getByText('6 min ago')).toBeInTheDocument();
+    } finally {
+      setFeedState(was);
+    }
   });
 
   it('the header shows Degraded beside the lamp for a stream running on input 2', async () => {

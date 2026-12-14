@@ -81,6 +81,32 @@ describe('noteStatus', () => {
       noteStatus(memo, st({ state: 'no_input', active_input: -1, inputs: other, last_error: 'transcoder: x' })),
     ).toEqual({ inputs: other.join('\n'), failed: [] });
   });
+
+  it('a failure of the input now in use is not kept: it recovered, so a later transcoder failure is not Exhausted', () => {
+    // The server keeps "input 0: …" after the input recovers (only an edit of the inputs clears it).
+    const blip = st({ state: 'running', active_input: 0, last_error: 'input 0: blip', last_error_at: AT });
+    expect(noteStatus(undefined, blip).failed).toEqual([]);
+    const down = st({ state: 'backoff', active_input: -1, since: null, last_error: 'transcoder: exited 1' });
+    expect(reads(blip, down)?.failed).toEqual([]);
+    expect(healthOf(down, reads(blip, down)).label).toBeNull();
+    // On the backup after a failover, the backup's own old failure is not kept either; the first input's is.
+    const back = st({ state: 'running', active_input: 1, inputs: two, last_error: 'input 1: blip' });
+    expect(noteStatus(undefined, back).failed).toEqual([]);
+    const over = st({ state: 'running', active_input: 1, inputs: two, last_error: 'input 0: refused' });
+    expect(noteStatus(undefined, over).failed).toEqual([0]);
+  });
+
+  it('a read older than the last one noted changes nothing, so a cached read shown on remount keeps the memo', () => {
+    const failing = st({ state: 'no_input', active_input: -1, inputs: two, last_error: 'input 0: refused' });
+    const both = noteStatus(noteStatus(undefined, failing, 100), { ...failing, last_error: 'input 1: eof' }, 200);
+    expect(both.failed).toEqual([0, 1]);
+    const running = st({ state: 'running', active_input: 0, inputs: two });
+    // A read from before (a list's cached /status) is ignored; the same read again gives the same object.
+    expect(noteStatus(both, running, 150)).toBe(both);
+    expect(noteStatus(both, { ...failing, last_error: 'input 1: eof' }, 200)).toBe(both);
+    // A newer read counts.
+    expect(noteStatus(both, running, 300).failed).toEqual([]);
+  });
 });
 
 describe('healthOf', () => {
