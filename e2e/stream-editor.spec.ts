@@ -192,6 +192,9 @@ test.describe('the stream editor', () => {
     // 11: the empty header row is refused at Save; nothing is sent.
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(summary(page)).toContainText('Give the header a name, or remove the row.');
+    const hname2 = headers1.getByRole('textbox', { name: 'Header name 2' });
+    await expect(hname2).toHaveAttribute('aria-invalid', 'true');
+    await expect(hname2).toHaveAccessibleDescription(/Give the header a name, or remove the row\./);
     await expect(review(page)).toHaveCount(0);
     expect(puts()).toBe(2);
 
@@ -202,9 +205,13 @@ test.describe('the stream editor', () => {
     await expect(review(page)).toContainText('SRT passphrase: set');
     await expect(review(page)).toContainText('Input 1, header X-Osc: added');
     expect(await holdsSecret(review(page), [V1, V2, V3]), 'a secret in the review').toBe(false);
+    expect(await holdsSecret(page.locator('html'), [V1, V2, V3]), 'a secret on the page at the review').toBe(false);
     await review(page).getByRole('button', { name: 'Confirm save' }).click();
     await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
     expect(puts()).toBe(3);
+    // The form re-renders from the saved record: the secrets are masks now, and the typed values are gone.
+    await expect(page.getByLabel('SRT passphrase')).toHaveValue('xxxxx');
+    expect(await holdsSecret(page.locator('html'), [V1, V2, V3]), 'a secret on the page after a save').toBe(false);
 
     // 13: after a reload the secrets show as xxxxx, nowhere as typed.
     await page.reload();
@@ -224,7 +231,7 @@ test.describe('the stream editor', () => {
     await expect(page.getByRole('textbox', { name: 'Seconds between shots' })).toHaveValue('30');
     await expect(page.getByRole('textbox', { name: 'Height (px)' })).toHaveValue('240');
     await expect(page.getByRole('textbox', { name: 'JPEG quality' })).toHaveValue('70');
-    expect(await holdsSecret(page.locator('body'), [V1, V2, V3]), 'a secret on the page').toBe(false);
+    expect(await holdsSecret(page.locator('html'), [V1, V2, V3]), 'a secret on the page').toBe(false);
 
     // 14: a second save sends the masks back: the stored secrets stay.
     await page.getByRole('textbox', { name: 'JPEG quality' }).fill('71');
@@ -232,6 +239,10 @@ test.describe('the stream editor', () => {
     await review(page).getByRole('button', { name: 'Confirm save' }).click();
     await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
     expect(puts()).toBe(4);
+    await expect(page.getByRole('textbox', { name: 'JPEG quality' })).toHaveValue('71');
+    expect(await holdsSecret(page.locator('html'), [V1, V2, V3]), 'a secret on the page after a second save').toBe(
+      false,
+    );
 
     // 15: the server agrees, and echoes no secret.
     const res8c = await otherEditor.get(`/api/v1/streams/${name}`);
