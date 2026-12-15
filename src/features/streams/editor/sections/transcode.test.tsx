@@ -1,9 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Stream } from '../../../../api/queries';
 import { signOut } from '../../../../api/session';
-import { findReview, openEditor, saveAndConfirm } from '../../../../test/editor';
+import { findReview, openEditor, saveAndConfirm, testModel } from '../../../../test/editor';
 import { json } from '../../../../test/http';
+import { fromDoc } from '../draft';
+import { TranscoderSection } from './Transcoder';
 
 vi.mock('../../../../ui/CodeEditor', () => import('../../../../test/editorMocks').then((m) => m.codeEditor));
 vi.mock('../../../../ui/DiffView', () => import('../../../../test/editorMocks').then((m) => m.diffView));
@@ -141,6 +143,28 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     await saveAndConfirm(u);
     await waitFor(() => expect(srv.puts).toHaveLength(1));
     expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [] });
+  });
+
+  it('a ladder inherited as none says the stream is passed through; an inherited ladder that the console could not read says nothing', async () => {
+    const raw: Stream = { name: 'cam1', template: 'cams', inputs: [{ url: 'x' }] };
+    const first = await openEditor({ raw, resolved: raw });
+    expect(region('Transcoder')).toHaveTextContent('No renditions: the stream is passed through.');
+    first.unmount();
+    signOut('user');
+
+    render(<TranscoderSection model={testModel({ base: raw, draft: fromDoc(raw), resolved: undefined })} />);
+    expect(rungs()).toHaveLength(0);
+    expect(region('Transcoder')).not.toHaveTextContent('passed through');
+    expect(region('Transcoder')).not.toHaveTextContent("the template's ladder is not used");
+  });
+
+  it('the Advanced options under the ladder are one closed details holding the rebuild hint', async () => {
+    await openOwn({ renditions: [hd] });
+    const adv = within(region('Transcoder')).getByText('Advanced options').closest('details') as HTMLDetailsElement;
+    expect(adv.open).toBe(false);
+    expect(adv.querySelector('.editor-adv-body')).toHaveTextContent(
+      'Changing the ladder or the audio rebuilds the stream: its viewers reconnect.',
+    );
   });
 
   it("after Move rendition 2 up, rung 1's details are open if rung 2's were, and focus is on Move rendition 1 down", async () => {

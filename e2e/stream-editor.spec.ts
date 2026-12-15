@@ -295,6 +295,11 @@ test.describe('the stream editor', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await reviewLoaded(page);
     expect(puts()).toBe(4);
+    // The review lists the rung and the watermark; the stream is disabled, so nothing restarts.
+    await expect(review(page)).toContainText('Rendition 1 added: sd');
+    await expect(review(page)).toContainText('Text: None → osc %H:%M');
+    await expect(review(page)).toContainText('It stays disabled');
+    await expect(review(page)).not.toContainText('The transcoder restarts.');
     await review(page).getByRole('button', { name: 'Confirm save' }).click();
     await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
     expect(puts()).toBe(5);
@@ -305,6 +310,9 @@ test.describe('the stream editor', () => {
     await expect(tc.locator('summary').filter({ hasText: 'sd · 480p · 1200 kbit/s' })).toBeVisible();
     await expect(wm.getByRole('textbox', { name: 'Text' })).toHaveValue('osc %H:%M');
     await expect(wm.getByRole('radio', { name: 'Bottom right' })).toBeChecked();
+    await expect(wm.getByRole('textbox', { name: 'Opacity (%)' })).toHaveValue('60');
+    await expect(tc.getByRole('textbox', { name: 'Audio bitrate (kbit/s)' })).toHaveValue('128');
+    await expect(tc.getByRole('combobox', { name: 'Channels' })).toHaveValue('2');
     const doc8d = (await otherEditor.get(`/api/v1/streams/${name}`)).data as { transcode?: unknown };
     expect(doc8d.transcode).toEqual({
       renditions: [{ label: 'sd', height: 480, bitrate_kbps: 1200, encoder: 'x264' }],

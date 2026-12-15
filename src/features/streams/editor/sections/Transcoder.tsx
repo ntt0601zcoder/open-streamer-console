@@ -31,6 +31,9 @@ const A = 'transcode.audio' as const;
 export const LADDER_REBUILDS = 'Changing the ladder or the audio rebuilds the stream: its viewers reconnect.';
 export const AUDIO_PASSES = "No transcoder: the source's audio passes as it comes. Add a rendition to set the audio.";
 
+const PASSTHROUGH = 'No renditions: the stream is passed through.';
+const NO_TEMPLATE_LADDER = "No ladder: the template's ladder is not used.";
+
 const AUDIO_OFF: AudioDraft = { copy: false, bitrate: '', channels: '', sample_rate: '' };
 
 const PRESET_OPTIONS = [
@@ -107,10 +110,17 @@ export function TranscoderSection({ model }: { model: EditorModel }) {
       <CardAlert text={errAt(model, 'transcode')} />
       <Ladder model={model} />
       <AudioBlock model={model} />
-      <p className="rebuild-hint m-0">
-        <Icon name="warn" size={14} />
-        {LADDER_REBUILDS}
-      </p>
+      <details className="editor-adv">
+        <summary>
+          <span>Advanced options</span>
+        </summary>
+        <div className="editor-adv-body">
+          <p className="rebuild-hint m-0">
+            <Icon name="warn" size={14} />
+            {LADDER_REBUILDS}
+          </p>
+        </div>
+      </details>
     </SectionCard>
   );
 }
@@ -160,6 +170,11 @@ function Ladder({ model }: { model: EditorModel }) {
   };
 
   const ownEmpty = Array.isArray(unitOf(model.draft, R)) && rows.length === 0;
+  // Passthrough is said only of a ladder known to be empty: an unknown one (a new stream with a
+  // template typed, or /resolved unread) comes from the template, which may have a ladder.
+  const eff = model.shown(R);
+  const none =
+    ownEmpty && model.template !== '' ? NO_TEMPLATE_LADDER : eff.known && noRungs(eff.value) ? PASSTHROUGH : null;
   return (
     <div className="editor-sub">
       <h3 className="editor-sub-title">Renditions</h3>
@@ -170,13 +185,7 @@ function Ladder({ model }: { model: EditorModel }) {
           <p className="field-hint m-0">
             Each rendition is served as <code>{'<name>_<label>'}</code>. No rendition: the source is served as it comes.
           </p>
-          {rows.length === 0 && (
-            <p className="text-secondary m-0">
-              {ownEmpty && model.template !== ''
-                ? "No ladder: the template's ladder is not used."
-                : 'No renditions: the stream is passed through.'}
-            </p>
-          )}
+          {rows.length === 0 && none !== null && <p className="text-secondary m-0">{none}</p>}
           {rows.length > 0 && (
             <ol className="editor-rows list-unstyled">
               {rows.map((r, i) => (

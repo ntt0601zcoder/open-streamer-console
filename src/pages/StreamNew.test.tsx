@@ -210,6 +210,18 @@ describe('StreamNew', { timeout: 15_000 }, () => {
     expect(screen.queryByRole('button', { name: /^Reset to template/ })).toBeNull();
   });
 
+  it('the Transcoder says the stream is passed through only while its ladder is known: a template typed leaves it to the template', async () => {
+    await signInAs('editor');
+    server();
+    await openNew('/new-stream');
+    const tr = screen.getByRole('region', { name: 'Transcoder' });
+    expect(tr).toHaveTextContent('No renditions: the stream is passed through.');
+    await userEvent.setup().type(screen.getByRole('combobox', { name: 'Template' }), 'cams');
+    expect(within(tr).getAllByText('Left alone, this comes from cams.').length).toBeGreaterThan(0);
+    expect(tr).not.toHaveTextContent('passed through');
+    expect(tr).not.toHaveTextContent("the template's ladder is not used");
+  });
+
   it('the name is probed at both presses: taken between them, the review closes with the taken banner and no PUT', async () => {
     await signInAs('editor');
     let taken = false;
