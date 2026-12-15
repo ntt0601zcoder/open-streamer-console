@@ -20,6 +20,14 @@ async function openEditor(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: `Edit ${name}` })).toBeVisible();
 }
 
+/** Save, then Confirm save in the review: the editor's two steps. */
+async function saveAndConfirm(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Review the save' });
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: 'Confirm save' }).click();
+}
+
 /** The editor's status while an edit is unsaved; "No unsaved changes" does not match. */
 const unsaved = (page: Page) => page.getByRole('status').filter({ hasText: /^Unsaved changes/ });
 
@@ -61,7 +69,7 @@ test.describe('the edit stream', () => {
     await openEditor(page, name);
     await page.getByRole('checkbox', { name: 'DASH', exact: true }).setChecked(!dash);
     await expect(unsaved(page)).toBeVisible();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await saveAndConfirm(page);
     await expect(page.getByText('Saved: applied as outputs')).toBeVisible();
     const after = await otherEditor.get(`/api/v1/streams/${name}`);
     expect(after.data.outputs?.dash === true).toBe(!dash);
@@ -85,7 +93,7 @@ test.describe('the edit stream', () => {
     const put = page.waitForResponse(
       (r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/v1/streams/${name}`),
     );
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await saveAndConfirm(page);
     expect((await put).status()).toBe(412);
     const merge = page.getByRole('dialog', { name: 'Changed since you opened it' });
     await expect(merge).toBeVisible();
@@ -108,6 +116,7 @@ test.describe('the edit stream', () => {
 
     await openStream(page, name);
     await openEditor(page, name);
+    await page.getByRole('button', { name: 'Edit as JSON' }).click();
     const editor = page.getByRole('textbox', { name: 'Stream document (JSON)' });
     for (const k of Object.keys(masked)) await expect(editor).toContainText(`"${k}": "xxxxx"`);
 
@@ -124,7 +133,7 @@ test.describe('the edit stream', () => {
     await page.keyboard.press('Backspace');
     await page.keyboard.type(String(next));
     await expect(editor).toContainText(`"timeout_sec": ${next}`);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await saveAndConfirm(page);
     await expect(page.getByText('Saved: applied as live')).toBeVisible();
 
     // The header is still there, masked: xxxxx sent back kept the stored value (the
@@ -135,7 +144,7 @@ test.describe('the edit stream', () => {
   });
 });
 
-test('turning DASH on for a stream that inherits outputs asks first, and keeps play_auth', async ({
+test('turning DASH on for a stream that inherits outputs says so in the review, and keeps play_auth', async ({
   page,
   otherEditor,
 }) => {
@@ -146,10 +155,12 @@ test('turning DASH on for a stream that inherits outputs asks first, and keeps p
   await openEditor(page, name);
   await page.getByRole('checkbox', { name: 'DASH', exact: true }).check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const ask = page.getByRole('dialog', { name: 'Stop inheriting outputs?' });
-  await expect(ask).toBeVisible();
-  await expect(ask).toContainText(`This stream will stop inheriting outputs from template ${raw.data.template}.`);
-  await ask.getByRole('button', { name: 'Save', exact: true }).click();
+  // The confirm is the review's Inheritance part (Task 8b): it says so before anything is sent.
+  const review = page.getByRole('region', { name: 'Review the save' });
+  await expect(review).toBeVisible();
+  await expect(review).toContainText(`This stream will stop inheriting outputs from template ${raw.data.template}.`);
+  await expect(review.getByRole('button', { name: 'Keep inheriting outputs' })).toBeVisible();
+  await review.getByRole('button', { name: 'Confirm save' }).click();
   await expect(page.getByText('Saved: applied as outputs')).toBeVisible();
 
   const resolved = await otherEditor.get(`/api/v1/streams/${name}/resolved`);

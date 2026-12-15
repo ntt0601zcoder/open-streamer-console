@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { errorsByField } from '../actions';
+import { FIELD_PATHS } from '../config/sections';
+import { fromDoc } from './draft';
+import { editorFields, FIELD_SPECS, formGaps, hasControl, labelOf, placeCheck, placeServerErrors } from './fields';
+
+describe('fields', () => {
+  it('FIELD_SPECS covers FIELD_PATHS exactly once each', () => {
+    expect(FIELD_SPECS.map((s) => s.path).sort()).toEqual([...FIELD_PATHS].sort());
+  });
+
+  it('every 8b spec has its control; 8c and 8d specs are listed with their task', () => {
+    const b = FIELD_SPECS.filter((s) => s.task === '8b').map((s) => s.path);
+    expect(b).toEqual([
+      'name',
+      'template',
+      'disabled',
+      'inputs[].url',
+      'inputs[].timeout_sec',
+      'layout',
+      'audio_language',
+      'outputs.hls',
+      'outputs.dash',
+      'outputs.httpts',
+      'outputs.rtmp',
+      'outputs.rtsp',
+      'outputs.srt',
+    ]);
+    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d']).toContain(s.task);
+    expect(FIELD_SPECS.find((s) => s.path === 'outputs.srt_passphrase')?.task).toBe('8c');
+    expect(FIELD_SPECS.find((s) => s.path === 'transcode.watermark.text')?.task).toBe('8d');
+  });
+
+  it('editorFields expands indexes for the document', () => {
+    const f = editorFields({ inputs: [{ url: 'a', headers: { 'X-Osc': 'v' } }, { url: 'b' }] });
+    expect(f).toContain('inputs.1.headers');
+    expect(f).toContain('inputs.0.headers.X-Osc');
+    expect(f).not.toContain('inputs.2.url');
+    expect(f).toContain('outputs.push');
+  });
+
+  it('errorsByField puts inputs[1].pids[0] on inputs.1.pids, outputs.push[0].url on outputs.push.0.url, and thumbnail: … on thumbnail', () => {
+    const doc = { inputs: [{ url: 'a' }, { url: 'b' }], outputs: { push: [{ url: 'rtmp://x' }] } };
+    const f = editorFields(doc);
+    expect(Object.keys(errorsByField(['stream "a": inputs[1].pids[0]: must be at most 8191'], f))).toEqual([
+      'inputs.1.pids',
+    ]);
+    expect(Object.keys(errorsByField(['stream "a": outputs.push[0].url: scheme not allowed'], f))).toEqual([
+      'outputs.push.0.url',
+    ]);
+    expect(Object.keys(errorsByField(['stream "a": thumbnail: interval_sec must be at least 1'], f))).toEqual([
+      'thumbnail',
+    ]);
+  });
+
+  it('placeCheck puts a watermark check on transcode.watermark, a thumbnail check on thumbnail, and another transcode check on transcode', () => {
+    expect(
+      placeCheck('transcode', 'stream "cam1": check: transcode: transcode: new: watermark: font "x" is not installed'),
+    ).toBe('transcode.watermark');
+    expect(
+      placeCheck('transcode', 'stream "cam1": check: transcode: transcode: new: thumbnail: height must be even'),
+    ).toBe('thumbnail');
+    expect(placeCheck('transcode', 'stream "cam1": check: transcode: no encoder nvenc on this host')).toBe('transcode');
+    expect(placeCheck('outputs.hls', 'whatever')).toBe('outputs.hls');
+    const { placed, unplaced } = placeServerErrors(
+      ['stream "cam1": check: transcode: transcode: new: thumbnail: height must be even', 'something else'],
+      { name: 'cam1' },
+    );
+    expect(Object.keys(placed)).toEqual(['thumbnail']);
+    expect(unplaced).toEqual(['something else']);
+  });
+
+  it('labelOf words a row key, and hasControl tells 8b controls from the rest', () => {
+    const d = fromDoc({ name: 'a', inputs: [{ url: 'a' }, { url: 'b' }] });
+    const id = d.inputs?.[1]?.id ?? '';
+    expect(labelOf(`inputs.@${id}.url`, d)).toBe('Input 2 URL');
+    expect(labelOf(`inputs.@${id}.timeout_sec`, d)).toBe('Input 2: Start limit (s)');
+    expect(labelOf('outputs', d)).toBe('Outputs');
+    expect(hasControl(`inputs.@${id}.url`, false)).toBe(true);
+    expect(hasControl('outputs.srt_passphrase', false)).toBe(false);
+    expect(hasControl('name', false)).toBe(false);
+    expect(hasControl('name', true)).toBe(true);
+  });
+
+  it('formGaps names unknown keys and wrong types', () => {
+    expect(
+      formGaps({ name: 'a', bogus: 1, inputs: [{ url: 'x', timeout_sec: 'abc' }], outputs: { hls: 'yes' } }),
+    ).toEqual({
+      unknown: ['bogus'],
+      types: { 'inputs.0.timeout_sec': 'Expected a whole number.', 'outputs.hls': 'Expected true or false.' },
+    });
+  });
+});

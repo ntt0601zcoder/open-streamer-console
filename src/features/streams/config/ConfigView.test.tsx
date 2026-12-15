@@ -90,6 +90,22 @@ describe('ConfigView', () => {
     expect(document.querySelector('[data-section="dvr"]')).toHaveClass('col-lg-6');
   });
 
+  it('an editor of a configured stream gets an Edit link on each card, to that section of the editor; a viewer and a runtime stream get none', async () => {
+    await signInAs('editor');
+    const r = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    for (const s of SECTIONS)
+      expect(
+        within(screen.getByRole('region', { name: s.title })).getByRole('link', { name: `Edit ${s.title}` }),
+      ).toHaveAttribute('href', `/streams/cam1/edit?section=${s.id}`);
+    r.unmount();
+    const rt = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime />);
+    expect(screen.queryByRole('link', { name: /^Edit / })).toBeNull();
+    rt.unmount();
+    await signInAs('viewer');
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    expect(screen.queryByRole('link', { name: /^Edit / })).toBeNull();
+  });
+
   it('every FIELD_PATHS entry has a row or a column', async () => {
     await signInAs('editor');
     const { container } = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);

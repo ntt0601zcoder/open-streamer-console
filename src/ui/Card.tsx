@@ -1,9 +1,10 @@
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, type Ref, useId } from 'react';
 
 /**
  * A Tabler card. A titled card is a region named by its title, so a screen
  * reader can jump between a page's cards. flush leaves out .card-body, for
- * a card-table table or tabs that run to the card's edges.
+ * a card-table table or tabs that run to the card's edges. focusableTitle
+ * lets a jump focus the title (tabIndex -1), and titleRef reaches it.
  */
 export function Card({
   title,
@@ -13,6 +14,8 @@ export function Card({
   flush = false,
   className,
   id,
+  titleRef,
+  focusableTitle = false,
   children,
 }: {
   title?: ReactNode;
@@ -22,6 +25,8 @@ export function Card({
   flush?: boolean;
   className?: string;
   id?: string;
+  titleRef?: Ref<HTMLHeadingElement>;
+  focusableTitle?: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -37,7 +42,7 @@ export function Card({
         <div className="card-header">
           <div>
             {title !== undefined && (
-              <H id={titleId} className="card-title">
+              <H id={titleId} className="card-title" ref={titleRef} tabIndex={focusableTitle ? -1 : undefined}>
                 {title}
               </H>
             )}

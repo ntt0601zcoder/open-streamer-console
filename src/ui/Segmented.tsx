@@ -1,4 +1,5 @@
-import { type KeyboardEvent, useRef } from 'react';
+import { type KeyboardEvent, useId, useRef } from 'react';
+import { Icon } from './icons';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -13,7 +14,8 @@ const PREV = new Set(['ArrowLeft', 'ArrowUp']);
  * A choice of one, drawn as Tabler's segmented control and built as the
  * APG radio group: one tab stop (the chosen option), arrows move and
  * select, wrapping and skipping disabled options, Home and End go to the
- * ends.
+ * ends. An error is shown under it as Field shows one, and describes the
+ * group.
  */
 export function Segmented<T extends string>({
   label,
@@ -21,13 +23,16 @@ export function Segmented<T extends string>({
   value,
   onChange,
   className,
+  error,
 }: {
   label: string;
   options: readonly SegmentedOption<T>[];
   value: T;
   onChange(v: T): void;
   className?: string;
+  error?: string;
 }) {
+  const errId = useId();
   const refs = useRef(new Map<T, HTMLButtonElement>());
   const enabled = options.filter((o) => o.disabled !== true);
   // With the value gone (or disabled), the first enabled option keeps the group reachable.
@@ -51,11 +56,13 @@ export function Segmented<T extends string>({
     move(next.value);
   };
 
-  return (
+  const group = (
     <div
       className={className === undefined ? 'nav nav-segmented' : `nav nav-segmented ${className}`}
       role="radiogroup"
       aria-label={label}
+      aria-describedby={error === undefined ? undefined : errId}
+      aria-invalid={error === undefined ? undefined : true}
       onKeyDown={onKeyDown}
     >
       {options.map((o) => {
@@ -80,6 +87,16 @@ export function Segmented<T extends string>({
           </button>
         );
       })}
+    </div>
+  );
+  if (error === undefined) return group;
+  return (
+    <div className="segmented-field" data-invalid>
+      {group}
+      <p className="field-error" id={errId}>
+        <Icon name="warn" size={14} />
+        {error}
+      </p>
     </div>
   );
 }

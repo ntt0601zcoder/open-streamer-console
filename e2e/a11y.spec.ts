@@ -99,10 +99,20 @@ const PAGES: {
     ready: (p) => p.getByRole('region', { name: 'As written' }),
   },
   {
-    // The provisional editor (Task 8b keeps this entry for the full editor).
+    // The full editor: the nav, the section cards and the save bar.
     name: 'the stream editor',
     path: () => `/streams/${streams.edit()}/edit`,
     ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
+  },
+  {
+    // Not confirmed: the page is left with the leave guard's Leave.
+    name: 'the stream editor, the review',
+    path: () => `/streams/${streams.edit()}/edit?section=outputs`,
+    open: async (p) => {
+      await p.getByRole('checkbox', { name: 'HTTP-TS' }).click();
+      await p.getByRole('button', { name: 'Save' }).click();
+    },
+    ready: (p) => p.getByRole('heading', { name: 'Review the save' }),
   },
   {
     // The protected stream's template turns SRT on with a passphrase.
@@ -148,6 +158,12 @@ const PAGES: {
     name: 'new stream',
     path: () => '/new-stream',
     ready: (p) => p.getByRole('heading', { level: 1, name: 'New stream' }),
+  },
+  {
+    name: 'new stream with errors',
+    path: () => '/new-stream',
+    open: (p) => p.getByRole('button', { name: 'Create stream' }).click(),
+    ready: (p) => p.getByText('Give the stream a name.').first(),
   },
   { name: 'sessions', path: () => '/sessions', ready: (p) => p.getByRole('table', { name: 'Sessions' }) },
   {

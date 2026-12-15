@@ -1,34 +1,29 @@
-import { type ReactNode, useState } from 'react';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { Link } from 'wouter';
 import { ApiError } from '../api/client';
-import { type Stream, useResolved, useStatus, useStream } from '../api/queries';
-import { JsonTab } from '../features/streams/JsonTab';
-import { EditorBar, EditorDialogs, useStreamEditor } from '../features/streams/SaveFlow';
-import { StreamForm } from '../features/streams/StreamForm';
+import { useResolved, useStatus, useStream } from '../api/queries';
 import { StreamGone } from '../features/streams/StreamGone';
-import { Card } from '../ui/Card';
 import { ErrorBanner } from '../ui/ErrorBanner';
 import { PageHeader } from '../ui/PageHeader';
 
-const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
+// The editor loads lazily (R-CN14's budget): only a page that edits a stream fetches it.
+const EditEditor = lazy(() => import('../features/streams/editor/Editors').then((m) => ({ default: m.EditEditor })));
 
-const JSON_BLOCKED = 'The JSON has an error: fix it, or undo it, before saving.';
+const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
 /** The way back to the stream's page, as the header's pretitle. */
 function Back({ name }: { name: string }) {
   return (
     <Link href={`/streams/${encodeURIComponent(name)}`} className="pretitle-link">
-      Stream <span className="font-monospace">{name}</span>
+      <span className="font-monospace">{name}</span>
     </Link>
   );
 }
 
 /**
- * Editing one stream (#/streams/<name>/edit, editors): the form and the
- * whole document as JSON, one draft between them, with one save bar.
- * A provisional page: Task 8b of the Tabler plan replaces it with the
- * full editor. A runtime stream has nothing to edit; a name with no stream
- * says so as the stream page does.
+ * Editing one stream (#/streams/<name>/edit, editors): the editor page
+ * (Task 8b) once the record and /resolved are read. A runtime stream has
+ * nothing to edit; a name with no stream says so as the stream page does.
  */
 export function StreamEdit({ name }: { name: string }) {
   const raw = useStream(name);
@@ -39,11 +34,23 @@ export function StreamEdit({ name }: { name: string }) {
   const gone = is404(raw.error) && (is404(status.error) || (status.data !== undefined && status.data.runtime !== true));
   const error = (!is404(raw.error) && raw.error) || (!is404(resolved.error) && resolved.error) || null;
 
+  const reading = (
+    <p className="text-secondary" aria-busy="true">
+      Reading the stream…
+    </p>
+  );
+  if (raw.data !== undefined && resolved.data !== undefined && !gone && !runtime && error === null)
+    return (
+      <Suspense fallback={<Shell name={name}>{reading}</Shell>}>
+        <EditEditor key={name} name={name} raw={raw.data.data} etag={raw.data.etag} resolved={resolved.data} />
+      </Suspense>
+    );
+
   let body: ReactNode;
   if (gone) body = <StreamGone name={name} />;
   else if (runtime)
     body = (
-      <p className="page-note">
+      <p className="text-secondary">
         A runtime stream has nothing to edit. Make it permanent on its page first.{' '}
         <Link href={`/streams/${encodeURIComponent(name)}`}>{`Open ${name}`}</Link>
       </p>
@@ -58,57 +65,17 @@ export function StreamEdit({ name }: { name: string }) {
         }}
       />
     );
-  else if (raw.data !== undefined && resolved.data !== undefined)
-    body = <Editor key={name} name={name} raw={raw.data.data} etag={raw.data.etag} resolved={resolved.data} />;
-  else
-    body = (
-      <p className="page-note" aria-busy="true">
-        Reading the stream…
-      </p>
-    );
+  else body = reading;
 
+  return <Shell name={name}>{body}</Shell>;
+}
+
+/** The page's header over what shows before the editor can. */
+function Shell({ name, children }: { name: string; children: ReactNode }) {
   return (
     <section className="os-page sd-editor">
       <PageHeader pretitle={<Back name={name} />} title={`Edit ${name}`} />
-      {body}
+      {children}
     </section>
-  );
-}
-
-function Editor({
-  name,
-  raw,
-  etag,
-  resolved,
-}: {
-  name: string;
-  raw: Stream;
-  etag: string | undefined;
-  resolved: Stream;
-}) {
-  const ed = useStreamEditor(name, raw, etag, resolved);
-  const [jsonError, setJsonError] = useState<string | null>(null);
-  return (
-    <>
-      <p className="editor-status" role="status">
-        {ed.dirty ? 'Unsaved changes' : 'No unsaved changes'}
-      </p>
-      <div className="row row-cards">
-        <div className="col-12">
-          <Card title="Settings" className="sd-form-card">
-            <StreamForm draft={ed.doc} onChange={ed.setDoc} raw={ed.base} resolved={resolved} errors={ed.fieldErrors} />
-          </Card>
-        </div>
-        <div className="col-12">
-          <Card title="JSON" className="sd-json-card">
-            <JsonTab ed={ed} onParseError={setJsonError} />
-          </Card>
-        </div>
-      </div>
-      <div className="card editor-dock">
-        <EditorBar ed={ed} onSave={() => ed.save(ed.doc)} blocked={jsonError === null ? undefined : JSON_BLOCKED} />
-      </div>
-      <EditorDialogs ed={ed} />
-    </>
   );
 }

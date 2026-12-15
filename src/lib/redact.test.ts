@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MASK, redactText, redactUrl, SECRET_NAMES, SECRET_PARTS, secretName } from './redact';
+import { MASK, redactText, redactTyped, redactUrl, SECRET_NAMES, SECRET_PARTS, secretName } from './redact';
 
 describe('redactUrl', () => {
   it('masks token= in a query', () => {
@@ -162,5 +162,102 @@ describe('redactText', () => {
     expect(redactText('name=cam1 limit=5')).toBe('name=cam1 limit=5');
     const once = redactText('token=abc, see rtmp://u:p@ss@h/x');
     expect(redactText(once)).toBe(once);
+  });
+});
+
+describe('redactTyped', () => {
+  it("an rtmp URL's stream key is cut to 2 characters: rtmp://h/live/abcdef reads rtmp://h/live/abxxxxx; a key of 2 characters reads xxxxx", () => {
+    expect(redactTyped('rtmp://h/live/abcdef')).toBe('rtmp://h/live/abxxxxx');
+    expect(redactTyped('rtmp://h/live/ab')).toBe('rtmp://h/live/xxxxx');
+  });
+
+  it('it is idempotent: rtmp://h/live/abxxxxx, rtmp://h/live/xxxxx and rtmp://h/live/=xxxxx are unchanged', () => {
+    for (const u of ['rtmp://h/live/abxxxxx', 'rtmp://h/live/xxxxx', 'rtmp://h/live/=xxxxx'])
+      expect(redactTyped(u)).toBe(u);
+  });
+
+  it('a typed key that ends in xxxxx is still cut: rtmp://h/live/S3cretKeyxxxxx reads rtmp://h/live/S3xxxxx', () => {
+    expect(redactTyped('rtmp://h/live/S3cretKeyxxxxx')).toBe('rtmp://h/live/S3xxxxx');
+  });
+
+  it('a nested rtmp URL in a query value hides its key: http://gw/f?url=rtmp://h/live/key reads http://gw/f?url=rtmp://h/live/kexxxxx', () => {
+    expect(redactTyped('http://gw/f?url=rtmp://h/live/key')).toBe('http://gw/f?url=rtmp://h/live/kexxxxx');
+  });
+
+  it('a percent-escaped nested rtmp URL is hidden whole: ?url=rtmp%3A%2F%2Fh%2Flive%2Fkey reads ?url=xxxxx', () => {
+    expect(redactTyped('http://gw/f?url=rtmp%3A%2F%2Fh%2Flive%2Fkey&a=1')).toBe('http://gw/f?url=xxxxx&a=1');
+  });
+
+  it('a percent-escaped nested URL of any scheme is hidden whole: ?cb=ftp%3A%2F%2Fu%3Apw%40h reads ?cb=xxxxx', () => {
+    expect(redactTyped('http://gw/f?cb=ftp%3A%2F%2Fu%3Apw%40h')).toBe('http://gw/f?cb=xxxxx');
+    // A bare :// with an @ after it, escaped or not, is hidden whole too.
+    expect(redactTyped('http://gw/f?cb=%3A%2F%2Fu%3Apw%40h')).toBe('http://gw/f?cb=xxxxx');
+    expect(redactTyped('http://gw/f?cb=://u:pw@h')).toBe('http://gw/f?cb=xxxxx');
+  });
+
+  it('a nested URL with a password in the path or the fragment is masked where it stands', () => {
+    const path = redactTyped('http://gw/f/rtsp://u:pw@cam/s');
+    expect(path).not.toContain('pw');
+    expect(path).toContain('http://gw/f/rtsp://');
+    const frag = redactTyped('http://gw/f#rtsp://u:pw@cam/s');
+    expect(frag).not.toContain('pw');
+    expect(frag).toContain('#rtsp://');
+  });
+
+  it('a URL nested deeper than 8 levels is hidden whole', () => {
+    let u = 'rtsp://u:pw@cam/s';
+    for (let i = 0; i < 9; i++) u = `http://g${i}/f?u=${u}`;
+    const out = redactTyped(u);
+    expect(out).not.toContain('pw');
+    expect(out).toContain(MASK);
+  });
+
+  it("rtsp:/user:pw@h/x?a=1 reads rtsp:xxxxx; rtsp://h/x and rtsp:?a and rtsp:#a are not rule 6's", () => {
+    expect(redactTyped('rtsp:/user:pw@h/x?a=1')).toBe('rtsp:xxxxx');
+    expect(redactTyped('rtsp://h/x')).toBe('rtsp://h/x');
+    expect(redactTyped('rtsp:?a')).toBe('rtsp:?a');
+    expect(redactTyped('rtsp:#a')).toBe('rtsp:#a');
+  });
+
+  it('rtsp:/user:pw@h/x reads rtsp:xxxxx', () => {
+    expect(redactTyped('rtsp:/user:pw@h/x')).toBe('rtsp:xxxxx');
+  });
+
+  it("rtmps+insecure and RTMP in capitals are cut too; an http URL's last segment is not", () => {
+    expect(redactTyped('rtmps+insecure://h/live/abcdef')).toBe('rtmps+insecure://h/live/abxxxxx');
+    expect(redactTyped('RTMP://h/live/abcdef')).toBe('RTMP://h/live/abxxxxx');
+    expect(redactTyped('http://h/live/abcdef')).toBe('http://h/live/abcdef');
+  });
+
+  it('streamid=publish:live/key reads streamid=publish:live/kexxxxx, raw and percent-escaped', () => {
+    expect(redactTyped('srt://h:9000?streamid=publish:live/key')).toBe('srt://h:9000?streamid=publish:live/kexxxxx');
+    expect(redactTyped('srt://h:9000?streamid=publish%3Alive%2Fkey')).toBe(
+      'srt://h:9000?streamid=publish%3Alive%2Fkexxxxx',
+    );
+  });
+
+  it("#!::r=live/key,m=publish cuts the r value's key; with m=request it does not", () => {
+    expect(redactTyped('srt://h:9000?streamid=#!::r=live/key,m=publish')).toBe(
+      'srt://h:9000?streamid=#!::r=live/kexxxxx,m=publish',
+    );
+    expect(redactTyped('srt://h:9000?streamid=#!::r=live/key,m=request')).toBe(
+      'srt://h:9000?streamid=#!::r=live/key,m=request',
+    );
+    expect(redactTyped('srt://h:9000?streamid=%23%21%3A%3Ar%3Dlive%2Fkey%2Cm%3Dpublish')).not.toContain('key%2C');
+  });
+
+  it('a URL with a network scheme that does not parse reads {scheme}://xxxxx', () => {
+    expect(redactTyped('rtmp://a b/live/key')).toBe('rtmp://xxxxx');
+    expect(redactTyped('http://exa mple/x?token=t')).toBe('http://xxxxx');
+  });
+
+  it('a password and a token= pair are masked as redactUrl masks them', () => {
+    expect(redactTyped('rtsp://u:pw@h/s?token=abc')).toBe(redactUrl('rtsp://u:pw@h/s?token=abc'));
+    expect(redactTyped('rtsp://u:pw@h/s?token=abc')).not.toMatch(/pw|abc/);
+  });
+
+  it('a VOD input and a plain URL come back as typed', () => {
+    expect(redactTyped('movies://clips/a.mp4')).toBe('movies://clips/a.mp4');
+    expect(redactTyped('http://127.0.0.1:9/osc.m3u8')).toBe('http://127.0.0.1:9/osc.m3u8');
   });
 });

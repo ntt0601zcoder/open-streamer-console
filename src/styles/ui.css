@@ -653,6 +653,13 @@ fieldset {
   border-radius: 0;
 }
 
+/* A read-only side is a tab stop but not contenteditable, so CodeMirror never marks it
+   focused: the ring goes on the content itself (WCAG 2.4.7). */
+.diff .cm-content:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 /* Toolbars: a filter bar over a list, with an optional action pushed to the end. */
 .toolbar {
   display: flex;

@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { createRef } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Card } from './Card';
 
@@ -61,5 +62,19 @@ describe('Card', () => {
     expect(container.querySelector('.card-header')).toBeNull();
     expect(screen.queryByRole('region')).toBeNull();
     expect(screen.getByText('plain')).toHaveClass('card-body');
+  });
+
+  it('focusableTitle makes the heading focusable; titleRef reaches it', () => {
+    const ref = createRef<HTMLHeadingElement>();
+    render(
+      <Card title="Inputs" titleRef={ref} focusableTitle>
+        body
+      </Card>,
+    );
+    const h = screen.getByRole('heading', { name: 'Inputs' });
+    expect(h).toHaveAttribute('tabindex', '-1');
+    expect(ref.current).toBe(h);
+    ref.current?.focus();
+    expect(h).toHaveFocus();
   });
 });

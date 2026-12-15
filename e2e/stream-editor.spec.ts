@@ -1,0 +1,290 @@
+import type { Page, Request } from '@playwright/test';
+import { consoleUrl, expect, firstMount, go, type OtherEditor, signIn, streams, test, VOD_FILE } from './fixtures';
+
+/**
+ * The stream editor (Task 8b): a local draft, checks at Save, a review with
+ * a diff before anything is sent, and Advanced (JSON) on the same draft.
+ * Every test that writes makes its own stream, osc-ed-<time base 36>, and
+ * deletes it through otherEditor afterwards; no other spec's stream is
+ * touched. Every test counts its PUTs to /api/v1/streams/.
+ */
+
+const DEAD = 'http://127.0.0.1:9/osc.m3u8';
+
+/** PUTs to /api/v1/streams/ the page made, from now on. */
+function countPuts(page: Page): () => number {
+  let n = 0;
+  page.on('request', (r: Request) => {
+    if (r.method() === 'PUT' && new URL(r.url()).pathname.startsWith('/api/v1/streams/')) n++;
+  });
+  return () => n;
+}
+
+const unsaved = (page: Page) => page.getByRole('status').filter({ hasText: /^Unsaved changes/ });
+const clean = (page: Page) => page.getByRole('status').filter({ hasText: /^No unsaved changes$/ });
+const review = (page: Page) => page.getByRole('region', { name: /^Review the (save|new stream)$/ });
+const summary = (page: Page) => page.locator('.editor-summary');
+const navItem = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: new RegExp(`^${name}`) });
+
+const fresh = () => `osc-ed-${Date.now().toString(36)}`;
+
+async function remove(other: OtherEditor, name: string): Promise<void> {
+  await other.request.delete(`/api/v1/streams/${name}`);
+}
+
+async function openEditor(page: Page, name: string): Promise<void> {
+  await go(page, `/streams/${name}/edit`);
+  await expect(page.getByRole('heading', { level: 1, name: `Edit ${name}` })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toBeVisible();
+}
+
+test.describe('the stream editor', () => {
+  let name = '';
+
+  test.afterEach(async ({ otherEditor }) => {
+    if (name !== '') await remove(otherEditor, name);
+    name = '';
+  });
+
+  test('New stream, then the 8b sections round-trip, in two steps', async ({ page, otherEditor }) => {
+    const puts = countPuts(page);
+    const vod = `${await firstMount(otherEditor)}://${VOD_FILE}`;
+    name = fresh();
+
+    // 1–3: create it, disabled, through the review.
+    await go(page, '/new-stream');
+    await page.getByRole('textbox', { name: 'Name' }).fill(name);
+    await page.getByRole('button', { name: 'Add input' }).click();
+    await page.getByRole('textbox', { name: 'Input 1 URL' }).fill(vod);
+    await page.getByRole('checkbox', { name: /^Disabled/ }).check();
+    await page.getByRole('button', { name: 'Create stream' }).click();
+    await expect(review(page)).toBeVisible();
+    expect(puts()).toBe(0);
+    await expect(review(page).getByLabel('Nothing yet')).toBeAttached();
+    await expect(review(page)).toContainText('Input 1 added');
+    await review(page).getByRole('button', { name: 'Create stream' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/streams/${name}$`));
+    expect(puts()).toBe(1);
+
+    // 4: one field in each 8b section.
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: `Edit ${name}` })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Template' })).toHaveValue('');
+    await expect(page.getByRole('checkbox', { name: /^Disabled/ })).toBeChecked();
+    await page.getByRole('button', { name: 'Add input' }).click();
+    await page.getByRole('textbox', { name: 'Input 2 URL' }).fill(DEAD);
+    await page.getByRole('textbox', { name: 'Start limit (s)' }).nth(1).fill('7');
+    await page.getByRole('button', { name: 'Move input 2 up' }).click();
+    await page.getByRole('textbox', { name: 'Language tag' }).fill('vi');
+    await page.getByRole('checkbox', { name: 'HLS', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'DASH', exact: true }).check();
+
+    // 5: Save shows the review; nothing is sent.
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(review(page)).toBeVisible();
+    expect(puts()).toBe(1);
+    await expect(review(page)).toContainText('Input 1 moved to 2');
+    await expect(review(page)).toContainText('HLS: Off → On');
+    await expect(review(page).getByRole('region', { name: 'The document' })).toContainText('"audio_language": "vi"');
+
+    // 6: Back to edit keeps the draft.
+    await review(page).getByRole('button', { name: 'Back to edit' }).click();
+    await expect(page.getByRole('textbox', { name: 'Language tag' })).toHaveValue('vi');
+    await expect(unsaved(page)).toBeVisible();
+
+    // 7: Save, Confirm save: one PUT.
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await review(page).getByRole('button', { name: 'Confirm save' }).click();
+    await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
+    await expect(clean(page)).toBeVisible();
+    expect(puts()).toBe(2);
+
+    // 8: after a reload (which signs out: credentials live in memory) every control shows what was saved.
+    await page.reload();
+    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`);
+    await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue(DEAD);
+    await expect(page.getByRole('textbox', { name: 'Start limit (s)' }).first()).toHaveValue('7');
+    await expect(page.getByRole('textbox', { name: 'Language tag' })).toHaveValue('vi');
+    await expect(page.getByRole('checkbox', { name: 'HLS', exact: true })).toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'DASH', exact: true })).toBeChecked();
+
+    // 9: the server agrees.
+    const doc = (await otherEditor.get(`/api/v1/streams/${name}`)).data as {
+      inputs?: { url: string; timeout_sec?: number }[];
+      audio_language?: string;
+      outputs?: Record<string, unknown>;
+    };
+    expect(doc.inputs?.map((i) => i.url)).toEqual([DEAD, vod]);
+    expect(doc.inputs?.[0]?.timeout_sec).toBe(7);
+    expect(doc.audio_language).toBe('vi');
+    expect(doc.outputs?.hls).toBe(true);
+    expect(doc.outputs?.dash).toBe(true);
+  });
+
+  test.describe('on a stream of its own', () => {
+    test.beforeEach(async ({ otherEditor }) => {
+      name = fresh();
+      const vod = `${await firstMount(otherEditor)}://${VOD_FILE}`;
+      const res = await otherEditor.request.put(`/api/v1/streams/${name}`, {
+        data: JSON.stringify({ name, disabled: true, inputs: [{ url: vod }, { url: DEAD }], outputs: { hls: true } }),
+        headers: { 'Content-Type': 'application/json' },
+      });
+      expect(res.status(), 'create the test stream').toBeLessThan(300);
+    });
+
+    test('Save with no change sends nothing', async ({ page }) => {
+      const puts = countPuts(page);
+      await openEditor(page, name);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByText('Nothing to save.')).toBeVisible();
+      await expect(review(page)).toHaveCount(0);
+      expect(puts()).toBe(0);
+    });
+
+    test('a client check sends nothing; removing the bad rows leaves nothing to save', async ({ page }) => {
+      const puts = countPuts(page);
+      await openEditor(page, name);
+      await page.getByRole('button', { name: 'Add input' }).click();
+      await page.getByRole('button', { name: 'Add input' }).click();
+      await page.getByRole('textbox', { name: 'Start limit (s)' }).nth(2).fill('abc');
+
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(summary(page).getByRole('heading', { name: '3 problems to fix before saving' })).toBeVisible();
+      await expect(summary(page)).toBeFocused();
+      expect(puts()).toBe(0);
+      for (const n of [3, 4]) {
+        const url = page.getByRole('textbox', { name: `Input ${n} URL` });
+        await expect(url).toHaveAttribute('aria-invalid', 'true');
+        await expect(url).toHaveAccessibleDescription(/Give this input a URL, or remove it\./);
+      }
+      await expect(page.getByRole('textbox', { name: 'Start limit (s)' }).nth(2)).toHaveAccessibleDescription(
+        /A whole number from 0 to 300\./,
+      );
+      await expect(navItem(page, 'Inputs')).toContainText('3 errors');
+
+      await summary(page).getByRole('button').first().click();
+      await expect(page.getByRole('textbox', { name: 'Input 3 URL' })).toBeFocused();
+
+      await page.getByRole('button', { name: 'Remove input 4' }).click();
+      await expect(summary(page).getByRole('heading', { name: '2 problems to fix before saving' })).toBeVisible();
+      await expect(navItem(page, 'Inputs')).toContainText('2 errors');
+      await page.getByRole('button', { name: 'Remove input 3' }).click();
+      await expect(summary(page)).toHaveCount(0);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByText('Nothing to save.')).toBeVisible();
+      expect(puts()).toBe(0);
+    });
+
+    test('a 422 lands on its control', async ({ page }) => {
+      const puts = countPuts(page);
+      await openEditor(page, name);
+      await page.getByRole('textbox', { name: 'Input 1 URL' }).fill('publish://');
+      await page.getByRole('textbox', { name: 'Input 2 URL' }).fill('publish://');
+      const put = page.waitForResponse(
+        (r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/v1/streams/${name}`),
+      );
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await review(page).getByRole('button', { name: 'Confirm save' }).click();
+      expect((await put).status()).toBe(422);
+      expect(puts()).toBe(1);
+
+      await expect(review(page)).toHaveCount(0);
+      const url2 = page.getByRole('textbox', { name: 'Input 2 URL' });
+      await expect(url2).toHaveAttribute('aria-invalid', 'true');
+      await expect(url2).toHaveAccessibleDescription(/repeated/);
+      await expect(navItem(page, 'Inputs')).toContainText('1 error');
+      await expect(summary(page)).toBeFocused();
+
+      await page.getByRole('button', { name: 'Discard changes' }).click();
+      await expect(clean(page)).toBeVisible();
+      await expect(url2).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(url2).toHaveValue(DEAD);
+    });
+
+    test('Advanced (JSON) saves in two steps', async ({ page }) => {
+      const puts = countPuts(page);
+      await openEditor(page, name);
+      await page.getByRole('button', { name: 'Edit as JSON' }).click();
+      await addLanguage(page);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(review(page)).toContainText('Language tag: Not declared → en');
+      expect(puts()).toBe(0);
+      await review(page).getByRole('button', { name: 'Confirm save' }).click();
+      await expect(clean(page)).toBeVisible();
+      expect(puts()).toBe(1);
+      await expect(page.getByRole('textbox', { name: 'Language tag' })).toHaveValue('en');
+    });
+
+    test('Advanced (JSON) meets the merge when another editor saved meanwhile', async ({ page, otherEditor }) => {
+      const puts = countPuts(page);
+      await openEditor(page, name);
+      await page.getByRole('button', { name: 'Edit as JSON' }).click();
+      await addLanguage(page);
+
+      const reread = page.waitForResponse(
+        (r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/v1/streams/${name}`,
+      );
+      const res = await otherEditor.update(`/api/v1/streams/${name}`, (d) => ({
+        ...d,
+        outputs: { ...(d.outputs ?? {}), dash: true },
+      }));
+      expect(res.status()).toBe(200);
+      await reread;
+      const doc = page.getByRole('textbox', { name: 'Stream document (JSON)' });
+      await expect(doc).toContainText('"audio_language": "en"');
+      await expect(doc).not.toContainText('"dash"');
+
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(review(page)).toContainText('This stream was saved elsewhere after you began');
+      await expect(review(page)).toContainText('Language tag: Not declared → en');
+      await expect(review(page)).not.toContainText('DASH');
+      const put = page.waitForResponse(
+        (r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/v1/streams/${name}`),
+      );
+      await review(page).getByRole('button', { name: 'Confirm save' }).click();
+      expect((await put).status()).toBe(412);
+      expect(puts()).toBe(1);
+      const merge = page.getByRole('dialog', { name: 'Changed since you opened it' });
+      await expect(merge).toBeVisible();
+      await merge.getByRole('button', { name: 'Discard mine' }).click();
+      await expect(merge).toHaveCount(0);
+      // Discard mine lands in the form, with the other editor's change.
+      const back = page.getByRole('button', { name: 'Back to the form' });
+      if (await back.isVisible()) await back.click();
+      await expect(page.getByRole('checkbox', { name: 'DASH', exact: true })).toBeChecked();
+    });
+
+    test('Edit <section> opens the editor at that section', async ({ page }) => {
+      await go(page, `/streams/${name}`);
+      await page.getByRole('link', { name: 'Edit Outputs' }).click();
+      await expect(page).toHaveURL(/\?section=outputs$/);
+      await expect(page.getByRole('heading', { name: 'Outputs', exact: true })).toBeFocused();
+    });
+  });
+
+  test.describe('as a viewer', () => {
+    test.use({ who: 'viewer' });
+
+    test("a viewer can't open the editor", async ({ page }) => {
+      await go(page, `/streams/${streams.open()}/edit`);
+      await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+      await go(page, `/streams/${streams.open()}`);
+      await expect(page.getByRole('heading', { level: 1, name: streams.open() })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /^Edit / })).toHaveCount(0);
+    });
+  });
+});
+
+/** In Stream document (JSON): "audio_language": "en" as the first key, typed by keystrokes. */
+async function addLanguage(page: Page): Promise<void> {
+  const doc = page.getByRole('textbox', { name: 'Stream document (JSON)' });
+  const first = doc.locator('.cm-line').first();
+  await expect(first).toHaveText('{');
+  await first.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('"audio_language": "en",');
+  await expect(doc).toContainText('"audio_language": "en"');
+}

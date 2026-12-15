@@ -99,4 +99,22 @@ describe('Segmented', () => {
     expect(onChange).toHaveBeenCalledWith('httpts');
     expect(radio('HTTP-TS')).toHaveAttribute('aria-checked', 'true');
   });
+
+  it('an error describes the radiogroup', () => {
+    render(
+      <Segmented
+        label="Tracks"
+        options={[
+          { value: 'a', label: 'A' },
+          { value: 'b', label: 'B' },
+        ]}
+        value="a"
+        onChange={() => {}}
+        error="The layout has no audio."
+      />,
+    );
+    const g = screen.getByRole('radiogroup', { name: 'Tracks' });
+    expect(g).toHaveAccessibleDescription('The layout has no audio.');
+    expect(g).toHaveAttribute('aria-invalid', 'true');
+  });
 });

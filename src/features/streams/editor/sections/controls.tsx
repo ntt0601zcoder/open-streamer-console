@@ -1,0 +1,140 @@
+import { type ReactNode, useId } from 'react';
+import { redactText } from '../../../../lib/redact';
+import { Card } from '../../../../ui/Card';
+import { Field } from '../../../../ui/Field';
+import { Icon } from '../../../../ui/icons';
+import { SECTIONS, type SectionId } from '../../config/sections';
+import type { EditorModel } from '../model';
+
+/** The model's error at key, as the page shows it. */
+export const errAt = (m: EditorModel, key: string): string | undefined =>
+  m.errors[key] === undefined ? undefined : redactText(m.errors[key]);
+
+/** A text control: text as typed, mono for names and URLs, numeric keyboards for numbers. */
+export function TextField({
+  label,
+  hint,
+  error,
+  ekey,
+  value,
+  onChange,
+  mono = false,
+  numeric = false,
+  className,
+  list,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string | undefined;
+  ekey: string;
+  value: string;
+  onChange(v: string): void;
+  mono?: boolean;
+  numeric?: boolean;
+  className?: string;
+  list?: string;
+}) {
+  return (
+    <Field label={label} hint={hint} {...(error === undefined ? {} : { error })}>
+      {(p) => (
+        <input
+          {...p}
+          type="text"
+          className={['input', mono ? 'input--mono' : '', className ?? ''].filter(Boolean).join(' ')}
+          data-ekey={ekey}
+          autoComplete="off"
+          spellCheck={false}
+          inputMode={numeric ? 'numeric' : undefined}
+          list={list}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
+  );
+}
+
+/** A Tabler form-switch with Field's hint and error, described and marked the same way. */
+export function SwitchField({
+  label,
+  hint,
+  error,
+  ekey,
+  checked,
+  onChange,
+  children,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string | undefined;
+  ekey: string;
+  checked: boolean;
+  onChange(v: boolean): void;
+  children?: ReactNode;
+}) {
+  const id = useId();
+  const described = [hint !== undefined ? `${id}-hint` : null, error !== undefined ? `${id}-err` : null]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <div className="field editor-switch" data-invalid={error !== undefined || undefined}>
+      <label className="form-check form-switch m-0" htmlFor={id}>
+        <input
+          id={id}
+          className="form-check-input"
+          type="checkbox"
+          data-ekey={ekey}
+          checked={checked}
+          aria-describedby={described === '' ? undefined : described}
+          aria-invalid={error === undefined ? undefined : true}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span className="form-check-label">{label}</span>
+      </label>
+      {hint !== undefined && (
+        <p className="field-hint" id={`${id}-hint`}>
+          {hint}
+        </p>
+      )}
+      {error !== undefined && (
+        <p className="field-error" id={`${id}-err`}>
+          <Icon name="warn" size={14} />
+          {error}
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** An error on a whole unit or list, under its controls. */
+export function GroupError({ text, ekey }: { text: string | undefined; ekey?: string }) {
+  if (text === undefined) return null;
+  return (
+    <p className="field-error" data-ekey-note={ekey}>
+      <Icon name="warn" size={14} />
+      {text}
+    </p>
+  );
+}
+
+/** A warning from the last Save, under its control: words and an icon, never an error. */
+export function WarnNote({ text }: { text: string | undefined }) {
+  if (text === undefined) return null;
+  return (
+    <p className="editor-warn m-0">
+      <Icon name="warn" size={14} />
+      {text}
+    </p>
+  );
+}
+
+/** An editor section's card: its title focusable for a jump, its unit marks as the subtitle. */
+export function SectionCard({ id, head, children }: { id: SectionId; head?: ReactNode; children: ReactNode }) {
+  const title = SECTIONS.find((s) => s.id === id)?.title ?? id;
+  return (
+    <Card id={`sec-${id}`} title={title} subtitle={head} focusableTitle className="editor-card" level={2}>
+      {children}
+    </Card>
+  );
+}

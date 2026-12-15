@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import type { Stream } from '../../../api/queries';
+import { type Draft, dropRow, fromDoc, prepare, rowMap, sameDraft, settle, toDoc, toKey } from './draft';
+import type { CheckContext } from './effective';
+
+const FULL: Stream = {
+  name: 'cam1',
+  template: 'cams',
+  disabled: true,
+  inputs: [
+    { url: 'rtsp://a/1', timeout_sec: 7, program: 2, pids: [256, 257], headers: { 'X-A': 'xxxxx', Host2: 'v' } },
+    { url: 'srt://b:9000' },
+  ],
+  layout: ['video'],
+  audio_language: 'vi',
+  outputs: {
+    hls: true,
+    dash: true,
+    srt: true,
+    play_auth: true,
+    srt_passphrase: 'xxxxx',
+    push: [{ url: 'rtmp://p/live/abxxxxx' }],
+  },
+  transcode: {
+    renditions: [
+      { label: '720p', height: 720, bitrate_kbps: 2500, b_frames: -1, encoder: 'nvenc', no_fallback: true },
+      { label: 'copy', copy: true },
+    ],
+    audio: { bitrate_kbps: 96, channels: 2 },
+    watermark: { text: 'LIVE', position: 'br', opacity_pct: 60 },
+  },
+  dvr: { retention_hours: 2, max_size_mb: 200 },
+  thumbnail: { interval_sec: 30, height: 240, quality: 70 },
+};
+
+const ctx = (base: Stream, resolved?: Stream): CheckContext => ({ isNew: false, base, resolved: resolved ?? base });
+
+describe('draft', () => {
+  it('fromDoc then toDoc gives the document back', () => {
+    expect(toDoc(fromDoc(FULL), FULL)).toEqual(FULL);
+    expect(fromDoc(FULL).inputs?.[0]?.pids).toBe('256, 257');
+    expect(fromDoc(FULL).renditions?.[0]?.bframes).toBe('-1');
+  });
+
+  it('toDoc keeps an empty row, a half-typed number as its text, and a unit with all fields empty as {}', () => {
+    const d = fromDoc({ name: 'a', template: 't', inputs: [{ url: 'x' }] });
+    const inputs = [...(d.inputs ?? [])];
+    inputs.push({ id: 'n1', url: '', timeout: '1a', program: '', pids: '', headers: [] });
+    const doc = toDoc({ ...d, inputs, dvr: { retention: '', max_size: '' } }, {});
+    expect(doc.inputs).toEqual([{ url: 'x' }, { url: '', timeout_sec: '1a' }]);
+    expect(doc.dvr).toEqual({});
+  });
+
+  it('sameDraft ignores ids; two drafts that differ only by an empty row differ', () => {
+    const a = fromDoc(FULL);
+    const b = fromDoc(FULL);
+    expect(a.inputs?.[0]?.id).not.toBe(b.inputs?.[0]?.id);
+    expect(sameDraft(a, b, FULL)).toBe(true);
+    const c: Draft = {
+      ...b,
+      inputs: [...(b.inputs ?? []), { id: 'z', url: '', timeout: '', program: '', pids: '', headers: [] }],
+    };
+    expect(sameDraft(a, c, FULL)).toBe(false);
+  });
+
+  it('prepare: "abc" in Start limit gives "A whole number from 0 to 300." on inputs.@id.timeout_sec', () => {
+    const d = fromDoc({ name: 'a', inputs: [{ url: 'x' }] });
+    const row = d.inputs?.[0];
+    if (row === undefined) throw new Error('no row');
+    const p = prepare({ ...d, inputs: [{ ...row, timeout: 'abc' }] }, ctx({ name: 'a', inputs: [{ url: 'x' }] }));
+    expect(p.errors[`inputs.@${row.id}.timeout_sec`]).toBe('A whole number from 0 to 300.');
+  });
+
+  it('prepare: an empty URL gives "Give this input a URL, or remove it." on that row\'s key', () => {
+    const base = { name: 'a', inputs: [{ url: 'x' }] };
+    const d = fromDoc(base);
+    const extra = { id: 'e9', url: '', timeout: '', program: '', pids: '', headers: [] };
+    const p = prepare({ ...d, inputs: [...(d.inputs ?? []), extra] }, ctx(base));
+    expect(p.errors).toEqual({ 'inputs.@e9.url': 'Give this input a URL, or remove it.' });
+  });
+
+  it("toKey maps inputs.2.url to the third row's id, and inputs.0.headers.Host to that input's first row named Host, else host", () => {
+    const d = fromDoc({
+      name: 'a',
+      inputs: [{ url: 'a', headers: { host: 'v', X: 'w' } }, { url: 'b' }, { url: 'c' }],
+    });
+    const rows = rowMap(d);
+    const [r0, , r2] = d.inputs ?? [];
+    expect(toKey('inputs.2.url', rows, d)).toBe(`inputs.@${r2?.id}.url`);
+    expect(toKey('inputs.0.headers.Host', rows, d)).toBe(`inputs.@${r0?.id}.headers.@${r0?.headers[0]?.id}.name`);
+    expect(toKey('inputs.9.url', rows, d)).toBe('inputs.9.url');
+    expect(toKey('dvr.max_size_mb', rows, d)).toBe('dvr.max_size_mb');
+  });
+
+  it('an error keyed by row id stays with its row after Move input 2 up', () => {
+    const base = { name: 'a', inputs: [{ url: 'a' }, { url: '' }] };
+    const d = fromDoc(base);
+    const p = prepare(d, ctx(base));
+    const [r0, r1] = d.inputs ?? [];
+    const key = `inputs.@${r1?.id}.url`;
+    expect(p.errors[key]).toBeDefined();
+    const moved: Draft = { ...d, inputs: [r1, r0].filter((r) => r !== undefined) };
+    // The key names the row, not its place.
+    expect(moved.inputs?.[0]?.id).toBe(r1?.id);
+    expect(dropRow(p.errors, `inputs.@${r1?.id}`)).toEqual({});
+  });
+
+  it('audio_language "" under a template round-trips and stays written', () => {
+    const base: Stream = { name: 'a', template: 't', audio_language: '' };
+    expect(toDoc(fromDoc(base), base)).toEqual(base);
+    expect(
+      toDoc({ ...fromDoc({ name: 'a', template: 't' }), audio_language: '' }, { name: 'a', template: 't' }),
+    ).toEqual({
+      name: 'a',
+      template: 't',
+      audio_language: '',
+    });
+  });
+
+  it('with no template, an empty tag leaves the key out; a stored "" is written back as stored', () => {
+    expect(toDoc({ ...fromDoc({ name: 'a' }), audio_language: '' }, { name: 'a' })).toEqual({ name: 'a' });
+    const stored: Stream = { name: 'a', audio_language: '' };
+    expect(toDoc(fromDoc(stored), stored)).toEqual(stored);
+  });
+
+  it('with no template, HLS on then off leaves outputs out; a stored outputs {} is written back', () => {
+    const base: Stream = { name: 'a' };
+    const off = {
+      hls: false,
+      dash: false,
+      httpts: false,
+      rtmp: false,
+      rtsp: false,
+      srt: false,
+      play_auth: false,
+      srt_passphrase: '',
+      push: [],
+    };
+    expect(toDoc({ ...fromDoc(base), outputs: off }, base)).toEqual({ name: 'a' });
+    for (const stored of [
+      { name: 'a', outputs: {} },
+      { name: 'a', dvr: {} },
+      { name: 'a', thumbnail: {} },
+      { name: 'a', transcode: { renditions: [] } },
+    ] as Stream[])
+      expect(toDoc(fromDoc(stored), stored)).toEqual(stored);
+    expect(toDoc({ ...fromDoc(base), dvr: { retention: '', max_size: '' } }, base)).toEqual({ name: 'a' });
+    expect(toDoc({ ...fromDoc(base), renditions: [] }, base)).toEqual({ name: 'a' });
+  });
+
+  it('under a template, HLS on then off writes outputs {}', () => {
+    const base: Stream = { name: 'a', template: 't' };
+    const off = {
+      hls: false,
+      dash: false,
+      httpts: false,
+      rtmp: false,
+      rtsp: false,
+      srt: false,
+      play_auth: false,
+      srt_passphrase: '',
+      push: [],
+    };
+    expect(toDoc({ ...fromDoc(base), outputs: off }, base)).toEqual({ name: 'a', template: 't', outputs: {} });
+  });
+
+  it('settle: an inputs unit with no rows is absent; with no template a unit at its off value is absent unless the base stores it so; rows and ids are untouched', () => {
+    const base: Stream = { name: 'a', dvr: {} };
+    const d = fromDoc({ name: 'a', inputs: [{ url: 'x', headers: { A: '1' } }] });
+    const s = settle(
+      { ...d, inputs: [], thumbnail: { interval: '', height: '', quality: '' }, dvr: { retention: '', max_size: '' } },
+      base,
+    );
+    expect(s.inputs).toBeUndefined();
+    expect(s.thumbnail).toBeUndefined();
+    expect(s.dvr).toEqual({ retention: '', max_size: '' });
+    const twice = {
+      ...d,
+      inputs: [
+        {
+          ...(d.inputs?.[0] as NonNullable<Draft['inputs']>[number]),
+          headers: [
+            { id: 'h1', name: 'A', value: '1' },
+            { id: 'h2', name: 'a', value: '2' },
+          ],
+        },
+      ],
+    };
+    expect(settle(twice, base).inputs?.[0]?.headers.map((h) => h.id)).toEqual(['h1', 'h2']);
+  });
+
+  it('sameDraft: with no template, a draft that only turned HLS on then off equals fromDoc(base)', () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'x' }] };
+    const off = {
+      hls: false,
+      dash: false,
+      httpts: false,
+      rtmp: false,
+      rtsp: false,
+      srt: false,
+      play_auth: false,
+      srt_passphrase: '',
+      push: [],
+    };
+    expect(sameDraft({ ...fromDoc(base), outputs: off }, fromDoc(base), base)).toBe(true);
+  });
+
+  it('two header rows named alike (case ignored) are refused at Save, and an empty name too', () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'x' }] };
+    const d = fromDoc(base);
+    const row = d.inputs?.[0];
+    if (row === undefined) throw new Error('no row');
+    const headers = [
+      { id: 'h1', name: 'X-A', value: '1' },
+      { id: 'h2', name: 'x-a', value: '2' },
+      { id: 'h3', name: '', value: '3' },
+    ];
+    const p = prepare({ ...d, inputs: [{ ...row, headers }] }, ctx(base));
+    expect(p.errors[`inputs.@${row.id}.headers.@h2.name`]).toBe('x-a is already a header of this input.');
+    expect(p.errors[`inputs.@${row.id}.headers.@h3.name`]).toBe('Give the header a name, or remove the row.');
+  });
+});

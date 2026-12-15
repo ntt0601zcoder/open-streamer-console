@@ -72,7 +72,16 @@ function Marks({ def, sources, template }: { def: SectionDef; sources: Record<st
   );
 }
 
-function Body({ def, view, canOpen }: { def: SectionDef; view: SectionView; canOpen(href: string): boolean }) {
+/** A section's read-only body: its rows, its table, its notes. The editor's Pending cards show it too. */
+export function SectionBody({
+  def,
+  view,
+  canOpen,
+}: {
+  def: SectionDef;
+  view: SectionView;
+  canOpen(href: string): boolean;
+}) {
   const rows = view.rows.filter((r) => r.link === undefined || canOpen(r.link.href));
   return (
     <>
@@ -136,7 +145,9 @@ function Body({ def, view, canOpen }: { def: SectionDef; view: SectionView; canO
  * (the input in use, viewers per output, each push's state, the
  * transcoder's process). A runtime stream's raw document is {name,
  * template}, so every unit reads inherited. columns replaces the inputs
- * table's columns (for a test, and for a later column).
+ * table's columns (for a test, and for a later column). An editor gets an
+ * Edit link on each card of a configured stream, to that section of the
+ * editor.
  */
 export function ConfigView({
   name,
@@ -160,6 +171,8 @@ export function ConfigView({
   const endpoints = session?.endpoints ?? {};
   const role = session?.role;
   const canOpen = (href: string) => role !== undefined && allowed(href, role);
+  const editHref = (def: SectionDef) => `/streams/${encodeURIComponent(name)}/edit?section=${def.id}`;
+  const editable = !runtime && canOpen(`/streams/${encodeURIComponent(name)}/edit`);
 
   const viewFor = (def: SectionDef): SectionView => {
     const v = viewOf(def.id, resolved, live, endpoints);
@@ -186,8 +199,15 @@ export function ConfigView({
               title={def.title}
               className="sc-card"
               subtitle={def.units.length === 0 ? undefined : <Marks def={def} sources={sources} template={template} />}
+              actions={
+                editable ? (
+                  <Link href={editHref(def)} className="btn btn-sm" aria-label={`Edit ${def.title}`}>
+                    Edit
+                  </Link>
+                ) : undefined
+              }
             >
-              <Body def={def} view={viewFor(def)} canOpen={canOpen} />
+              <SectionBody def={def} view={viewFor(def)} canOpen={canOpen} />
             </Card>
           </div>
         ))}

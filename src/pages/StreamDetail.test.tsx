@@ -200,6 +200,11 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     renderUi(<StreamDetail name="cam1" />);
     expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/streams/cam1/edit');
     expect(screen.getByRole('link', { name: 'Streams' })).toHaveAttribute('href', '/streams');
+    // Each Configuration card has its own Edit link, to its section.
+    expect(await screen.findByRole('link', { name: 'Edit Outputs' })).toHaveAttribute(
+      'href',
+      '/streams/cam1/edit?section=outputs',
+    );
   });
 
   it('an editor of a configured stream gets Disable, or Enable when disabled; a runtime stream gets neither', async () => {

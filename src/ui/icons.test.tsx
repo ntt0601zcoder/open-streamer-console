@@ -19,6 +19,14 @@ describe('icons', () => {
     }
   });
 
+  it('arrow-up and arrow-down are Tabler arrows, for moving an input', () => {
+    for (const name of ['arrow-up', 'arrow-down'] as const) {
+      const { container, unmount } = render(<Icon name={name} />);
+      expect(svgOf(container).querySelectorAll('path'), name).toHaveLength(3);
+      unmount();
+    }
+  });
+
   it('video is Tabler movie, for the track chips', () => {
     expect(ICON_NAMES).toContain('video');
     const { container } = render(<Icon name="video" />);

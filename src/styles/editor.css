@@ -1,0 +1,486 @@
+/* The stream editor page (Task 8b): a section nav beside the sections, one
+   card per section, the error summary above them, the review step in their
+   place, and one sticky save bar. Built on Tabler's cards, list-group,
+   form-switch and alerts; colours are Tabler's variables and the console's
+   AA tones (theme.css), so both themes follow data-bs-theme (R-CN16). */
+
+.sd-editor > * {
+  min-width: 0;
+}
+
+.editor-intro {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+/* ---- The layout: the nav sticks beside the sections from lg; below lg it wraps above them. ---- */
+
+.editor-layout > * {
+  min-width: 0;
+}
+
+.editor-column {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.editor-nav .list-group {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 0.25rem;
+  /* Tabler's transparent list pulls itself out by the card's padding; here it sits inside its own. */
+  margin: 0;
+}
+
+.editor-nav .list-group-item {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.375rem;
+  width: auto;
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.75rem;
+  text-align: start;
+  border-radius: var(--tblr-border-radius);
+}
+
+.editor-nav .list-group-item:disabled {
+  color: var(--tblr-secondary-color);
+  background: transparent;
+}
+
+.editor-nav-title {
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.editor-nav-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: var(--tblr-font-weight-medium);
+  border: var(--tblr-border-width) solid currentcolor;
+}
+
+/* The badges' text in the console's AA tones (Tabler's -lt tints are under 4.5:1). */
+.editor-nav-badge--edited {
+  color: var(--tblr-link-color);
+  background: color-mix(in oklab, var(--tblr-primary) 8%, var(--tblr-bg-surface));
+}
+
+.editor-nav-badge--error {
+  color: var(--os-tally);
+  background: color-mix(in oklab, var(--os-tally) 8%, var(--tblr-bg-surface));
+}
+
+@media (min-width: 992px) {
+  /* A card beside the sections, as Tabler's settings pages lay out their menu. */
+  .editor-nav {
+    position: sticky;
+    top: 1rem;
+    padding: 0.5rem;
+    background: var(--tblr-bg-surface);
+    border: var(--tblr-border-width) solid var(--tblr-border-color);
+    border-radius: var(--tblr-border-radius-lg);
+    box-shadow: var(--tblr-shadow-card);
+  }
+
+  .editor-nav .list-group {
+    flex-flow: column nowrap;
+    gap: 0;
+  }
+
+  .editor-nav .list-group-item {
+    width: 100%;
+  }
+}
+
+/* ---- One card per section. ---- */
+
+.editor-card,
+.editor-card .card-title {
+  scroll-margin-top: 4.5rem;
+}
+
+.editor-card .card-header {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+
+.editor-card .card-title:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: 2px;
+}
+
+.editor-card > .card-body {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Fields: label over control; numbers and tags are short, URLs take the row. */
+.editor-fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.editor-fields .input {
+  max-width: 48ch;
+}
+
+.editor-url .input,
+.input.editor-url {
+  max-width: none;
+}
+
+.editor-num .input,
+.input.editor-num {
+  max-width: 12ch;
+}
+
+.editor-short .input,
+.input.editor-short {
+  max-width: 20ch;
+}
+
+/* Switches in two columns where there is room; each with its hint under the label. */
+.editor-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem 1.5rem;
+}
+
+.editor-switch {
+  margin: 0;
+}
+
+.editor-switch .form-check-label {
+  font-weight: var(--tblr-font-weight-medium);
+}
+
+.editor-switch .field-hint,
+.editor-switch .field-error {
+  margin-top: 0.125rem;
+}
+
+.editor-switch .form-check-input[aria-invalid="true"] {
+  border-color: var(--os-tally);
+  box-shadow: 0 0 0 1px var(--os-tally);
+}
+
+/* A note that is a warning, not an error: the AA standby tone, with its icon. */
+.editor-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  color: var(--os-standby);
+  font-size: 0.875rem;
+}
+
+.editor-warn .icon {
+  flex: none;
+  margin-top: 0.125rem;
+}
+
+.editor-warn a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* ---- Inputs: an ordered list of rows, each a quiet panel. ---- */
+
+.editor-rows {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editor-row {
+  display: grid;
+  max-width: none;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.editor-row:has([aria-invalid="true"]) {
+  border-inline-start: 3px solid var(--os-tally);
+}
+
+.editor-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.editor-row-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-bold);
+}
+
+.editor-row-head .btn-list,
+.editor-row-head > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.editor-row-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  align-items: start;
+  gap: 0.75rem 1rem;
+}
+
+.editor-row-body > :first-child {
+  min-width: 0;
+}
+
+.editor-row-adv {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 575.98px) {
+  .editor-row-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Where a unit comes from, at the head of its card. ---- */
+
+.unit-heads {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.unit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.unit-head .field-hint {
+  flex: 1 1 18rem;
+}
+
+.after-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--tblr-secondary-color);
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) dashed var(--tblr-link-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.after-save p {
+  margin: 0;
+}
+
+/* ---- The Tracks radiogroup with its error under it. ---- */
+
+.segmented-field {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+.segmented-field .nav-segmented[aria-invalid="true"] {
+  box-shadow: 0 0 0 1px var(--os-tally);
+}
+
+/* ---- The error summary, above the sections. ---- */
+
+/* As the console's banners: the text in ink, the tone on the edge and a light tint. */
+.editor-summary,
+.editor-alert {
+  --tblr-alert-color: var(--tblr-body-color);
+  margin: 0;
+  color: var(--tblr-body-color);
+  background-color: color-mix(in oklab, var(--os-tally) 10%, var(--tblr-bg-surface));
+  border: var(--tblr-border-width) solid color-mix(in oklab, var(--os-tally) 35%, var(--tblr-bg-surface));
+  border-inline-start: 4px solid var(--os-tally);
+}
+
+.editor-summary .alert-heading {
+  color: var(--tblr-body-color);
+}
+
+.editor-summary:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: 2px;
+}
+
+.editor-summary h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.editor-summary ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.editor-summary .btn-link {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: underline;
+  vertical-align: baseline;
+  border: 0;
+}
+
+/* ---- The save bar: a card kept at the bottom of the viewport. ---- */
+
+.editor-savebar {
+  bottom: 0;
+  z-index: 2;
+  margin: 0;
+  /* Opaque, so the page scrolling under it does not show through. */
+  background: var(--tblr-bg-surface);
+  box-shadow: 0 -0.25rem 0.75rem rgb(0 0 0 / 0.08);
+}
+
+.editor-savebar > .card-body {
+  display: grid;
+  gap: 0.75rem;
+  padding-block: 0.75rem;
+}
+
+:root:has(.editor-savebar) {
+  scroll-padding-bottom: calc(var(--editor-savebar-h, 0px) + 1rem);
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.editor-notice {
+  margin: 0;
+  color: var(--tblr-secondary-color);
+  font-size: 0.875rem;
+}
+
+.editor-notice:empty {
+  display: none;
+}
+
+.editor-note {
+  margin: 0;
+}
+
+.editor-alert {
+  margin: 0;
+}
+
+/* ---- Advanced (JSON). ---- */
+
+.editor-json {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.editor-json > * {
+  min-width: 0;
+}
+
+/* ---- The review step, in place of the sections. ---- */
+
+.editor-review > .card-body {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.editor-review-lede {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+.editor-review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+@media (min-width: 1100px) {
+  .editor-review-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.editor-review-block {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.editor-review-block > h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.editor-review-block ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.editor-review-section {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.editor-review-sec {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-bold);
+}
+
+.editor-inherit {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  padding-block: 0.5rem;
+  border-top: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.editor-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Pending cards (Tasks 8c/8d) show their values read-only, as the stream page does. */
+.editor-pending > .card-body,
+.editor-pending > .sc-empty {
+  padding: 0;
+}
+
+/* Links inside running text are underlined, not told apart by colour alone. */
+.sd-editor .field-hint a,
+.sd-editor p a:not(.btn) {
+  text-decoration: underline;
+}
