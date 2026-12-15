@@ -692,3 +692,212 @@
 .sd-editor p a:not(.btn) {
   text-decoration: underline;
 }
+
+/* ---- Transcoder (Task 8d): the ladder's rungs, then the audio, each a block of the card. ---- */
+
+.editor-sub {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.editor-sub + .editor-sub {
+  padding-top: 1rem;
+  border-top: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+h3.editor-sub-title {
+  font-size: 0.9375rem;
+}
+
+/* An error of the server's check on the whole unit, at the top of its card: an icon and the words. */
+.editor-card-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.editor-card-alert .icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--os-tally);
+}
+
+/* A rung is an input-like row: its actions in its head, its fields behind a one-line summary. */
+.rung .rung-details {
+  grid-column: auto;
+}
+
+.rung-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.rung-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: start;
+  gap: 0.75rem 1rem;
+}
+
+.rung-grid--size {
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+}
+
+.rung-grid .input,
+.rung-grid .form-select {
+  max-width: none;
+}
+
+.form-select.editor-select {
+  max-width: 24rem;
+}
+
+/* ---- Watermark: the image beside its preview; the position as a small picture of the frame. ---- */
+
+.wm-image {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem 1.5rem;
+}
+
+.wm-image-pick {
+  flex: 0 1 24rem;
+  min-width: 0;
+}
+
+/* A checkerboard behind the asset, in the body colour's tint, so a white or a black logo shows in either theme. */
+.asset-preview {
+  --asset-check: color-mix(in oklab, var(--tblr-body-color) 16%, var(--tblr-bg-surface));
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--asset-preview-size, 96px);
+  height: var(--asset-preview-size, 96px);
+  overflow: hidden;
+  background: repeating-conic-gradient(var(--asset-check) 0 25%, var(--tblr-bg-surface) 0 50%) 0 0 / 16px 16px;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.asset-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.asset-preview[data-state="missing"],
+.asset-preview[data-state="error"] {
+  background: var(--tblr-bg-surface-tertiary);
+  border-style: dashed;
+}
+
+.asset-preview-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  color: var(--tblr-secondary-color);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.wm-shared {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem 2rem;
+}
+
+.wm-shared > .editor-fields {
+  flex: 1 1 12rem;
+}
+
+.wm-position {
+  flex: 0 1 24rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wm-position > legend {
+  float: none;
+  width: auto;
+  margin-bottom: 0.375rem;
+  padding: 0;
+}
+
+/* The frame: a 16:9 screen with each choice where the watermark would sit. */
+.wm-frame {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  aspect-ratio: 16 / 9;
+  padding: 0.5rem;
+  background: var(--tblr-bg-surface-tertiary);
+  border: 2px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius-lg);
+}
+
+.wm-pos {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  margin: 0;
+  padding: 0.125rem 0.5rem 0.125rem 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  border: var(--tblr-border-width) solid transparent;
+  border-radius: var(--tblr-border-radius);
+  cursor: pointer;
+}
+
+.wm-pos .form-check-input {
+  float: none;
+  flex: none;
+  margin: 0;
+}
+
+.wm-pos:has(:checked) {
+  background: color-mix(in oklab, var(--tblr-primary) 10%, var(--tblr-bg-surface));
+  border-color: color-mix(in oklab, var(--tblr-primary) 45%, var(--tblr-bg-surface));
+  font-weight: var(--tblr-font-weight-medium);
+}
+
+.wm-pos--tl {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: start;
+}
+
+.wm-pos--tr {
+  grid-area: 1 / 3;
+  align-self: start;
+  justify-self: end;
+}
+
+.wm-pos--c {
+  grid-area: 2 / 2;
+  align-self: center;
+  justify-self: center;
+}
+
+.wm-pos--bl {
+  grid-area: 3 / 1;
+  align-self: end;
+  justify-self: start;
+}
+
+.wm-pos--br {
+  grid-area: 3 / 3;
+  align-self: end;
+  justify-self: end;
+}
+
+.wm-position[data-invalid] .wm-frame {
+  border-color: var(--os-tally);
+}

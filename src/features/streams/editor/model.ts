@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
-import type { Stream } from '../../../api/queries';
+import { type Stream, useAssets } from '../../../api/queries';
 import type { Unit } from '../../../lib/x13';
 import { SECTIONS, type SectionId, sectionOf } from '../config/sections';
 import { inheritedUnits, planSave, protectionLost, sameDoc, setUnit, unitValue, writes } from '../inherit';
@@ -186,7 +186,18 @@ function useModel(
   const isNew = host.mode === 'new';
   const base = host.pin.base;
   const resolved = host.resolved;
-  const ctx: CheckContext = useMemo(() => ({ isNew, base, resolved }), [isNew, base, resolved]);
+  // The asset names, for Save's "not in Assets" warnings; none while the list is off, failing or unread.
+  const assetList = useAssets().data;
+  const assets = useMemo(
+    () => (Array.isArray(assetList?.assets) ? new Set(assetList.assets.map((a) => a.name)) : undefined),
+    [assetList],
+  );
+  const ctxOf = useCallback(
+    (b: Stream, r: Stream | undefined): CheckContext =>
+      assets === undefined ? { isNew, base: b, resolved: r } : { isNew, base: b, resolved: r, assets },
+    [isNew, assets],
+  );
+  const ctx: CheckContext = useMemo(() => ctxOf(base, resolved), [ctxOf, base, resolved]);
   const inherited = useMemo(
     () => (isNew || resolved === undefined ? [] : inheritedUnits(base, resolved)),
     [isNew, base, resolved],
@@ -216,7 +227,7 @@ function useModel(
     const known = knownUrls(at.base, at.resolved, host.pin.base);
     const before = isNew ? null : at.base;
     const lines = changeLines(at.base, d, known, isNew ? undefined : at.resolved);
-    const effects = effectsOf(before, d, { isNew, base: at.base, resolved: at.resolved });
+    const effects = effectsOf(before, d, ctxOf(at.base, at.resolved));
     const out: Review = {
       doc: d,
       at,
@@ -273,7 +284,7 @@ function useModel(
   if (overwriteRef !== undefined)
     overwriteRef.current = (mine, at) => {
       clearMessages();
-      const w = warningsOf(mine, { isNew, base: at.base, resolved: at.resolved });
+      const w = warningsOf(mine, ctxOf(at.base, at.resolved));
       const json = host.surface === 'json';
       // The form's warnings are keyed by row, as prepare keys them; the draft can't change under the merge.
       const placed = json ? w : keyed(w, rows.current, draft);
@@ -298,7 +309,7 @@ function useModel(
       }
       d = p.doc;
       at = { base: host.pin.base, etag: host.pin.etag, resolved };
-      const c: CheckContext = { isNew, base: at.base, resolved };
+      const c = ctxOf(at.base, resolved);
       const errs = { ...validate(d, c), ...formGaps(d).types };
       const w = warningsOf(d, c);
       setWarnings(w);
@@ -407,7 +418,7 @@ function useModel(
       focusOn('save');
       return;
     }
-    const errs = validate(d, { isNew, base: r.at.base, resolved: r.at.resolved });
+    const errs = validate(d, ctxOf(r.at.base, r.at.resolved));
     if (Object.keys(errs).length > 0) {
       setReview(null);
       setErrors(host.surface === 'form' ? keyed(errs, rows.current, draft) : errs);

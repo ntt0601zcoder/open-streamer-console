@@ -9,8 +9,10 @@ follow `vMAJOR.MINOR.PATCH`.
 
 - **The stream editor**: one page with a section nav for a stream's inputs,
   tracks and outputs (with hints and listener warnings), play protection
-  (play token, SRT passphrase), push destinations, recording (DVR) and
-  thumbnail, with Reset to template and Advanced (JSON). Each input has
+  (play token, SRT passphrase), push destinations, the transcoder ladder
+  with quality presets, its audio, the watermark with an asset preview,
+  recording (DVR) and thumbnail, with Reset to template and Advanced
+  (JSON). Each input has
   Advanced options: MPEG-TS program, PIDs to keep and HTTP headers. Header
   values, the passphrase and push stream keys are write-only: a stored one
   shows as xxxxx and is kept unless replaced. Checks run when you save, and

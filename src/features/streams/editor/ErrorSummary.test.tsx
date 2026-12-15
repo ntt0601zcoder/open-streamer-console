@@ -36,14 +36,15 @@ describe('ErrorSummary', () => {
     render(
       <ErrorSummary
         model={testModel({
-          errors: { 'transcode.watermark.text': 'Too long.' },
+          errors: { name: 'Too long.' },
           unplaced: ['something else'],
         })}
         onJump={() => {}}
       />,
     );
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('Watermark: Text: Too long.')).toBeInTheDocument();
+    // A stream's name has no control once it exists: the h1 names it.
+    expect(screen.getByText('General: Name: Too long.')).toBeInTheDocument();
     expect(screen.getByText('something else')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '2 problems to fix before saving' })).toBeInTheDocument();
   });

@@ -267,4 +267,47 @@ describe('draft', () => {
     });
     expect(prepare(d, ctx(base)).errors).toEqual({});
   });
+  it('a ladder of two rungs round-trips through fromDoc and toDoc; no rung with a template writes renditions: []', () => {
+    const base: Stream = {
+      name: 'a',
+      template: 't',
+      transcode: {
+        renditions: [
+          { label: 'hd', height: 1080, bitrate_kbps: 4500, max_bitrate_kbps: 6000, preset: 'fast', b_frames: 2 },
+          { label: 'src', copy: true },
+        ],
+      },
+    };
+    const d = fromDoc(base);
+    expect(d.renditions?.map((r) => [r.label, r.height, r.bitrate, r.peak, r.preset, r.bframes, r.copy])).toEqual([
+      ['hd', '1080', '4500', '6000', 'fast', '2', false],
+      ['src', '', '', '', '', '', true],
+    ]);
+    expect(toDoc(d, base)).toEqual(base);
+    expect(toDoc({ ...d, renditions: [] }, base).transcode).toEqual({ renditions: [] });
+    // With no template, no rung leaves the key out, unless the base stores [] (the off-value rule).
+    const plain = { ...d, template: '' };
+    expect(toDoc({ ...plain, renditions: [] }, { name: 'a' }).transcode).toBeUndefined();
+    expect(toDoc({ ...plain, renditions: [] }, { name: 'a', transcode: { renditions: [] } }).transcode).toEqual({
+      renditions: [],
+    });
+  });
+
+  it("the watermark's kind: fromDoc reads it from the image or the text; a kind chosen with nothing filled in is refused at Save, and is not sent", () => {
+    expect(fromDoc({ transcode: { watermark: { image: 'logo.png' } } }).watermark?.kind).toBe('image');
+    expect(fromDoc({ transcode: { watermark: { text: 'x' } } }).watermark?.kind).toBe('text');
+    expect(fromDoc({ transcode: { watermark: {} } }).watermark?.kind).toBeUndefined();
+    const base: Stream = {
+      name: 'a',
+      template: 't',
+      inputs: [{ url: 'srt://x' }],
+      transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] },
+    };
+    const wm = { text: '', image: '', font: '', position: 'br', opacity: '', size: '', time_zone: '' };
+    const img = prepare({ ...fromDoc(base), watermark: { ...wm, kind: 'image' } }, ctx(base));
+    expect(img.errors).toEqual({ 'transcode.watermark.image': 'Choose an image.' });
+    expect(img.doc.transcode?.watermark).toEqual({ position: 'br' });
+    const txt = prepare({ ...fromDoc(base), watermark: { ...wm, kind: 'text' } }, ctx(base));
+    expect(txt.errors).toEqual({ 'transcode.watermark.text': 'Type the text to draw.' });
+  });
 });

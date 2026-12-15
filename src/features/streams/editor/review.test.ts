@@ -184,4 +184,15 @@ describe('effectsOf', () => {
       'Viewers without a play token are cut off.',
     );
   });
+  it('a ladder change says the stream is rebuilt and the transcoder restarts; a watermark change with a ladder on both sides is applied to the running stream', () => {
+    const lad: Stream = { ...base, transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] } };
+    const audio = { ...lad, transcode: { ...lad.transcode, audio: { bitrate_kbps: 96 } } };
+    expect(effectsOf(lad, audio, ctx(lad))).toEqual([
+      'The stream is rebuilt: its viewers reconnect.',
+      'The transcoder restarts.',
+    ]);
+    const wm = { ...lad, transcode: { ...lad.transcode, watermark: { text: 'x' } } };
+    expect(effectsOf(lad, wm, ctx(lad))[0]).toBe('Applied to the running stream: its viewers keep playing.');
+    expect(changeLines(lad, wm, NONE).find((s) => s.section === 'watermark')?.lines).toEqual(['Text: None → x']);
+  });
 });

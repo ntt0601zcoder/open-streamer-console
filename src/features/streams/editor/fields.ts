@@ -8,8 +8,7 @@ import type { Draft } from './draft';
 
 /**
  * The editor's fields: one spec per FIELD_PATHS path, with its section,
- * label, control, unit and the task that builds its control (8c and 8d
- * show theirs read-only through Pending until then); the paths a 422 can
+ * label, control, unit and the task that built its control; the paths a 422 can
  * land on (editorFields); and the server's limits (internal/spec).
  */
 
@@ -361,12 +360,11 @@ export function orderOf(key: string, d: Draft): [number, number, number] {
   return [s, r, f];
 }
 
-/** The keys whose control is on the page: an error on one is a link that focuses it. Task 8d's are not yet. */
+/** The keys whose control is on the page: an error on one is a link that focuses it. */
 export function hasControl(key: string, isNew: boolean): boolean {
   if (key === 'name') return isNew;
-  if (['inputs', 'layout', 'outputs', 'outputs.push', 'dvr', 'thumbnail'].includes(key)) return true;
-  if (/^(inputs|outputs\.push)\.@[^.]+$/.test(key)) return true;
+  if ((ROOTS as readonly string[]).includes(key)) return true;
+  if (/^(inputs|outputs\.push|transcode\.renditions)\.@[^.]+$/.test(key)) return true;
   if (/^inputs\.@[^.]+\.headers(\.@[^.]+\.(name|value))?$/.test(key)) return true;
-  const t = specOf(key)?.task;
-  return t === '8b' || t === '8c';
+  return specOf(key) !== undefined;
 }

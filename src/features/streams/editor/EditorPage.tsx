@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { PageHeader } from '../../../ui/PageHeader';
-import { SECTIONS, type SectionId } from '../config/sections';
+import { SECTIONS } from '../config/sections';
 import { EditorDialogs } from '../SaveFlow';
 import { toDoc } from './draft';
 import { ErrorSummary } from './ErrorSummary';
@@ -14,11 +14,12 @@ import { DvrSection } from './sections/Dvr';
 import { GeneralSection } from './sections/General';
 import { InputsSection } from './sections/Inputs';
 import { OutputsSection } from './sections/Outputs';
-import { PendingSection } from './sections/Pending';
 import { ProtectionSection } from './sections/Protection';
 import { PushSection } from './sections/Push';
 import { ThumbnailSection } from './sections/Thumbnail';
 import { TracksSection } from './sections/Tracks';
+import { TranscoderSection } from './sections/Transcoder';
+import { WatermarkSection } from './sections/Watermark';
 
 const seg = encodeURIComponent;
 
@@ -176,9 +177,8 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
                     <OutputsSection model={model} />
                     <ProtectionSection model={model} />
                     <PushSection model={model} />
-                    {(['transcoder', 'watermark'] as SectionId[]).map((id) => (
-                      <PendingSection key={id} model={model} id={id} />
-                    ))}
+                    <TranscoderSection model={model} />
+                    <WatermarkSection model={model} />
                     <DvrSection model={model} />
                     <ThumbnailSection model={model} />
                   </>

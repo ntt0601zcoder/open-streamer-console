@@ -123,6 +123,13 @@ const PAGES: {
     ready: (p) => p.getByLabel('PIDs to keep').first(),
   },
   {
+    // A rung of the ladder open: its preset, size, encoder and B-frames.
+    name: 'the stream editor, a rung open',
+    path: () => `/streams/${streams.edit()}/edit?section=transcoder`,
+    open: (p) => p.getByRole('button', { name: 'Add rendition' }).click(),
+    ready: (p) => p.getByLabel('Quality preset').first(),
+  },
+  {
     // Not confirmed: the page is left with the leave guard's Leave.
     name: 'the stream editor, the review',
     path: () => `/streams/${streams.edit()}/edit?section=outputs`,

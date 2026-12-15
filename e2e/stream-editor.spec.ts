@@ -3,8 +3,9 @@ import type { Locator, Page, Request } from '@playwright/test';
 import { consoleUrl, expect, firstMount, go, type OtherEditor, signIn, streams, test, VOD_FILE } from './fixtures';
 
 /**
- * The stream editor (Task 8b): a local draft, checks at Save, a review with
- * a diff before anything is sent, and Advanced (JSON) on the same draft.
+ * The stream editor (Tasks 8b to 8d): a local draft, checks at Save, a
+ * review with a diff before anything is sent, and Advanced (JSON) on the
+ * same draft.
  * Every test that writes makes its own stream, osc-ed-<time base 36>, and
  * deletes it through otherEditor afterwards; no other spec's stream is
  * touched. Every test counts its PUTs to /api/v1/streams/.
@@ -273,6 +274,43 @@ test.describe('the stream editor', () => {
     expect(puts()).toBe(4);
     await page.getByRole('button', { name: 'Discard changes' }).click();
     await expect(clean(page)).toBeVisible();
+
+    // 17: the 8d controls: one rung from a quality preset, the audio, and a text watermark.
+    const tc = page.getByRole('region', { name: 'Transcoder' });
+    await tc.getByRole('button', { name: 'Add rendition' }).click();
+    const rung1 = tc.getByRole('listitem').filter({ hasText: 'Rendition 1' });
+    await expect(rung1.getByRole('textbox', { name: 'Label' })).toBeFocused();
+    await rung1.getByRole('combobox', { name: 'Quality preset' }).selectOption('480p');
+    await expect(rung1.getByRole('textbox', { name: 'Height (px)' })).toHaveValue('480');
+    await expect(rung1.getByRole('textbox', { name: 'Bitrate (kbit/s)', exact: true })).toHaveValue('1200');
+    await rung1.getByRole('textbox', { name: 'Label' }).fill('sd');
+    await rung1.getByRole('combobox', { name: 'Encoder', exact: true }).selectOption('x264');
+    await tc.getByRole('textbox', { name: 'Audio bitrate (kbit/s)' }).fill('128');
+    await tc.getByRole('combobox', { name: 'Channels' }).selectOption({ label: '2 (stereo)' });
+    const wm = page.getByRole('region', { name: 'Watermark' });
+    await wm.getByRole('radio', { name: 'Text' }).click();
+    await wm.getByRole('textbox', { name: 'Text' }).fill('osc %H:%M');
+    await wm.getByRole('radio', { name: 'Bottom right' }).check();
+    await wm.getByRole('textbox', { name: 'Opacity (%)' }).fill('60');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await reviewLoaded(page);
+    expect(puts()).toBe(4);
+    await review(page).getByRole('button', { name: 'Confirm save' }).click();
+    await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
+    expect(puts()).toBe(5);
+
+    // 18: after a reload the rung's summary reads what was saved, and the server agrees.
+    await page.reload();
+    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`);
+    await expect(tc.locator('summary').filter({ hasText: 'sd · 480p · 1200 kbit/s' })).toBeVisible();
+    await expect(wm.getByRole('textbox', { name: 'Text' })).toHaveValue('osc %H:%M');
+    await expect(wm.getByRole('radio', { name: 'Bottom right' })).toBeChecked();
+    const doc8d = (await otherEditor.get(`/api/v1/streams/${name}`)).data as { transcode?: unknown };
+    expect(doc8d.transcode).toEqual({
+      renditions: [{ label: 'sd', height: 480, bitrate_kbps: 1200, encoder: 'x264' }],
+      audio: { bitrate_kbps: 128, channels: 2 },
+      watermark: { text: 'osc %H:%M', position: 'br', opacity_pct: 60 },
+    });
   });
 
   test('a header refused by the server lands on its row', async ({ page, otherEditor }) => {
@@ -355,6 +393,30 @@ test.describe('the stream editor', () => {
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByText('Nothing to save.')).toBeVisible();
       expect(puts()).toBe(0);
+    });
+
+    test('a bad rung is refused before any request', async ({ page }) => {
+      const puts = countPuts(page);
+      await openEditor(page, name);
+      const tc = page.getByRole('region', { name: 'Transcoder' });
+      await tc.getByRole('button', { name: 'Add rendition' }).click();
+      const rung1 = tc.getByRole('listitem').filter({ hasText: 'Rendition 1' });
+      const label = rung1.getByRole('textbox', { name: 'Label' });
+      await label.fill('bad label');
+      // Closed again, so the summary line has to open it.
+      await rung1.locator('summary').click();
+      await expect(label).toBeHidden();
+
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(summary(page)).toContainText(
+        'Transcoder: Rendition 1: Label: A label follows the stream name rule.',
+      );
+      await expect(navItem(page, 'Transcoder')).toContainText('1 error');
+      await expect(review(page)).toHaveCount(0);
+      expect(puts()).toBe(0);
+      await summary(page).getByRole('button').first().click();
+      await expect(label).toBeFocused();
+      await expect(label).toHaveAttribute('aria-invalid', 'true');
     });
 
     test('a 422 lands on its control', async ({ page }) => {

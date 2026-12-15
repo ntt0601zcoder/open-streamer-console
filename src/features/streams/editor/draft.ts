@@ -82,6 +82,13 @@ export interface AudioDraft {
   sample_rate: string;
 }
 export interface WatermarkDraft {
+  /**
+   * The kind chosen (Image or Text), held so a kind chosen before its
+   * image or text is filled in still shows, and is refused at Save. It is
+   * read from the document (fromDoc) and never sent; absent is Off, or a
+   * document that sets neither.
+   */
+  kind?: 'image' | 'text';
   text: string;
   image: string;
   font: string;
@@ -203,7 +210,9 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
     case 'transcode.watermark': {
       const w = doc.transcode?.watermark;
       if (w === undefined) return undefined;
+      const kind = strOf(w.image) !== '' ? 'image' : strOf(w.text) !== '' ? 'text' : undefined;
       return {
+        ...(kind === undefined ? {} : { kind }),
         text: strOf(w.text),
         image: strOf(w.image),
         font: strOf(w.font),
@@ -440,7 +449,8 @@ export function toDoc(d: Draft, base: Stream): Stream {
 /**
  * toDoc's unit rules applied to the draft itself, and nothing else: an
  * inputs unit with no rows is absent, and with no template a unit at its
- * off value is absent unless the base stores it so. Rows, their order,
+ * off value is absent unless the base stores it so (a watermark with a
+ * kind chosen is not at its off value, however empty). Rows, their order,
  * their ids and their text are untouched.
  */
 export function settle(d: Draft, base: Stream): Draft {
@@ -449,6 +459,8 @@ export function settle(d: Draft, base: Stream): Draft {
   if (d.template === '')
     for (const u of UNITS_IN_ORDER) {
       if (unitOf(out, u) === undefined) continue;
+      // A watermark kind chosen and not yet filled in is an edit, not the off value: Save says what it lacks.
+      if (u === 'transcode.watermark' && out.watermark?.kind !== undefined) continue;
       if (placed(out, u, base) === undefined) out = setUnitDraft(out, u, undefined);
     }
   return out;
@@ -518,19 +530,23 @@ export function rowChecks(d: Draft): Record<string, string> {
   }
   for (const r of d.renditions ?? []) {
     const k = `transcode.renditions.@${r.id}`;
-    whole(`${k}.height`, r.height);
-    whole(`${k}.bitrate_kbps`, r.bitrate);
-    whole(`${k}.max_bitrate_kbps`, r.peak);
-    whole(`${k}.b_frames`, r.bframes, 'A whole number from -1 to 3.', SIGNED);
+    whole(`${k}.height`, r.height, TEXT.rungHeight);
+    whole(`${k}.bitrate_kbps`, r.bitrate, TEXT.rungBitrate);
+    whole(`${k}.max_bitrate_kbps`, r.peak, TEXT.zeroOrMore);
+    whole(`${k}.b_frames`, r.bframes, TEXT.bframes, SIGNED);
   }
   if (d.audio !== undefined) {
-    whole('transcode.audio.bitrate_kbps', d.audio.bitrate);
-    whole('transcode.audio.channels', d.audio.channels);
-    whole('transcode.audio.sample_rate', d.audio.sample_rate);
+    whole('transcode.audio.bitrate_kbps', d.audio.bitrate, TEXT.zeroOrMore);
+    whole('transcode.audio.channels', d.audio.channels, TEXT.zeroOrMore);
+    whole('transcode.audio.sample_rate', d.audio.sample_rate, TEXT.zeroOrMore);
   }
   if (d.watermark !== undefined) {
-    whole('transcode.watermark.opacity_pct', d.watermark.opacity);
-    whole('transcode.watermark.size_pct', d.watermark.size);
+    const w = d.watermark;
+    whole('transcode.watermark.opacity_pct', w.opacity, TEXT.opacity);
+    whole('transcode.watermark.size_pct', w.size, w.kind === 'text' ? TEXT.sizeText : TEXT.sizeImage);
+    // A kind chosen with nothing to draw: the document can't tell it from Off.
+    if (w.kind === 'image' && w.image === '') out['transcode.watermark.image'] = TEXT.wmImage;
+    if (w.kind === 'text' && w.text === '') out['transcode.watermark.text'] = TEXT.wmText;
   }
   if (d.dvr !== undefined) {
     whole('dvr.retention_hours', d.dvr.retention, TEXT.retention);
@@ -622,6 +638,12 @@ export function prepare(d: Draft, ctx: CheckContext): Prepared {
   const own = { ...headerRowChecks(d, ctx), ...rowChecks(d) };
   const doc = toDoc(d, ctx.base);
   const errors = { ...keyed(validate(doc, ctx, { headerRows: false }), rows, d), ...own };
+  // A kind chosen with nothing filled in says so on its field; the document's "neither" is the same fault.
+  if (
+    (own['transcode.watermark.image'] !== undefined || own['transcode.watermark.text'] !== undefined) &&
+    errors['transcode.watermark'] === TEXT.wmNeither
+  )
+    delete errors['transcode.watermark'];
   return { doc, rows, errors, warnings: keyed(warnings(doc, ctx), rows, d) };
 }
 

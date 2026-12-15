@@ -138,3 +138,70 @@ export function SectionCard({ id, head, children }: { id: SectionId; head?: Reac
     </Card>
   );
 }
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * The options with value added as "{value} (as stored)" when the list
+ * lacks it: a value from the JSON, a template or a migration stays
+ * selected, and is saved as it is.
+ */
+export function withStored(options: readonly SelectOption[], value: string, word = 'as stored'): SelectOption[] {
+  if (value === '' || options.some((o) => o.value === value)) return [...options];
+  return [...options, { value, label: `${value} (${word})` }];
+}
+
+/** A Tabler select with Field's label, hint and error. */
+export function SelectField({
+  label,
+  hint,
+  error,
+  ekey,
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string | undefined;
+  ekey?: string;
+  value: string;
+  options: readonly SelectOption[];
+  onChange(v: string): void;
+  className?: string;
+}) {
+  return (
+    <Field label={label} hint={hint} {...(error === undefined ? {} : { error })}>
+      {(p) => (
+        <select
+          {...p}
+          className={['form-select', className ?? ''].filter(Boolean).join(' ')}
+          data-ekey={ekey}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+}
+
+/** An error on a whole card (the server's edit-time check of the transcoder), at its top: redacted, with its icon. */
+export function CardAlert({ text }: { text: string | undefined }) {
+  if (text === undefined) return null;
+  return (
+    <div className="alert alert-danger editor-alert editor-card-alert m-0" role="alert">
+      <Icon name="warn" size={16} />
+      <span>{text}</span>
+    </div>
+  );
+}

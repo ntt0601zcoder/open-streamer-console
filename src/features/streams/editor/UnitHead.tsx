@@ -9,6 +9,8 @@ import type { EditorModel } from './model';
 export const UNIT_NAME: Partial<Record<Unit, string>> = {
   layout: 'Tracks',
   audio_language: 'Language tag',
+  'transcode.renditions': 'Renditions',
+  'transcode.audio': 'Audio',
 };
 
 /**

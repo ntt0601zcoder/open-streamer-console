@@ -1,6 +1,7 @@
 import type { Stream } from '../../../api/queries';
 import { MASK } from '../../../lib/redact';
 import { NAME_RULE, validName } from '../actions';
+import { writes } from '../inherit';
 import {
   asciiLower,
   type CheckContext,
@@ -9,7 +10,8 @@ import {
   storedInputUrls,
   storedPushUrls,
 } from './effective';
-import { MAX_HEADERS, MAX_INPUTS, MAX_PIDS, MAX_PUSHES, MAX_TIMEOUT_SEC } from './fields';
+import { MAX_HEADERS, MAX_INPUTS, MAX_PIDS, MAX_PUSHES, MAX_RENDITIONS, MAX_TIMEOUT_SEC } from './fields';
+import { X264_PRESETS } from './presets';
 
 /**
  * The editor's checks, run at Save and never while typing, on the
@@ -61,7 +63,47 @@ export const TEXT = {
   interval: 'A whole number from 0 to 3600.',
   height: 'Empty, 0, or an even whole number from 2 to 720.',
   quality: 'A whole number from 0 to 100.',
+  rungLabel: `A label follows the stream name rule. ${NAME_RULE}`,
+  rungsMany: `At most ${MAX_RENDITIONS} renditions.`,
+  copyOnly: 'A copy of the source sets nothing but its label.',
+  rungHeight: 'An even whole number from 2 to 4320.',
+  rungBitrate: 'A whole number above 0.',
+  zeroOrMore: 'A whole number, 0 or more.',
+  encoder: 'Default (x264), x264 or NVENC.',
+  noFallback: 'Only NVENC falls back to x264: choose NVENC, or turn this off.',
+  nvencPreset: 'NVENC presets are p1 to p7, or empty.',
+  x264Preset: 'x264 knows ultrafast to placebo; another name fails when the stream runs.',
+  bframes: 'B-frames go from none to 3.',
+  channels: 'The transcoder can encode 1, 2, 6 or 8 channels.',
+  audioNoLadder: 'Without a ladder the audio can only be copied. Add a copy rendition to keep the source video.',
+  audioTemplate: "The template's audio is encoded: turn Copy the source's audio on.",
+  wmNoLadder: 'A watermark needs at least one rendition.',
+  wmTemplate: "The template's watermark draws: choose Off.",
+  wmBoth: 'Set an image or a text, not both.',
+  wmNeither: 'Set an image or a text, or choose Off.',
+  wmImage: 'Choose an image.',
+  wmImageName: 'A PNG or JPEG asset name, such as logo.png.',
+  wmText: 'Type the text to draw.',
+  textLong: 'At most 256 bytes.',
+  textPercent: 'A % goes before Y, m, d, H, M, S or another %.',
+  textControl: 'No control characters, such as a tab or a line break.',
+  fontNeedsText: 'A font is for text: choose Text, or leave the built-in font.',
+  fontName: 'A TTF or OTF asset name, such as mono.ttf.',
+  position: 'Top left, Top right, Bottom left, Bottom right or Centre.',
+  opacity: 'A whole number from 0 to 100.',
+  sizeText: 'A whole number from 0 to 50 for text.',
+  sizeImage: 'A whole number from 0 to 100 for an image.',
+  tzLocal: 'Use an IANA name such as Asia/Ho_Chi_Minh, not Local.',
+  tzUnknown: "This browser doesn't list that zone. The server checks it when the stream starts.",
 } as const;
+
+/** "{label} is already the label of another rendition." */
+export const labelRepeat = (label: string) => `${label} is already the label of another rendition.`;
+/** R-C5: "{label} copies the source's video and can't carry a watermark." */
+export const copyCarries = (label: string) => `${label} copies the source's video and can't carry a watermark.`;
+/** A watermark's asset the list lacks: a warning, since the server judges it. */
+export const notInAssets = (name: string) =>
+  `${name} is not in Assets. Upload it first: the server refuses a watermark it can't read.`;
 
 /** "{name} is already a header of this input." */
 export const headerRepeat = (name: string) => `${name} is already a header of this input.`;
@@ -219,7 +261,162 @@ export function validate(doc: Stream, ctx: CheckContext, o: { headerRows?: boole
     if (layout.length > 0 && !layout.includes('audio'))
       set(doc.audio_language !== undefined ? 'audio_language' : 'layout', TEXT.noAudio);
   }
+  transcodeChecks(doc, ctx, set);
   return out;
+}
+
+type Transcode = NonNullable<Stream['transcode']>;
+type Rendition = NonNullable<Transcode['renditions']>[number];
+type Watermark = NonNullable<Transcode['watermark']>;
+
+/** The asset name rules (internal/spec/validate.go imageRE, fontRE). */
+const IMAGE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}\.(png|jpg|jpeg)$/;
+const FONT_NAME = /^[a-z0-9][a-z0-9_-]{0,63}\.(ttf|otf)$/;
+const POSITIONS = new Set(['', 'tl', 'tr', 'bl', 'br', 'c']);
+const DIRECTIVE = new Set(['Y', 'm', 'd', 'H', 'M', 'S', '%']);
+
+/** A watermark's text as picture.validateText takes it: at most 256 bytes, known directives, no control character. */
+export function watermarkTextCheck(t: string): string | undefined {
+  if (bytes(t) > 256) return TEXT.textLong;
+  for (let i = 0; i < t.length; i++)
+    if (t[i] === '%') {
+      if (!DIRECTIVE.has(t[i + 1] ?? '')) return TEXT.textPercent;
+      i++;
+    }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what is looked for.
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(t)) return TEXT.textControl;
+  return undefined;
+}
+
+/** Whether a watermark draws anything: one that sets nothing is off (spec, Watermark{}). */
+const draws = (w: unknown): boolean =>
+  w !== null && typeof w === 'object' && Object.values(w).some((v) => v !== undefined && v !== '' && v !== 0);
+
+const rungs = (v: unknown): Rendition[] => (Array.isArray(v) ? (v as Rendition[]) : []);
+
+/** One rung's own checks (spec.Rendition.validate, then transcode.New's edit-time ranges). */
+function rungChecks(r: Rendition, at: string, set: (k: string, t: string) => void) {
+  const label = typeof r.label === 'string' ? r.label : '';
+  if (!validName(label)) set(`${at}.label`, TEXT.rungLabel);
+  if (r.copy === true) {
+    const others = Object.entries(r).filter(([k, v]) => k !== 'label' && k !== 'copy' && v !== undefined);
+    if (others.length > 0) set(at, TEXT.copyOnly);
+    return;
+  }
+  const h = r.height;
+  if (!(isWhole(h, 2, 4320) && (h as number) % 2 === 0)) set(`${at}.height`, TEXT.rungHeight);
+  if (!isWhole(r.bitrate_kbps, 1, Number.MAX_SAFE_INTEGER)) set(`${at}.bitrate_kbps`, TEXT.rungBitrate);
+  if (r.max_bitrate_kbps !== undefined && !isWhole(r.max_bitrate_kbps, 0, Number.MAX_SAFE_INTEGER))
+    set(`${at}.max_bitrate_kbps`, TEXT.zeroOrMore);
+  const enc = r.encoder ?? '';
+  if (enc !== '' && enc !== 'x264' && enc !== 'nvenc') set(`${at}.encoder`, TEXT.encoder);
+  if (r.no_fallback === true && enc !== 'nvenc') set(`${at}.no_fallback`, TEXT.noFallback);
+  const p = r.preset ?? '';
+  if (enc === 'nvenc' && p !== '' && !/^p[1-7]$/.test(p)) set(`${at}.preset`, TEXT.nvencPreset);
+  if (r.b_frames !== undefined && !isWhole(r.b_frames, -1, 3)) set(`${at}.b_frames`, TEXT.bframes);
+}
+
+/** A watermark's own checks (spec.Watermark.validate, then picture.Watermark's edit-time ranges). */
+function watermarkChecks(w: Watermark, set: (k: string, t: string) => void) {
+  if (!draws(w)) return;
+  const W = 'transcode.watermark';
+  const text = w.text ?? '';
+  const image = w.image ?? '';
+  if (text !== '' && image !== '') set(W, TEXT.wmBoth);
+  else if (text === '' && image === '') set(W, TEXT.wmNeither);
+  if (image !== '' && !IMAGE_NAME.test(image)) set(`${W}.image`, TEXT.wmImageName);
+  const font = w.font ?? '';
+  if (font !== '') {
+    if (text === '') set(`${W}.font`, TEXT.fontNeedsText);
+    else if (!FONT_NAME.test(font)) set(`${W}.font`, TEXT.fontName);
+  }
+  if (!POSITIONS.has(w.position ?? '')) set(`${W}.position`, TEXT.position);
+  if (text !== '') {
+    const t = watermarkTextCheck(text);
+    if (t !== undefined) set(`${W}.text`, t);
+  }
+  if (w.opacity_pct !== undefined && !isWhole(w.opacity_pct, 0, 100)) set(`${W}.opacity_pct`, TEXT.opacity);
+  if (w.size_pct !== undefined) {
+    const isText = text !== '' && image === '';
+    if (!isWhole(w.size_pct, 0, isText ? 50 : 100)) set(`${W}.size_pct`, isText ? TEXT.sizeText : TEXT.sizeImage);
+  }
+  if (w.time_zone === 'Local') set(`${W}.time_zone`, TEXT.tzLocal);
+}
+
+/**
+ * The transcoder's checks: each unit's own (the ladder, the audio, the
+ * watermark), then the rules across them on the effective units (own or
+ * inherited, as spec.Validate reads the resolved stream), each skipped
+ * when a unit it involves is unknown.
+ */
+function transcodeChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: string) => void) {
+  const t = doc.transcode;
+  const R = 'transcode.renditions';
+  const own = rungs(t?.renditions);
+  if (own.length > MAX_RENDITIONS) set(R, TEXT.rungsMany);
+  own.forEach((r, i) => {
+    rungChecks(r, `${R}.${i}`, set);
+    const label = r.label ?? '';
+    if (validName(label) && own.slice(0, i).some((o) => o.label === label)) set(`${R}.${i}.label`, labelRepeat(label));
+  });
+  const a = t?.audio;
+  if (a !== undefined && a.copy !== true)
+    for (const k of ['bitrate_kbps', 'channels', 'sample_rate'] as const)
+      if (a[k] !== undefined && !isWhole(a[k], 0, Number.MAX_SAFE_INTEGER))
+        set(`transcode.audio.${k}`, TEXT.zeroOrMore);
+  if (t?.watermark !== undefined) watermarkChecks(t.watermark, set);
+
+  const ladder = effectiveUnit(doc, ctx, 'transcode.renditions');
+  if (!ladder.known) return;
+  const lad = rungs(ladder.value);
+  const audio = effectiveUnit(doc, ctx, 'transcode.audio');
+  if (audio.known && lad.length === 0 && audio.value !== undefined && (audio.value as { copy?: boolean }).copy !== true)
+    set('transcode.audio', writes(doc, 'transcode.audio') ? TEXT.audioNoLadder : TEXT.audioTemplate);
+  const wm = effectiveUnit(doc, ctx, 'transcode.watermark');
+  if (wm.known && draws(wm.value)) {
+    const mine = writes(doc, 'transcode.watermark');
+    if (lad.length === 0) set('transcode.watermark', mine ? TEXT.wmNoLadder : TEXT.wmTemplate);
+    else {
+      const copy = lad.find((r) => r.copy === true);
+      if (copy !== undefined) set('transcode.watermark', copyCarries(copy.label));
+    }
+  }
+}
+
+/**
+ * Whether this browser knows the IANA zone, aliases included (Intl takes
+ * Asia/Ho_Chi_Minh and Asia/Saigon alike; its list holds only one).
+ */
+export function knownZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The transcoder's warnings: never blocking. */
+function transcodeWarnings(doc: Stream, ctx: CheckContext, out: Record<string, string>) {
+  const t = doc.transcode;
+  rungs(t?.renditions).forEach((r, i) => {
+    const enc = r.encoder ?? '';
+    const p = r.preset ?? '';
+    if (r.copy !== true && enc !== 'nvenc' && p !== '' && !(X264_PRESETS as readonly string[]).includes(p))
+      out[`transcode.renditions.${i}.preset`] = TEXT.x264Preset;
+  });
+  const a = t?.audio;
+  if (a !== undefined && a.copy !== true && typeof a.channels === 'number' && ![0, 1, 2, 6, 8].includes(a.channels))
+    out['transcode.audio.channels'] = TEXT.channels;
+  const w = t?.watermark;
+  if (w === undefined) return;
+  const tz = w.time_zone ?? '';
+  if (tz !== '' && tz !== 'Local' && !knownZone(tz)) out['transcode.watermark.time_zone'] = TEXT.tzUnknown;
+  if (ctx.assets !== undefined)
+    for (const k of ['image', 'font'] as const) {
+      const n = w[k] ?? '';
+      if (n !== '' && !ctx.assets.has(n)) out[`transcode.watermark.${k}`] = notInAssets(n);
+    }
 }
 
 /**
@@ -265,5 +462,6 @@ export function warnings(doc: Stream, ctx: CheckContext): Record<string, string>
   const pushes = (doc.outputs?.push ?? []).map((p) => (typeof p.url === 'string' ? p.url : ''));
   const pw = maskCountWarnings(pushes, storedPushUrls(ctx), { row: (i) => `Push ${i + 1}`, secret: 'key' });
   for (const [i, text] of Object.entries(pw)) out[`outputs.push.${i}.url`] = text;
+  transcodeWarnings(doc, ctx, out);
   return out;
 }

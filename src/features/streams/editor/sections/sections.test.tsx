@@ -4,7 +4,7 @@ import type { Stream } from '../../../../api/queries';
 import { signOut } from '../../../../api/session';
 import { findReview, jsonBox, openEditor, saveAndConfirm, typeJson } from '../../../../test/editor';
 import { json } from '../../../../test/http';
-import { RAW, RESOLVED } from '../../../../test/streamServer';
+import { asset, RAW, RESOLVED } from '../../../../test/streamServer';
 
 vi.mock('../../../../ui/CodeEditor', () => import('../../../../test/editorMocks').then((m) => m.codeEditor));
 vi.mock('../../../../ui/DiffView', () => import('../../../../test/editorMocks').then((m) => m.diffView));
@@ -539,25 +539,193 @@ describe('the editor sections', { timeout: 20_000 }, () => {
     });
   });
 
-  describe('Pending', () => {
-    it('Transcoder and Watermark show their read-only card with the JSON note, and a transcode error', async () => {
-      const { srv, u } = await openEditor();
-      for (const name of ['Transcoder', 'Watermark'])
-        expect(region(name)).toHaveTextContent('Edit these in Advanced (JSON) for now.');
-      for (const name of ['Play protection', 'Push destinations', 'Recording (DVR)', 'Thumbnail'])
-        expect(region(name)).not.toHaveTextContent('Edit these in Advanced (JSON) for now.');
-      srv.putAnswers.push(err422(['stream "cam1": check: transcode: no encoder nvenc on this host']));
-      await u.type(screen.getByRole('textbox', { name: 'Language tag' }), 'en');
+  describe('Watermark', () => {
+    const LAD = { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] };
+    const withWm = (watermark: NonNullable<NonNullable<Stream['transcode']>['watermark']>, template = ''): Stream => ({
+      name: 'cam1',
+      ...(template === '' ? {} : { template }),
+      inputs: [{ url: 'rtsp://cam.example/1' }],
+      transcode: { ...LAD, watermark },
+    });
+    const kind = (name: string) =>
+      within(screen.getByRole('radiogroup', { name: 'Watermark' })).getByRole('radio', { name });
+    const wmRegion = () => region('Watermark');
+    const combo = (name: string) => within(wmRegion()).getByRole('combobox', { name }) as HTMLSelectElement;
+    const options = (s: HTMLSelectElement) => [...s.options].map((o) => o.textContent);
+    function urlApi() {
+      let n = 0;
+      const create = vi.fn(() => `blob:wm-${++n}`);
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: create });
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+      return create;
+    }
+
+    it("Off/Image/Text: choosing one clears the other kind's fields", async () => {
+      const s = withWm({ text: 'LIVE %H', font: 'dejavu-mono.ttf', time_zone: 'Asia/Ho_Chi_Minh', position: 'br' });
+      const { srv, u } = await openEditor({ raw: s, resolved: s, assets: [asset('logo.png')] });
+      expect(kind('Text')).toHaveAttribute('aria-checked', 'true');
+      expect(within(wmRegion()).getByRole('textbox', { name: 'Text' })).toHaveValue('LIVE %H');
+      await u.click(kind('Image'));
+      expect(within(wmRegion()).queryByRole('textbox', { name: 'Text' })).toBeNull();
+      await u.selectOptions(combo('Image'), 'logo.png');
+      await u.click(kind('Text'));
+      expect(within(wmRegion()).getByRole('textbox', { name: 'Text' })).toHaveValue('');
+      expect(within(wmRegion()).getByRole('combobox', { name: 'Time zone' })).toHaveValue('');
+      expect(combo('Font')).toHaveValue('');
+      await u.type(within(wmRegion()).getByRole('textbox', { name: 'Text' }), 'ON AIR');
       await saveAndConfirm(u);
-      await waitFor(() => expect(region('Transcoder')).toHaveTextContent('no encoder nvenc on this host'));
+      await waitFor(() => expect(srv.puts).toHaveLength(1));
+      expect(srv.puts[0]?.body.transcode?.watermark).toEqual({ text: 'ON AIR', position: 'br' });
     });
 
-    it('a change made in Advanced (JSON) shows on its Pending card before the save', async () => {
-      const { u } = await openEditor();
-      await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
-      typeJson({ ...RAW, transcode: { renditions: [{ label: 'r720', height: 720, bitrate_kbps: 2500 }] } });
-      await u.click(screen.getByRole('button', { name: 'Back to the form' }));
-      expect(region('Transcoder')).toHaveTextContent('r720');
+    it('Image lists image assets and previews the chosen one', async () => {
+      const create = urlApi();
+      const s = withWm({});
+      const { srv, u } = await openEditor({
+        raw: s,
+        resolved: s,
+        assets: [asset('logo.png'), asset('bug.jpg'), asset('dejavu-mono.ttf')],
+      });
+      await u.click(kind('Image'));
+      await waitFor(() => expect(options(combo('Image'))).toEqual(['Choose an image', 'bug.jpg', 'logo.png']));
+      await u.selectOptions(combo('Image'), 'logo.png');
+      await waitFor(() => expect(wmRegion().querySelector('.asset-preview img')).toHaveAttribute('src', 'blob:wm-1'));
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(srv.calls.filter((c) => c.path === '/api/v1/assets/logo.png')).toHaveLength(1);
     });
+
+    it('Font lists font assets after Built-in DejaVu Sans', async () => {
+      const s = withWm({ text: 'x' });
+      await openEditor({ raw: s, resolved: s, assets: [asset('logo.png'), asset('mono.ttf'), asset('serif.otf')] });
+      await waitFor(() => expect(options(combo('Font'))).toEqual(['Built-in DejaVu Sans', 'mono.ttf', 'serif.otf']));
+    });
+
+    it('with the effective ladder empty, the note shows and the controls stay enabled; Save with Text refuses with "A watermark needs at least one rendition."', async () => {
+      const s: Stream = { name: 'cam1', inputs: [{ url: 'rtsp://cam.example/1' }] };
+      const { srv, u } = await openEditor({ raw: s, resolved: s });
+      expect(wmRegion()).toHaveTextContent('A watermark needs at least one rendition: add one in Transcoder.');
+      expect(kind('Text')).toBeEnabled();
+      await u.click(kind('Text'));
+      const text = within(wmRegion()).getByRole('textbox', { name: 'Text' });
+      expect(text).toBeEnabled();
+      await u.type(text, 'x');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByRole('heading', { name: '1 problem to fix before saving' });
+      expect(within(wmRegion()).getByRole('alert')).toHaveTextContent('A watermark needs at least one rendition.');
+      expect(srv.puts).toHaveLength(0);
+    });
+
+    it('the section has no note when the ladder is inherited', async () => {
+      const raw: Stream = { name: 'cam1', template: 'cams', inputs: [{ url: 'x' }] };
+      await openEditor({ raw, resolved: { ...raw, transcode: LAD } });
+      expect(wmRegion()).not.toHaveTextContent('needs at least one rendition');
+    });
+
+    it('Reset an own renditions: [] to the template: no note', async () => {
+      const raw: Stream = { name: 'cam1', template: 'cams', inputs: [{ url: 'x' }], transcode: { renditions: [] } };
+      const { u } = await openEditor({ raw, resolved: raw });
+      expect(wmRegion()).toHaveTextContent('A watermark needs at least one rendition: add one in Transcoder.');
+      await u.click(screen.getByRole('button', { name: 'Reset to template (Renditions)' }));
+      expect(wmRegion()).not.toHaveTextContent('needs at least one rendition');
+    });
+
+    it('a copy rung shows the R-C5 note', async () => {
+      const s: Stream = {
+        name: 'cam1',
+        inputs: [{ url: 'x' }],
+        transcode: { renditions: [...LAD.renditions, { label: 'src', copy: true }] },
+      };
+      await openEditor({ raw: s, resolved: s });
+      expect(wmRegion()).toHaveTextContent(
+        "A rendition that copies the source's video can't carry a watermark: src copies it.",
+      );
+    });
+
+    it('Off with a template writes {}', async () => {
+      const s = withWm({ text: 'x' }, 'cams');
+      const { srv, u } = await openEditor({ raw: s, resolved: s });
+      await u.click(kind('Off'));
+      expect(within(wmRegion()).queryByRole('textbox', { name: 'Text' })).toBeNull();
+      await saveAndConfirm(u);
+      await waitFor(() => expect(srv.puts).toHaveLength(1));
+      expect(srv.puts[0]?.body.transcode).toEqual({ ...LAD, watermark: {} });
+    });
+
+    it('a "transcode: watermark:" check error shows at the top of the card', async () => {
+      const s = withWm({ text: 'x', font: 'gone.ttf' });
+      const { srv, u } = await openEditor({ raw: s, resolved: s });
+      srv.putAnswers.push(
+        err422(['stream "cam1": check: transcode: transcode: new: watermark: font "gone.ttf" is not in the assets']),
+      );
+      await u.type(screen.getByRole('textbox', { name: 'Language tag' }), 'en');
+      await saveAndConfirm(u);
+      await waitFor(() =>
+        expect(within(wmRegion()).getByRole('alert')).toHaveTextContent('font "gone.ttf" is not in the assets'),
+      );
+    });
+
+    it('with /assets answering 409 assets_off, a stored image stays selected as "logo.png (not in Assets)", the note reads "Assets are off on this server (server.assets_dir).", and the preview shows its placeholder without a fetch', async () => {
+      urlApi();
+      const s = withWm({ image: 'logo.png' });
+      const { srv } = await openEditor({
+        raw: s,
+        resolved: s,
+        assets: () => json(409, { error: { code: 'assets_off', message: 'server.assets_dir is not set' } }),
+      });
+      await waitFor(() => expect(wmRegion()).toHaveTextContent('Assets are off on this server (server.assets_dir).'));
+      expect(options(combo('Image'))).toEqual(['logo.png (not in Assets)']);
+      expect(combo('Image')).toHaveValue('logo.png');
+      expect(wmRegion()).toHaveTextContent('Not in Assets');
+      expect(srv.calls.some((c) => c.path.startsWith('/api/v1/assets/'))).toBe(false);
+    });
+
+    it('with /assets failing otherwise, the note offers Retry', async () => {
+      const s = withWm({ text: 'x', font: 'mono.ttf' });
+      let fail = true;
+      const { srv, u } = await openEditor({
+        raw: s,
+        resolved: s,
+        assets: () =>
+          fail
+            ? json(500, { error: { code: 'internal', message: 'boom' } })
+            : json(200, { assets: [asset('mono.ttf')] }),
+      });
+      await waitFor(() => expect(wmRegion()).toHaveTextContent('The asset list could not be read.'));
+      expect(options(combo('Font'))).toEqual(['Built-in DejaVu Sans', 'mono.ttf (not in Assets)']);
+      fail = false;
+      await u.click(within(wmRegion()).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(options(combo('Font'))).toEqual(['Built-in DejaVu Sans', 'mono.ttf']));
+      expect(srv.calls.filter((c) => c.path === '/api/v1/assets').length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('Position is five radios in a group named Position; Opacity and Size have their hints', async () => {
+      const s = withWm({ text: 'x' });
+      const { srv, u } = await openEditor({ raw: s, resolved: s });
+      const pos = screen.getByRole('group', { name: 'Position' });
+      expect(
+        within(pos)
+          .getAllByRole('radio')
+          .map((r) => (r as HTMLInputElement).labels?.[0]?.textContent),
+      ).toEqual(['Top left', 'Top right', 'Centre', 'Bottom left', 'Bottom right']);
+      expect(within(pos).getByRole('radio', { name: 'Top left' })).toBeChecked();
+      await u.click(within(pos).getByRole('radio', { name: 'Bottom right' }));
+      expect(within(wmRegion()).getByRole('textbox', { name: 'Opacity (%)' })).toHaveAccessibleDescription(
+        'Empty or 0: 100 %.',
+      );
+      expect(within(wmRegion()).getByRole('textbox', { name: 'Size (% of the height)' })).toHaveAccessibleDescription(
+        'Empty or 0: 5 % for text, 15 % for an image.',
+      );
+      await saveAndConfirm(u);
+      await waitFor(() => expect(srv.puts).toHaveLength(1));
+      expect(srv.puts[0]?.body.transcode?.watermark).toEqual({ text: 'x', position: 'br' });
+    });
+  });
+
+  it('a change made in Advanced (JSON) shows in the Transcoder controls after Back to the form', async () => {
+    const { u } = await openEditor();
+    await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+    typeJson({ ...RAW, transcode: { renditions: [{ label: 'r720', height: 720, bitrate_kbps: 2500 }] } });
+    await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect(region('Transcoder')).toHaveTextContent('r720 · 720p · 2500 kbit/s');
   });
 });

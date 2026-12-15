@@ -18,6 +18,8 @@ export interface CheckContext {
   base: Stream;
   /** /resolved of the stored record; undefined for a new stream. */
   resolved: Stream | undefined;
+  /** The names in Assets, when the list was read; absent when it is off, failed or not read yet. */
+  assets?: ReadonlySet<string>;
 }
 
 export type Effective = { known: true; value: unknown } | { known: false };

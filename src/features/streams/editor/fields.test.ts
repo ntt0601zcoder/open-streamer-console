@@ -70,14 +70,13 @@ describe('fields', () => {
     expect(unplaced).toEqual(['something else']);
   });
 
-  it('labelOf words a row key, and hasControl tells 8b controls from the rest', () => {
+  it('labelOf words a row key, and hasControl tells the controls on the page from the rest', () => {
     const d = fromDoc({ name: 'a', inputs: [{ url: 'a' }, { url: 'b' }] });
     const id = d.inputs?.[1]?.id ?? '';
     expect(labelOf(`inputs.@${id}.url`, d)).toBe('Input 2 URL');
     expect(labelOf(`inputs.@${id}.timeout_sec`, d)).toBe('Input 2: Start limit (s)');
     expect(labelOf('outputs', d)).toBe('Outputs');
     expect(hasControl(`inputs.@${id}.url`, false)).toBe(true);
-    expect(hasControl('transcode.watermark.text', false)).toBe(false);
     expect(hasControl('name', false)).toBe(false);
     expect(hasControl('name', true)).toBe(true);
   });
@@ -115,5 +114,34 @@ describe('fields', () => {
       expect(hasControl(k, false), k).toBe(true);
     expect(labelOf(`inputs.@${i}.headers.@${h}.value`, d)).toBe('Input 1: Value of header 1');
     expect(labelOf(`outputs.push.@${p}.url`, d)).toBe('Push 1 URL');
+  });
+  it("FIELD_SPECS has no pending entry left: every path's control is implemented", () => {
+    const d = fromDoc({
+      name: 'a',
+      inputs: [{ url: 'http://h/a', headers: { 'X-A': 'v' } }],
+      outputs: { push: [{ url: 'rtmp://p/live/k' }] },
+      transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] },
+    });
+    const i = d.inputs?.[0]?.id ?? '';
+    const p = d.outputs?.push[0]?.id ?? '';
+    const r = d.renditions?.[0]?.id ?? '';
+    const keys = FIELD_SPECS.filter((s) => s.path !== 'name').map((s) =>
+      s.path
+        .replace('inputs[]', `inputs.@${i}`)
+        .replace('outputs.push[]', `outputs.push.@${p}`)
+        .replace('transcode.renditions[]', `transcode.renditions.@${r}`),
+    );
+    expect(keys).toHaveLength(43);
+    for (const k of [
+      ...keys,
+      'transcode',
+      'transcode.renditions',
+      `transcode.renditions.@${r}`,
+      'transcode.audio',
+      'transcode.watermark',
+    ])
+      expect(hasControl(k, false), k).toBe(true);
+    expect(labelOf(`transcode.renditions.@${r}.height`, d)).toBe('Rendition 1: Height (px)');
+    expect(labelOf('transcode.audio', d)).toBe('Audio');
   });
 });

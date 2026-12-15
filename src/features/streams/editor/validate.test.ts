@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { NAME_RULE } from '../actions';
 import type { CheckContext } from './effective';
-import { headerRepeat, maskCountWarnings, pidRepeat, TEXT, validate, warnings } from './validate';
+import {
+  headerRepeat,
+  labelRepeat,
+  maskCountWarnings,
+  notInAssets,
+  pidRepeat,
+  TEXT,
+  validate,
+  warnings,
+} from './validate';
 
 const ctx = (base: Stream, resolved: Stream | undefined = base, isNew = false): CheckContext => ({
   isNew,
@@ -226,5 +235,228 @@ describe('warnings', () => {
     );
     expect(Object.keys(w)).toEqual(['0']);
     expect(w[0]).toContain('different keys');
+  });
+});
+
+describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
+  type Rung = NonNullable<NonNullable<Stream['transcode']>['renditions']>[number];
+  const enc = (o: Partial<Rung> = {}): Rung => ({ label: 'hd', height: 720, bitrate_kbps: 2500, ...o });
+  const lad = (renditions: Rung[], more: NonNullable<Stream['transcode']> = {}): Stream => ({
+    ...one,
+    transcode: { renditions, ...more },
+  });
+  const R = 'transcode.renditions';
+
+  it('height 4322 and an odd height fail; 4320 passes', () => {
+    expect(validate(lad([enc({ height: 4322 })]), ctx(one))).toEqual({ [`${R}.0.height`]: TEXT.rungHeight });
+    expect(validate(lad([enc({ height: 721 })]), ctx(one))).toEqual({ [`${R}.0.height`]: TEXT.rungHeight });
+    expect(validate(lad([enc({ height: 4320 })]), ctx(one))).toEqual({});
+  });
+
+  it('bitrate 0 fails for an encode, not for a copy', () => {
+    expect(validate(lad([enc({ bitrate_kbps: undefined })]), ctx(one))).toEqual({
+      [`${R}.0.bitrate_kbps`]: TEXT.rungBitrate,
+    });
+    expect(validate(lad([{ label: 'src', copy: true }]), ctx(one))).toEqual({});
+  });
+
+  it('a copy rung that sets anything but its label fails on its row', () => {
+    expect(validate(lad([{ label: 'src', copy: true, height: 720 }]), ctx(one))).toEqual({
+      [`${R}.0`]: TEXT.copyOnly,
+    });
+  });
+
+  it('a peak below 0 fails; an encoder other than x264 or nvenc fails', () => {
+    expect(validate(lad([enc({ max_bitrate_kbps: -1 })]), ctx(one))).toEqual({
+      [`${R}.0.max_bitrate_kbps`]: TEXT.zeroOrMore,
+    });
+    expect(validate(lad([enc({ encoder: 'qsv' as 'x264' })]), ctx(one))).toEqual({
+      [`${R}.0.encoder`]: TEXT.encoder,
+    });
+  });
+
+  it('no_fallback without nvenc fails', () => {
+    expect(validate(lad([enc({ no_fallback: true })]), ctx(one))).toEqual({ [`${R}.0.no_fallback`]: TEXT.noFallback });
+    expect(validate(lad([enc({ no_fallback: true, encoder: 'nvenc' })]), ctx(one))).toEqual({});
+  });
+
+  it('a repeated label fails; two empty labels each fail the name rule', () => {
+    expect(validate(lad([enc(), enc()]), ctx(one))).toEqual({ [`${R}.1.label`]: labelRepeat('hd') });
+    expect(validate(lad([enc({ label: '' }), enc({ label: '' })]), ctx(one))).toEqual({
+      [`${R}.0.label`]: TEXT.rungLabel,
+      [`${R}.1.label`]: TEXT.rungLabel,
+    });
+    expect(validate(lad([enc({ label: 'bad label' })]), ctx(one))).toEqual({ [`${R}.0.label`]: TEXT.rungLabel });
+  });
+
+  it('a 9th rung fails with "At most 8 renditions."', () => {
+    const nine = Array.from({ length: 9 }, (_, i) => enc({ label: `r${i}` }));
+    expect(validate(lad(nine), ctx(one))[R]).toBe('At most 8 renditions.');
+    expect(validate(lad(nine.slice(0, 8)), ctx(one))).toEqual({});
+  });
+
+  it('an audio unit with Copy off and no rung fails; copy passes', () => {
+    expect(validate({ ...one, transcode: { audio: { bitrate_kbps: 96 } } }, ctx(one))).toEqual({
+      'transcode.audio': TEXT.audioNoLadder,
+    });
+    expect(validate({ ...one, transcode: { renditions: [], audio: {} } }, ctx(one))).toEqual({
+      'transcode.audio': TEXT.audioNoLadder,
+    });
+    expect(validate({ ...one, transcode: { audio: { copy: true } } }, ctx(one))).toEqual({});
+  });
+
+  it('no ladder and no audio unit passes', () => {
+    expect(validate(one, ctx(one))).toEqual({});
+    expect(validate({ ...one, transcode: { renditions: [] } }, ctx(one))).toEqual({});
+  });
+
+  it('encoded audio with an inherited ladder passes', () => {
+    const raw: Stream = { ...one, template: 't' };
+    const resolved: Stream = { ...raw, transcode: { renditions: [enc()] } };
+    expect(validate({ ...raw, transcode: { audio: { bitrate_kbps: 96 } } }, ctx(raw, resolved))).toEqual({});
+  });
+
+  it('Reset an own renditions: [] to the template: the watermark and encoded audio pass', () => {
+    const raw: Stream = { ...one, template: 't', transcode: { renditions: [] } };
+    const doc: Stream = { ...one, template: 't', transcode: { audio: { bitrate_kbps: 96 }, watermark: { text: 'x' } } };
+    expect(validate(doc, ctx(raw, raw))).toEqual({});
+  });
+
+  it('a watermark with both text and image fails; with neither and a position fails', () => {
+    expect(validate(lad([enc()], { watermark: { text: 'x', image: 'logo.png' } }), ctx(one))).toEqual({
+      'transcode.watermark': TEXT.wmBoth,
+    });
+    expect(validate(lad([enc()], { watermark: { position: 'br' } }), ctx(one))).toEqual({
+      'transcode.watermark': TEXT.wmNeither,
+    });
+    expect(validate(lad([enc()], { watermark: {} }), ctx(one))).toEqual({});
+  });
+
+  it('an image name outside the asset rule fails; a font without text fails; a bad font name fails; a bad position fails', () => {
+    const wm = (watermark: NonNullable<NonNullable<Stream['transcode']>['watermark']>) =>
+      validate(lad([enc()], { watermark }), ctx(one));
+    expect(wm({ image: 'Logo.gif' })).toEqual({ 'transcode.watermark.image': TEXT.wmImageName });
+    expect(wm({ image: 'logo.png', font: 'a.ttf' })).toEqual({ 'transcode.watermark.font': TEXT.fontNeedsText });
+    expect(wm({ text: 'x', font: 'a.woff' })).toEqual({ 'transcode.watermark.font': TEXT.fontName });
+    expect(wm({ text: 'x', position: 'mid' as 'c' })).toEqual({ 'transcode.watermark.position': TEXT.position });
+    expect(wm({ text: 'x', font: 'dejavu-mono.ttf', position: 'c' })).toEqual({});
+  });
+
+  it('a watermark with no rung fails', () => {
+    expect(validate({ ...one, transcode: { watermark: { text: 'x' } } }, ctx(one))).toEqual({
+      'transcode.watermark': TEXT.wmNoLadder,
+    });
+  });
+
+  it('a watermark on a stream that inherits its ladder passes', () => {
+    const raw: Stream = { ...one, template: 't' };
+    const resolved: Stream = { ...raw, transcode: { renditions: [enc()] } };
+    expect(validate({ ...raw, transcode: { watermark: { text: 'x' } } }, ctx(raw, resolved))).toEqual({});
+  });
+
+  it(`own renditions: [] under a template with encoded audio fails with "The template's audio is encoded: turn Copy the source's audio on."; with audio copy written passes`, () => {
+    const raw: Stream = { ...one, template: 't' };
+    const resolved: Stream = { ...raw, transcode: { renditions: [enc()], audio: { bitrate_kbps: 96 } } };
+    expect(validate({ ...raw, transcode: { renditions: [] } }, ctx(raw, resolved))).toEqual({
+      'transcode.audio': "The template's audio is encoded: turn Copy the source's audio on.",
+    });
+    expect(validate({ ...raw, transcode: { renditions: [], audio: { copy: true } } }, ctx(raw, resolved))).toEqual({});
+  });
+
+  it(`own renditions: [] under a template whose watermark draws fails with "The template's watermark draws: choose Off."; Off (writes {}) passes`, () => {
+    const raw: Stream = { ...one, template: 't' };
+    const resolved: Stream = { ...raw, transcode: { renditions: [enc()], watermark: { text: 'x' } } };
+    expect(validate({ ...raw, transcode: { renditions: [] } }, ctx(raw, resolved))).toEqual({
+      'transcode.watermark': "The template's watermark draws: choose Off.",
+    });
+    expect(validate({ ...raw, transcode: { renditions: [], watermark: {} } }, ctx(raw, resolved))).toEqual({});
+  });
+
+  it('a watermark with a copy rung fails', () => {
+    expect(validate(lad([enc(), { label: 'src', copy: true }], { watermark: { text: 'x' } }), ctx(one))).toEqual({
+      'transcode.watermark': "src copies the source's video and can't carry a watermark.",
+    });
+  });
+
+  it('text size 51 fails, image size 100 passes, opacity 101 fails', () => {
+    const wm = (watermark: NonNullable<NonNullable<Stream['transcode']>['watermark']>) =>
+      validate(lad([enc()], { watermark }), ctx(one));
+    expect(wm({ text: 'x', size_pct: 51 })).toEqual({ 'transcode.watermark.size_pct': TEXT.sizeText });
+    expect(wm({ text: 'x', size_pct: 50 })).toEqual({});
+    expect(wm({ image: 'logo.png', size_pct: 100 })).toEqual({});
+    expect(wm({ image: 'logo.png', size_pct: 101 })).toEqual({ 'transcode.watermark.size_pct': TEXT.sizeImage });
+    expect(wm({ text: 'x', opacity_pct: 101 })).toEqual({ 'transcode.watermark.opacity_pct': TEXT.opacity });
+  });
+
+  it('an NVENC preset p8 fails; p7 and empty pass; an x264 preset outside X264_PRESETS warns and passes; veryfast neither warns nor fails', () => {
+    const nv = (preset: string) => lad([enc({ encoder: 'nvenc', preset })]);
+    expect(validate(nv('p8'), ctx(one))).toEqual({ [`${R}.0.preset`]: TEXT.nvencPreset });
+    expect(validate(nv('p7'), ctx(one))).toEqual({});
+    expect(validate(nv(''), ctx(one))).toEqual({});
+    const x = lad([enc({ preset: 'speedy' })]);
+    expect(validate(x, ctx(one))).toEqual({});
+    expect(warnings(x, ctx(one))).toEqual({ [`${R}.0.preset`]: TEXT.x264Preset });
+    const vf = lad([enc({ encoder: 'x264', preset: 'veryfast' })]);
+    expect(validate(vf, ctx(one))).toEqual({});
+    expect(warnings(vf, ctx(one))).toEqual({});
+  });
+
+  it('b_frames 4 fails; -1 and 3 pass', () => {
+    expect(validate(lad([enc({ b_frames: 4 })]), ctx(one))).toEqual({ [`${R}.0.b_frames`]: TEXT.bframes });
+    expect(validate(lad([enc({ b_frames: -2 })]), ctx(one))).toEqual({ [`${R}.0.b_frames`]: TEXT.bframes });
+    expect(validate(lad([enc({ b_frames: -1 })]), ctx(one))).toEqual({});
+    expect(validate(lad([enc({ b_frames: 3 })]), ctx(one))).toEqual({});
+  });
+
+  it('text of 257 bytes fails; "%Q" fails; a lone "%" at the end fails; a tab fails; "%H:%M %%" passes', () => {
+    const t = (text: string) => validate(lad([enc()], { watermark: { text } }), ctx(one));
+    expect(t('é'.repeat(128))).toEqual({}); // 256 bytes
+    expect(t(`${'é'.repeat(128)}x`)).toEqual({ 'transcode.watermark.text': TEXT.textLong });
+    expect(t('at %Q')).toEqual({ 'transcode.watermark.text': TEXT.textPercent });
+    expect(t('100%')).toEqual({ 'transcode.watermark.text': TEXT.textPercent });
+    expect(t('a\tb')).toEqual({ 'transcode.watermark.text': TEXT.textControl });
+    expect(t('%H:%M %%')).toEqual({});
+  });
+
+  it('time zone Local fails; an unknown zone passes with a warning', () => {
+    const tz = (time_zone: string) => lad([enc()], { watermark: { text: '%H', time_zone } });
+    expect(validate(tz('Local'), ctx(one))).toEqual({ 'transcode.watermark.time_zone': TEXT.tzLocal });
+    expect(validate(tz('Mars/Olympus'), ctx(one))).toEqual({});
+    expect(warnings(tz('Mars/Olympus'), ctx(one))).toEqual({ 'transcode.watermark.time_zone': TEXT.tzUnknown });
+    expect(warnings(tz('Asia/Ho_Chi_Minh'), ctx(one))).toEqual({});
+    expect(warnings(tz('UTC'), ctx(one))).toEqual({});
+  });
+
+  it('8 channels passes with no warning; a stored 3 channels saves with the warning "The transcoder can encode 1, 2, 6 or 8 channels."', () => {
+    const ch = (channels: number) => lad([enc()], { audio: { channels } });
+    expect(validate(ch(8), ctx(one))).toEqual({});
+    expect(warnings(ch(8), ctx(one))).toEqual({});
+    expect(validate(ch(3), ctx(one))).toEqual({});
+    expect(warnings(ch(3), ctx(one))).toEqual({
+      'transcode.audio.channels': 'The transcoder can encode 1, 2, 6 or 8 channels.',
+    });
+    expect(validate(lad([enc()], { audio: { sample_rate: -1 } }), ctx(one))).toEqual({
+      'transcode.audio.sample_rate': TEXT.zeroOrMore,
+    });
+  });
+
+  it('an image or a font the asset list lacks is a warning, never a block; with no list, nothing is said', () => {
+    const doc = lad([enc()], { watermark: { image: 'logo.png' } });
+    const withList: CheckContext = { ...ctx(one), assets: new Set(['other.png']) };
+    expect(validate(doc, withList)).toEqual({});
+    expect(warnings(doc, withList)).toEqual({ 'transcode.watermark.image': notInAssets('logo.png') });
+    expect(warnings(doc, { ...ctx(one), assets: new Set(['logo.png']) })).toEqual({});
+    expect(warnings(doc, ctx(one))).toEqual({});
+    const font = lad([enc()], { watermark: { text: 'x', font: 'a.ttf' } });
+    expect(warnings(font, withList)).toEqual({ 'transcode.watermark.font': notInAssets('a.ttf') });
+  });
+
+  it('new stream with a template: no ladder check on the client', () => {
+    const doc: Stream = {
+      name: 'n',
+      template: 't',
+      transcode: { audio: { bitrate_kbps: 96 }, watermark: { text: 'x' } },
+    };
+    expect(validate(doc, { isNew: true, base: {}, resolved: undefined })).toEqual({});
   });
 });

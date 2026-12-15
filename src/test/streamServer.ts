@@ -1,4 +1,4 @@
-import type { Status, Stream } from '../api/queries';
+import type { AssetList, Status, Stream } from '../api/queries';
 import { MASK, redactTyped } from '../lib/redact';
 import { headerOf, json, mockFetch } from './http';
 import { status } from './streams';
@@ -35,7 +35,22 @@ export interface FakeServer {
   calls: { method: string; path: string; ifMatch: string | null }[];
   /** Stores a saved body masked, as the server answers it (passphrase, header values, push keys), and resolves it. */
   maskOnSave?: boolean;
+  /** GET /api/v1/assets: the list, or the answer (409 assets_off, a 500). An asset of the list is served as PNG bytes. */
+  assets: Asset[] | (() => Response);
 }
+
+type Asset = AssetList['assets'][number];
+
+/** An asset of the list, with only its name and kind of interest. */
+export const asset = (name: string, kind: 'image' | 'font' = /\.(ttf|otf)$/.test(name) ? 'font' : 'image'): Asset => ({
+  name,
+  kind,
+  etag: '"a1"',
+  modified: '2026-12-01T00:00:00Z',
+  size: 1024,
+  type: kind === 'font' ? 'font/ttf' : 'image/png',
+  used_by: [],
+});
 
 /** A body as the server stores and shows it: every secret masked (redact.URL, the header and passphrase masks). */
 export function masked(s: Stream): Stream {
@@ -58,6 +73,7 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
     publishers: [],
     puts: [],
     calls: [],
+    assets: [],
     ...o,
   };
   const notFound = () => json(404, { error: { code: 'not_found', message: 'no such stream' } });
@@ -85,6 +101,14 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
         sessions: st.publishers.map((id) => ({ id, stream: u.searchParams.get('stream'), direction: 'publish' })),
         total: st.publishers.length,
       });
+    if (path === '/api/v1/assets')
+      return typeof st.assets === 'function' ? st.assets() : json(200, { assets: st.assets });
+    if (path.startsWith('/api/v1/assets/')) {
+      const name = decodeURIComponent(path.slice('/api/v1/assets/'.length));
+      return Array.isArray(st.assets) && st.assets.some((a) => a.name === name)
+        ? new Response(new Blob(['png'], { type: 'image/png' }), { headers: { 'Content-Type': 'image/png' } })
+        : notFound();
+    }
     const m = /^\/api\/v1\/streams\/([^/]+)(\/resolved|\/status|\/thumbnail\.jpg)?$/.exec(path);
     if (m === null) return notFound();
     if (m[2] === '/resolved') return st.resolved === null ? notFound() : json(200, st.resolved);
