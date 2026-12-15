@@ -77,7 +77,7 @@ describe('fields', () => {
     expect(labelOf(`inputs.@${id}.timeout_sec`, d)).toBe('Input 2: Start limit (s)');
     expect(labelOf('outputs', d)).toBe('Outputs');
     expect(hasControl(`inputs.@${id}.url`, false)).toBe(true);
-    expect(hasControl('outputs.srt_passphrase', false)).toBe(false);
+    expect(hasControl('transcode.watermark.text', false)).toBe(false);
     expect(hasControl('name', false)).toBe(false);
     expect(hasControl('name', true)).toBe(true);
   });
@@ -89,5 +89,31 @@ describe('fields', () => {
       unknown: ['bogus'],
       types: { 'inputs.0.timeout_sec': 'Expected a whole number.', 'outputs.hls': 'Expected true or false.' },
     });
+  });
+
+  it('no 8c spec is left pending', () => {
+    const d = fromDoc({
+      name: 'a',
+      inputs: [{ url: 'http://h/a', headers: { 'X-A': 'v' } }],
+      outputs: { push: [{ url: 'rtmp://p/live/k' }] },
+    });
+    const i = d.inputs?.[0]?.id ?? '';
+    const h = d.inputs?.[0]?.headers[0]?.id ?? '';
+    const p = d.outputs?.push[0]?.id ?? '';
+    const keys = FIELD_SPECS.filter((s) => s.task === '8c').map((s) =>
+      s.path.replace('inputs[]', `inputs.@${i}`).replace('outputs.push[]', `outputs.push.@${p}`),
+    );
+    expect(keys).toHaveLength(11);
+    for (const k of [
+      ...keys,
+      `inputs.@${i}.headers.@${h}.name`,
+      `inputs.@${i}.headers.@${h}.value`,
+      'outputs.push',
+      'dvr',
+      'thumbnail',
+    ])
+      expect(hasControl(k, false), k).toBe(true);
+    expect(labelOf(`inputs.@${i}.headers.@${h}.value`, d)).toBe('Input 1: Value of header 1');
+    expect(labelOf(`outputs.push.@${p}.url`, d)).toBe('Push 1 URL');
   });
 });

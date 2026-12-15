@@ -10,10 +10,14 @@ import { ReviewStep } from './ReviewStep';
 import { SaveBar } from './SaveBar';
 import { type NavId, SectionNav } from './SectionNav';
 import { AdvancedSection } from './sections/Advanced';
+import { DvrSection } from './sections/Dvr';
 import { GeneralSection } from './sections/General';
 import { InputsSection } from './sections/Inputs';
 import { OutputsSection } from './sections/Outputs';
 import { PendingSection } from './sections/Pending';
+import { ProtectionSection } from './sections/Protection';
+import { PushSection } from './sections/Push';
+import { ThumbnailSection } from './sections/Thumbnail';
 import { TracksSection } from './sections/Tracks';
 
 const seg = encodeURIComponent;
@@ -170,11 +174,13 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
                     <InputsSection model={model} />
                     <TracksSection model={model} />
                     <OutputsSection model={model} />
-                    {(['protection', 'push', 'transcoder', 'watermark', 'dvr', 'thumbnail'] as SectionId[]).map(
-                      (id) => (
-                        <PendingSection key={id} model={model} id={id} />
-                      ),
-                    )}
+                    <ProtectionSection model={model} />
+                    <PushSection model={model} />
+                    {(['transcoder', 'watermark'] as SectionId[]).map((id) => (
+                      <PendingSection key={id} model={model} id={id} />
+                    ))}
+                    <DvrSection model={model} />
+                    <ThumbnailSection model={model} />
                   </>
                 )}
                 <AdvancedSection model={model} />

@@ -1,6 +1,7 @@
-import { useEffect, useId, useReducer, useRef } from 'react';
+import { type Ref, useEffect, useId, useImperativeHandle, useReducer, useRef } from 'react';
 import { MASK } from '../lib/redact';
 import { Button } from './Button';
+import { Icon } from './icons';
 
 /**
  * A secret the server masks (R-CN13), as a controlled field: what it
@@ -17,6 +18,10 @@ import { Button } from './Button';
  * field stays a password field while it is being typed (from its own
  * input until it loses focus, or the value changes from outside while it
  * is not focused). xxxxx alone is still the mask, and the hint says so.
+ *
+ * error shows as Field shows one (p.field-error with the warn icon), marks
+ * the input invalid and describes it after the hint; inputRef reaches the
+ * input, and ekey is its data-ekey, so a summary line can focus it.
  */
 export function SecretField({
   label,
@@ -24,15 +29,22 @@ export function SecretField({
   onChange,
   stored,
   hint,
+  error,
+  inputRef,
+  ekey,
 }: {
   label: string;
   value: string;
   onChange(v: string): void;
   stored: boolean;
   hint?: string;
+  error?: string | undefined;
+  inputRef?: Ref<HTMLInputElement>;
+  ekey?: string;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  useImperativeHandle(inputRef, () => input.current as HTMLInputElement, []);
   const replaceBtn = useRef<HTMLButtonElement>(null);
   // A click's render, so a click whose onChange the parent ignores still settles moveFocus.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -67,10 +79,16 @@ export function SecretField({
   };
 
   const maskTyped = typing.current && value === MASK;
-  const describedBy = [hint === undefined ? '' : `${id}-hint`, maskTyped ? `${id}-mask` : ''].filter(Boolean).join(' ');
+  const describedBy = [
+    hint === undefined ? '' : `${id}-hint`,
+    error === undefined ? '' : `${id}-err`,
+    maskTyped ? `${id}-mask` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
-    <div className="field">
+    <div className="field" data-invalid={error !== undefined || undefined}>
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
@@ -84,6 +102,8 @@ export function SecretField({
           autoComplete="new-password"
           spellCheck={false}
           aria-describedby={describedBy === '' ? undefined : describedBy}
+          aria-invalid={error === undefined ? undefined : true}
+          data-ekey={ekey}
           value={value}
           onChange={(e) => {
             typing.current = true;
@@ -110,6 +130,12 @@ export function SecretField({
       {hint !== undefined && (
         <p className="field-hint" id={`${id}-hint`}>
           {hint}
+        </p>
+      )}
+      {error !== undefined && (
+        <p className="field-error" id={`${id}-err`}>
+          <Icon name="warn" size={14} />
+          {error}
         </p>
       )}
       {maskTyped && (

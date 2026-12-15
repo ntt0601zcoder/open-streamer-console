@@ -8,10 +8,14 @@ follow `vMAJOR.MINOR.PATCH`.
 ### Added
 
 - **The stream editor**: one page with a section nav for a stream's inputs,
-  tracks and outputs (with hints and listener warnings), with Reset to
-  template and Advanced (JSON). Checks run when you save, and every error
-  shows on its field. Save shows a review with a diff before anything is
-  sent, as in v1. New stream uses it too.
+  tracks and outputs (with hints and listener warnings), play protection
+  (play token, SRT passphrase), push destinations, recording (DVR) and
+  thumbnail, with Reset to template and Advanced (JSON). Each input has
+  Advanced options: MPEG-TS program, PIDs to keep and HTTP headers. Header
+  values, the passphrase and push stream keys are write-only: a stored one
+  shows as xxxxx and is kept unless replaced. Checks run when you save, and
+  every error shows on its field. Save shows a review with a diff before
+  anything is sent, as in v1. New stream uses it too.
 - **Autoplay previews** in Settings (on by default).
 - **HTTP-TS in the page** with mpegts.js; the external protocols (RTMP,
   RTSP, SRT) with their URL and an ffplay/VLC hint.

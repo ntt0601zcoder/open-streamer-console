@@ -11,10 +11,9 @@ import type { EditorModel } from '../model';
 import { AfterSave, UnitHead } from '../UnitHead';
 import { GroupError, SectionCard } from './controls';
 
-/** The sections whose controls come in Tasks 8c and 8d. */
-export const PENDING: readonly SectionId[] = ['protection', 'push', 'transcoder', 'watermark', 'dvr', 'thumbnail'];
+/** The sections whose controls come in Task 8d. */
+export const PENDING: readonly SectionId[] = ['transcoder', 'watermark'];
 
-const PART_OF_OUTPUTS: ReadonlySet<SectionId> = new Set(['protection', 'push']);
 const UNIT_LABEL: Partial<Record<string, string>> = {
   'transcode.renditions': 'Renditions',
   'transcode.audio': 'Audio',
@@ -56,7 +55,6 @@ export function PendingSection({ model, id }: { model: EditorModel; id: SectionI
               key={u}
               model={model}
               unit={u}
-              part={PART_OF_OUTPUTS.has(id)}
               {...(def.units.length > 1 && UNIT_LABEL[u] !== undefined ? { label: UNIT_LABEL[u] } : {})}
             />
           ))}

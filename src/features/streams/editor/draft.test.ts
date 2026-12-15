@@ -219,4 +219,52 @@ describe('draft', () => {
     expect(p.errors[`inputs.@${row.id}.headers.@h2.name`]).toBe('x-a is already a header of this input.');
     expect(p.errors[`inputs.@${row.id}.headers.@h3.name`]).toBe('Give the header a name, or remove the row.');
   });
+
+  it('headers become rows in key order, and rows become the object in row order', () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'http://h/a', headers: { 'X-B': 'xxxxx', 'X-A': 'v' } }] };
+    const d = fromDoc(base);
+    expect(d.inputs?.[0]?.headers.map((h) => h.name)).toEqual(['X-B', 'X-A']);
+    const row = d.inputs?.[0];
+    if (row === undefined) throw new Error('no row');
+    const swapped = { ...d, inputs: [{ ...row, headers: [...row.headers].reverse() }] };
+    expect(Object.keys(toDoc(swapped, base).inputs?.[0]?.headers ?? {})).toEqual(['X-A', 'X-B']);
+  });
+
+  it('pids "1, 2,3" become [1, 2, 3] at Save; "1,,x" gives the number error', () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'srt://x' }] };
+    const d = fromDoc(base);
+    const row = d.inputs?.[0];
+    if (row === undefined) throw new Error('no row');
+    const ok = prepare({ ...d, inputs: [{ ...row, pids: '1, 2,3' }] }, ctx(base));
+    expect(ok.errors).toEqual({});
+    expect(ok.doc.inputs?.[0]?.pids).toEqual([1, 2, 3]);
+    const bad = prepare({ ...d, inputs: [{ ...row, pids: '1,,x' }] }, ctx(base));
+    expect(bad.errors).toEqual({ [`inputs.@${row.id}.pids`]: 'Whole numbers from 0 to 8191, separated by commas.' });
+  });
+
+  it("a header row's own checks land on its name or its value; a mask under a changed name or URL is refused", () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'http://h/a', headers: { 'X-Api': 'xxxxx' } }] };
+    const d = fromDoc(base);
+    const row = d.inputs?.[0];
+    if (row === undefined) throw new Error('no row');
+    const k = (id: string, f: string) => `inputs.@${row.id}.headers.@${id}.${f}`;
+    const headers = [
+      { id: 'h1', name: 'X Bad', value: 'v' },
+      { id: 'h2', name: 'X-Two', value: 'Bearer xxxxx' },
+      { id: 'h3', name: 'X-Api2', value: 'xxxxx' },
+    ];
+    const p = prepare({ ...d, inputs: [{ ...row, headers }] }, ctx(base));
+    expect(p.errors).toEqual({
+      [k('h1', 'name')]: "A header name holds letters, digits and ! # $ % & ' * + - . ^ _ ` | ~ only, with no spaces.",
+      [k('h2', 'value')]: "A value can't hold xxxxx beside other text: type the whole value.",
+      [k('h3', 'value')]:
+        'xxxxx keeps a stored value only under its stored name: type the value, or set the name back.',
+    });
+    const moved = prepare({ ...d, inputs: [{ ...row, url: 'http://h/other' }] }, ctx(base));
+    expect(moved.errors).toEqual({
+      [`inputs.@${row.id}.headers.@${row.headers[0]?.id}.value`]:
+        "This input's URL changed: type this header's value again, or set the URL back.",
+    });
+    expect(prepare(d, ctx(base)).errors).toEqual({});
+  });
 });

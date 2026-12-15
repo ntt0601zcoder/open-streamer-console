@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { MASK } from '../lib/redact';
 import { SecretField } from './SecretField';
@@ -174,5 +174,37 @@ describe('SecretField', () => {
     );
     expect(field()).not.toHaveFocus();
     expect(screen.getByRole('button', { name: 'elsewhere' })).toHaveFocus();
+  });
+
+  it('an error sets aria-invalid and describes the input', () => {
+    render(
+      <SecretField
+        label="SRT passphrase"
+        value="short"
+        stored={false}
+        hint="Asked of SRT players."
+        error="10 to 79 of A–Z, a–z, 0–9, . _ ~ -."
+        onChange={() => {}}
+      />,
+    );
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveAccessibleDescription('Asked of SRT players. 10 to 79 of A–Z, a–z, 0–9, . _ ~ -.');
+  });
+
+  it('inputRef reaches the input', () => {
+    const ref = createRef<HTMLInputElement>();
+    render(
+      <SecretField
+        label="SRT passphrase"
+        value={MASK}
+        stored
+        inputRef={ref}
+        ekey="outputs.srt_passphrase"
+        onChange={() => {}}
+      />,
+    );
+    expect(ref.current).toBe(field());
+    expect(field()).toHaveAttribute('data-ekey', 'outputs.srt_passphrase');
+    expect(field()).not.toHaveAttribute('aria-invalid');
   });
 });

@@ -1,4 +1,5 @@
-import type { Page, Request } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import type { Locator, Page, Request } from '@playwright/test';
 import { consoleUrl, expect, firstMount, go, type OtherEditor, signIn, streams, test, VOD_FILE } from './fixtures';
 
 /**
@@ -31,6 +32,28 @@ const fresh = () => `osc-ed-${Date.now().toString(36)}`;
 
 /** A dead input URL with no break opportunity in its 200-character path. */
 const LONG = `http://127.0.0.1:9/${'a'.repeat(200)}.m3u8`;
+
+/** A random value of n hex characters: a secret for one test, never printed. */
+const secret = (n: number) =>
+  randomBytes(Math.ceil(n / 2))
+    .toString('hex')
+    .slice(0, n);
+
+/**
+ * Whether any text, attribute or input value under root holds one of the
+ * secrets. A boolean, so a failure prints no secret.
+ */
+async function holdsSecret(root: Locator, secrets: string[]): Promise<boolean> {
+  return root.evaluate((el, ss) => {
+    const parts: string[] = [el.textContent ?? ''];
+    for (const n of [el, ...el.querySelectorAll('*')]) {
+      for (const a of n.attributes) parts.push(a.value);
+      if (n instanceof HTMLInputElement || n instanceof HTMLTextAreaElement) parts.push(n.value);
+    }
+    const all = parts.join('\n');
+    return ss.some((s) => all.includes(s));
+  }, secrets);
+}
 
 /** The review is open and its side-by-side diff has loaded. */
 async function reviewLoaded(page: Page): Promise<void> {
@@ -66,7 +89,10 @@ test.describe('the stream editor', () => {
     name = '';
   });
 
-  test('New stream, then the 8b sections round-trip, in two steps', async ({ page, otherEditor }) => {
+  test('New stream, then the 8b and 8c sections round-trip, in two steps, secrets write-only', async ({
+    page,
+    otherEditor,
+  }) => {
     const puts = countPuts(page);
     const vod = `${await firstMount(otherEditor)}://${VOD_FILE}`;
     name = fresh();
@@ -139,6 +165,131 @@ test.describe('the stream editor', () => {
     expect(doc.audio_language).toBe('vi');
     expect(doc.outputs?.hls).toBe(true);
     expect(doc.outputs?.dash).toBe(true);
+
+    // 10: the 8c controls: advanced options of input 1, protection, a push, DVR and thumbnail.
+    const V1 = secret(24);
+    const V2 = secret(16);
+    const V3 = secret(12);
+    const PUSH = `rtmp://127.0.0.1:9/live/${V3}`;
+    await page.getByText('Advanced options for input 1').click();
+    await page.getByRole('textbox', { name: 'MPEG-TS program' }).first().fill('1');
+    const headers1 = page.getByRole('group', { name: 'Headers of input 1' });
+    await headers1.getByRole('button', { name: 'Add header' }).click();
+    await expect(headers1.getByRole('textbox', { name: 'Header name 1' })).toBeFocused();
+    await headers1.getByRole('textbox', { name: 'Header name 1' }).fill('X-Osc');
+    await headers1.getByLabel('Value of header 1').fill(V1);
+    await headers1.getByRole('button', { name: 'Add header' }).click();
+    await page.getByRole('checkbox', { name: 'SRT', exact: true }).check();
+    await page.getByLabel('SRT passphrase').fill(V2);
+    await page.getByRole('button', { name: 'Add push destination' }).click();
+    await page.getByRole('textbox', { name: 'Push 1 URL' }).fill(PUSH);
+    await page.getByRole('textbox', { name: 'Keep for (hours)' }).fill('2');
+    await page.getByRole('textbox', { name: 'Size cap (MB)' }).fill('200');
+    await page.getByRole('textbox', { name: 'Seconds between shots' }).fill('30');
+    await page.getByRole('textbox', { name: 'Height (px)' }).fill('240');
+    await page.getByRole('textbox', { name: 'JPEG quality' }).fill('70');
+
+    // 11: the empty header row is refused at Save; nothing is sent.
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(summary(page)).toContainText('Give the header a name, or remove the row.');
+    await expect(review(page)).toHaveCount(0);
+    expect(puts()).toBe(2);
+
+    // 12: remove it; the review names what changed and shows no secret.
+    await headers1.getByRole('button', { name: 'Remove header 2' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await reviewLoaded(page);
+    await expect(review(page)).toContainText('SRT passphrase: set');
+    await expect(review(page)).toContainText('Input 1, header X-Osc: added');
+    expect(await holdsSecret(review(page), [V1, V2, V3]), 'a secret in the review').toBe(false);
+    await review(page).getByRole('button', { name: 'Confirm save' }).click();
+    await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
+    expect(puts()).toBe(3);
+
+    // 13: after a reload the secrets show as xxxxx, nowhere as typed.
+    await page.reload();
+    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`);
+    await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue(DEAD);
+    await page.getByText('Advanced options for input 1').click();
+    await expect(page.getByRole('textbox', { name: 'MPEG-TS program' }).first()).toHaveValue('1');
+    await expect(headers1.getByRole('textbox', { name: 'Header name 1' })).toHaveValue('X-Osc');
+    await expect(headers1.getByLabel('Value of header 1')).toHaveValue('xxxxx');
+    await expect(headers1.getByRole('button', { name: 'Replace' })).toBeVisible();
+    await expect(page.getByLabel('SRT passphrase')).toHaveValue('xxxxx');
+    await expect(page.getByRole('textbox', { name: 'Push 1 URL' })).toHaveValue(
+      `rtmp://127.0.0.1:9/live/${V3.slice(0, 2)}xxxxx`,
+    );
+    await expect(page.getByRole('textbox', { name: 'Keep for (hours)' })).toHaveValue('2');
+    await expect(page.getByRole('textbox', { name: 'Size cap (MB)' })).toHaveValue('200');
+    await expect(page.getByRole('textbox', { name: 'Seconds between shots' })).toHaveValue('30');
+    await expect(page.getByRole('textbox', { name: 'Height (px)' })).toHaveValue('240');
+    await expect(page.getByRole('textbox', { name: 'JPEG quality' })).toHaveValue('70');
+    expect(await holdsSecret(page.locator('body'), [V1, V2, V3]), 'a secret on the page').toBe(false);
+
+    // 14: a second save sends the masks back: the stored secrets stay.
+    await page.getByRole('textbox', { name: 'JPEG quality' }).fill('71');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await review(page).getByRole('button', { name: 'Confirm save' }).click();
+    await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
+    expect(puts()).toBe(4);
+
+    // 15: the server agrees, and echoes no secret.
+    const res8c = await otherEditor.get(`/api/v1/streams/${name}`);
+    const doc8c = res8c.data as {
+      inputs?: { url: string; program?: number; headers?: Record<string, string> }[];
+      outputs?: { srt?: boolean; srt_passphrase?: string; push?: { url: string }[] };
+      dvr?: { retention_hours?: number; max_size_mb?: number };
+      thumbnail?: { interval_sec?: number; height?: number; quality?: number };
+    };
+    expect(doc8c.inputs?.[0]?.program).toBe(1);
+    expect(doc8c.inputs?.[0]?.headers).toEqual({ 'X-Osc': 'xxxxx' });
+    expect(doc8c.outputs?.srt).toBe(true);
+    expect(doc8c.outputs?.srt_passphrase).toBe('xxxxx');
+    expect(doc8c.outputs?.push).toEqual([{ url: `rtmp://127.0.0.1:9/live/${V3.slice(0, 2)}xxxxx` }]);
+    expect(doc8c.dvr).toEqual({ retention_hours: 2, max_size_mb: 200 });
+    expect(doc8c.thumbnail).toEqual({ interval_sec: 30, height: 240, quality: 71 });
+    expect(
+      [V1, V2, V3].some((v) => JSON.stringify(res8c.data).includes(v)),
+      'a secret in the API',
+    ).toBe(false);
+
+    // 16: a changed URL can't keep its stored header: Save refuses, and sends nothing.
+    await page.getByRole('textbox', { name: 'Input 1 URL' }).fill('http://127.0.0.1:9/other.m3u8');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(headers1.getByLabel('Value of header 1')).toHaveAccessibleDescription(
+      /This input's URL changed: type this header's value again, or set the URL back\./,
+    );
+    expect(puts()).toBe(4);
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(clean(page)).toBeVisible();
+  });
+
+  test('a header refused by the server lands on its row', async ({ page, otherEditor }) => {
+    name = fresh();
+    const res = await otherEditor.request.put(`/api/v1/streams/${name}`, {
+      data: JSON.stringify({ name, disabled: true, inputs: [{ url: 'http://127.0.0.1:9/x.m3u8' }] }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(res.status(), 'create the test stream').toBeLessThan(300);
+    const puts = countPuts(page);
+    await openEditor(page, name);
+    await page.getByText('Advanced options for input 1').click();
+    await page.getByRole('button', { name: 'Add header' }).click();
+    await page.getByRole('textbox', { name: 'Header name 1' }).fill('Host');
+    await page.getByLabel('Value of header 1').fill('example.test');
+    const put = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/v1/streams/${name}`),
+    );
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await review(page).getByRole('button', { name: 'Confirm save' }).click();
+    expect((await put).status()).toBe(422);
+    expect(puts()).toBe(1);
+    const hname = page.getByRole('textbox', { name: 'Header name 1' });
+    await expect(hname).toHaveAttribute('aria-invalid', 'true');
+    await expect(navItem(page, 'Inputs')).toContainText('1 error');
+    await expect(summary(page)).toBeFocused();
+    await summary(page).getByRole('button').first().click();
+    await expect(hname).toBeFocused();
   });
 
   test.describe('on a stream of its own', () => {
@@ -241,8 +392,14 @@ test.describe('the stream editor', () => {
       await page.getByRole('button', { name: 'Edit as JSON' }).click();
       await addLanguage(page);
 
+      // The page's read that holds the other editor's change: a read already
+      // in flight when the change lands answers with the old record.
       const reread = page.waitForResponse(
-        (r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/v1/streams/${name}`,
+        async (r) =>
+          r.request().method() === 'GET' &&
+          new URL(r.url()).pathname === `/api/v1/streams/${name}` &&
+          r.ok() &&
+          (await r.text()).includes('"dash"'),
       );
       const res = await otherEditor.update(`/api/v1/streams/${name}`, (d) => ({
         ...d,

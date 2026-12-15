@@ -1,4 +1,5 @@
 import type { Status, Stream } from '../api/queries';
+import { MASK, redactTyped } from '../lib/redact';
 import { headerOf, json, mockFetch } from './http';
 import { status } from './streams';
 
@@ -32,6 +33,18 @@ export interface FakeServer {
   publishers: string[];
   puts: Put[];
   calls: { method: string; path: string; ifMatch: string | null }[];
+  /** Stores a saved body masked, as the server answers it (passphrase, header values, push keys), and resolves it. */
+  maskOnSave?: boolean;
+}
+
+/** A body as the server stores and shows it: every secret masked (redact.URL, the header and passphrase masks). */
+export function masked(s: Stream): Stream {
+  const out = structuredClone(s);
+  if (out.outputs?.srt_passphrase !== undefined && out.outputs.srt_passphrase !== '') out.outputs.srt_passphrase = MASK;
+  if (out.outputs?.push !== undefined) out.outputs.push = out.outputs.push.map((p) => ({ url: redactTyped(p.url) }));
+  for (const i of out.inputs ?? [])
+    if (i.headers !== undefined) i.headers = Object.fromEntries(Object.keys(i.headers).map((k) => [k, MASK]));
+  return out;
 }
 
 /** A fake API for one stream; mutate the returned state to change what it serves. */
@@ -59,7 +72,8 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
       st.puts.push({ path, body, ifMatch });
       const next = st.putAnswers.shift();
       if (next !== undefined) return next;
-      st.raw = body;
+      st.raw = st.maskOnSave === true ? masked(body) : body;
+      if (st.maskOnSave === true) st.resolved = { ...(st.resolved ?? {}), ...st.raw };
       st.etag = `"e${st.puts.length + 1}"`;
       return json(200, { stream: body, applied: 'outputs' }, { ETag: st.etag });
     }

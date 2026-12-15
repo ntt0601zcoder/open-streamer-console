@@ -116,6 +116,13 @@ const PAGES: {
     ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
   },
   {
+    // An input's advanced options open: program, PIDs and, for an http input, the headers.
+    name: 'the stream editor, inputs advanced',
+    path: () => `/streams/${streams.edit()}/edit?section=inputs`,
+    open: (p) => p.getByText('Advanced options for input 1').click(),
+    ready: (p) => p.getByLabel('PIDs to keep').first(),
+  },
+  {
     // Not confirmed: the page is left with the leave guard's Leave.
     name: 'the stream editor, the review',
     path: () => `/streams/${streams.edit()}/edit?section=outputs`,

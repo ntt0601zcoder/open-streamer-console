@@ -1,4 +1,5 @@
 import type { Stream } from '../../../api/queries';
+import { MASK } from '../../../lib/redact';
 import type { Unit } from '../../../lib/x13';
 import { unitValue, writes } from '../inherit';
 
@@ -44,4 +45,35 @@ export function effectiveUnit(doc: Stream, ctx: CheckContext, unit: Unit): Effec
 /** The stored inputs' URLs, in the masked form the API sends them. */
 export function storedInputUrls(ctx: CheckContext): string[] {
   return ctx.resolved?.inputs?.map((i) => i.url) ?? [];
+}
+
+/**
+ * Whether the server holds an SRT passphrase that xxxxx, sent back, keeps:
+ * the server unmasks against the resolved stream, so a passphrase the
+ * stream writes or inherits from its template counts.
+ */
+export function storedPassphrase(ctx: CheckContext): boolean {
+  return ctx.resolved?.outputs?.srt_passphrase === MASK;
+}
+
+/** The stored push URLs, in the masked form the API sends them. */
+export function storedPushUrls(ctx: CheckContext): string[] {
+  return ctx.resolved?.outputs?.push?.map((p) => p.url) ?? [];
+}
+
+/** ASCII lower case: header names are compared with only their ASCII case folded, as the server does. */
+export const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/**
+ * Whether xxxxx sent as header name's value under url keeps a stored value:
+ * some stored input has exactly this URL (as text, in the masked form both
+ * sides use) and holds a header of that name, its ASCII case ignored
+ * (spec.KeepHeaders' candidate rule, internal/spec/unmask.go).
+ */
+export function storedHeader(ctx: CheckContext, url: string, name: string): boolean {
+  if (name === '') return false;
+  const want = asciiLower(name);
+  return (ctx.resolved?.inputs ?? []).some(
+    (i) => i.url === url && Object.keys(i.headers ?? {}).some((h) => asciiLower(h) === want),
+  );
 }

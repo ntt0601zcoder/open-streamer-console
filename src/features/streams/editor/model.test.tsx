@@ -516,19 +516,62 @@ describe('the editor model', { timeout: 20_000 }, () => {
     expect(srv2.puts[0]?.ifMatch).toBe('"e1"');
   });
 
-  it('a save with an unnamed or repeated header row sends nothing, and Edit as JSON refuses with the errors on the rows', async () => {
-    const raw: Stream = { ...RAW, inputs: [{ url: 'rtsp://cam.example/1', headers: { 'X-A': 'xxxxx' } }] };
+  it("a save with an unnamed or repeated header row sends nothing, and the summary's line focuses that row's name; Edit as JSON refuses too", async () => {
+    const raw: Stream = { ...RAW, inputs: [{ url: 'http://cam.example/1.m3u8', headers: { 'X-A': 'xxxxx' } }] };
     const { srv, u } = await openEditor({ raw, resolved: { ...RESOLVED, inputs: raw.inputs } });
-    // The header controls are Task 8c's: a JSON edit can't hold two names alike, so a 422-free path is the JSON.
-    await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
-    typeJson({ ...raw, inputs: [{ url: 'rtsp://cam.example/1', headers: { 'X-A': 'xxxxx', '': 'v' } }] });
-    await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    await u.click(screen.getByText('Advanced options for input 1'));
+    await u.click(screen.getByRole('button', { name: 'Add header' }));
+    await u.type(screen.getByLabelText('Value of header 2'), 'v2');
+    await u.click(screen.getByRole('button', { name: 'Add header' }));
+    await u.type(screen.getByRole('textbox', { name: 'Header name 3' }), 'x-A');
+    await u.type(screen.getByLabelText('Value of header 3'), 'v3');
+    const details = screen.getByText('Advanced options for input 1').closest('details') as HTMLDetailsElement;
+    await u.click(screen.getByText('Advanced options for input 1'));
+    expect(details.open).toBe(false);
     await u.click(save());
-    const h = await screen.findByRole('heading', { name: '1 problem to fix before saving' });
-    expect(h.parentElement).toHaveTextContent('Give the header a name, or remove the row.');
+    const h = await screen.findByRole('heading', { name: '2 problems to fix before saving' });
+    expect(srv.puts).toHaveLength(0);
+    const summary = h.parentElement as HTMLElement;
+    expect(summary).toHaveTextContent('Inputs: Input 1: Header name 2: Give the header a name, or remove the row.');
+    expect(summary).toHaveTextContent('Inputs: Input 1: Header name 3: x-A is already a header of this input.');
+    details.open = false;
+    await u.click(within(summary).getByRole('button', { name: /Header name 3/ }));
+    expect(details.open).toBe(true);
+    expect(screen.getByRole('textbox', { name: 'Header name 3' })).toHaveFocus();
     await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
     expect(screen.getByText('Fix these before editing as JSON.')).toBeInTheDocument();
     expect(srv.puts).toHaveLength(0);
+  });
+
+  it('after a 412, the merge view shows typed header values, the typed passphrase and a typed push key as (replaced); a stored push URL shows as it is', async () => {
+    const stored: Stream = {
+      name: 'cam1',
+      inputs: [{ url: 'http://cam.example/1.m3u8', headers: { 'X-A': 'xxxxx' } }],
+      outputs: { srt: true, srt_passphrase: 'xxxxx', push: [{ url: 'rtmp://p.example/live/abxxxxx' }] },
+    };
+    const { srv, u } = await openEditor({ raw: stored, resolved: stored });
+    srv.putAnswers.push(err(412, 'precondition_failed', 'no match'));
+    await u.click(screen.getByText('Advanced options for input 1'));
+    await u.click(screen.getByRole('button', { name: 'Add header' }));
+    await u.type(screen.getByRole('textbox', { name: 'Header name 2' }), 'X-B');
+    await u.type(screen.getByLabelText('Value of header 2'), 'HeaderSecret77');
+    const prot = screen.getByRole('region', { name: 'Play protection' });
+    await u.click(within(prot).getByRole('button', { name: 'Replace' }));
+    await u.type(screen.getByLabelText('SRT passphrase'), 'PassSecret7788');
+    await u.click(screen.getByRole('button', { name: 'Add push destination' }));
+    await u.type(screen.getByRole('textbox', { name: 'Push 2 URL' }), 'rtmp://q.example/live/KeySecret99');
+    await saveAndConfirm(u);
+    const dlg = await screen.findByRole('dialog', { name: 'Changed since you opened it' });
+    const texts = [
+      dlg.innerHTML,
+      ...[...dlg.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('textarea, input')].map((e) => e.value),
+    ].join('\n');
+    for (const secret of ['HeaderSecret77', 'PassSecret7788', 'KeySecret99']) expect(texts).not.toContain(secret);
+    const mine = (within(dlg).getByLabelText('Yours') as HTMLTextAreaElement).value;
+    expect(mine).toContain('"X-B": "(replaced)"');
+    expect(mine).toContain('"srt_passphrase": "(replaced)"');
+    expect(mine).toContain('rtmp://q.example/live/Kexxxxx (replaced)');
+    expect(mine).toContain('"url": "rtmp://p.example/live/abxxxxx"');
   });
 
   it('saving after a template edit refreshes /resolved and the inherited marks', async () => {

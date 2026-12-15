@@ -1,8 +1,8 @@
 import type { Stream } from '../../../api/queries';
 import type { Unit } from '../../../lib/x13';
 import { canonical, clone } from '../inherit';
-import type { CheckContext } from './effective';
-import { validate, warnings } from './validate';
+import { asciiLower, type CheckContext } from './effective';
+import { headerNameCheck, headerValueCheck, TEXT, validate, warnings } from './validate';
 
 /**
  * The stream editor's local draft (the user's model of 2026-12-15: "it is
@@ -62,6 +62,19 @@ export interface OutputsDraft {
   srt_passphrase: string;
   push: PushRow[];
 }
+/** The outputs unit with every field off: what a first edit of an unset unit starts from. */
+export const OUTPUTS_OFF: OutputsDraft = {
+  hls: false,
+  dash: false,
+  httpts: false,
+  rtmp: false,
+  rtsp: false,
+  srt: false,
+  play_auth: false,
+  srt_passphrase: '',
+  push: [],
+};
+
 export interface AudioDraft {
   copy: boolean;
   bitrate: string;
@@ -478,8 +491,7 @@ const SIGNED = /^-?\d+$/;
 /** The number fields the form holds, with the text that refuses a value that is no whole number. */
 const TIMEOUT_TEXT = 'A whole number from 0 to 300.';
 
-/** ASCII lower case: header names are compared with their case ignored. */
-export const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+export { asciiLower };
 
 /**
  * What a document can't carry, checked at Save: a number field whose text
@@ -494,13 +506,12 @@ export function rowChecks(d: Draft): Record<string, string> {
   for (const r of d.inputs ?? []) {
     const k = `inputs.@${r.id}`;
     whole(`${k}.timeout_sec`, r.timeout, TIMEOUT_TEXT);
-    whole(`${k}.program`, r.program, 'A whole number from 0 to 65535.');
-    if (r.pids !== '' && !r.pids.split(',').every((p) => WHOLE.test(p.trim())))
-      out[`${k}.pids`] = 'Whole numbers from 0 to 8191, separated by commas.';
+    whole(`${k}.program`, r.program, TEXT.program);
+    if (r.pids !== '' && !r.pids.split(',').every((p) => WHOLE.test(p.trim()))) out[`${k}.pids`] = TEXT.pids;
     const seen = new Set<string>();
     for (const h of r.headers) {
       const hk = `${k}.headers.@${h.id}.name`;
-      if (h.name === '') out[hk] = 'Give the header a name, or remove the row.';
+      if (h.name === '') out[hk] = TEXT.headerName;
       else if (seen.has(asciiLower(h.name))) out[hk] = `${h.name} is already a header of this input.`;
       seen.add(asciiLower(h.name));
     }
@@ -522,14 +533,33 @@ export function rowChecks(d: Draft): Record<string, string> {
     whole('transcode.watermark.size_pct', d.watermark.size);
   }
   if (d.dvr !== undefined) {
-    whole('dvr.retention_hours', d.dvr.retention);
-    whole('dvr.max_size_mb', d.dvr.max_size);
+    whole('dvr.retention_hours', d.dvr.retention, TEXT.retention);
+    whole('dvr.max_size_mb', d.dvr.max_size, TEXT.maxSize);
   }
   if (d.thumbnail !== undefined) {
-    whole('thumbnail.interval_sec', d.thumbnail.interval);
-    whole('thumbnail.height', d.thumbnail.height);
-    whole('thumbnail.quality', d.thumbnail.quality);
+    whole('thumbnail.interval_sec', d.thumbnail.interval, TEXT.interval);
+    whole('thumbnail.height', d.thumbnail.height, TEXT.height);
+    whole('thumbnail.quality', d.thumbnail.quality, TEXT.quality);
   }
+  return out;
+}
+
+/**
+ * Each header row's own checks (a name that is a token of at most 64
+ * bytes; a value as the server takes it, and a mask only where the server
+ * keeps one), on the row's name or value. An empty or repeated name is
+ * rowChecks'.
+ */
+export function headerRowChecks(d: Draft, ctx: CheckContext): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of d.inputs ?? [])
+    for (const h of r.headers) {
+      const k = `inputs.@${r.id}.headers.@${h.id}`;
+      const n = h.name === '' ? undefined : headerNameCheck(h.name);
+      if (n !== undefined) out[`${k}.name`] = n;
+      const v = headerValueCheck(h.value, h.name, r.url, ctx);
+      if (v !== undefined) out[`${k}.value`] = v;
+    }
   return out;
 }
 
@@ -589,9 +619,9 @@ export interface Prepared {
  */
 export function prepare(d: Draft, ctx: CheckContext): Prepared {
   const rows = rowMap(d);
-  const own = rowChecks(d);
+  const own = { ...headerRowChecks(d, ctx), ...rowChecks(d) };
   const doc = toDoc(d, ctx.base);
-  const errors = { ...keyed(validate(doc, ctx), rows, d), ...own };
+  const errors = { ...keyed(validate(doc, ctx, { headerRows: false }), rows, d), ...own };
   return { doc, rows, errors, warnings: keyed(warnings(doc, ctx), rows, d) };
 }
 

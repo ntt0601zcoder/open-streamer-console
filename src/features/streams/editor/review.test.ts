@@ -53,6 +53,26 @@ describe('changeLines', () => {
     );
   });
 
+  it('a typed header value and push key read "(replaced)" in the review, the push URL as rtmp://127.0.0.1:9/live/abxxxxx (replaced); a renamed header\'s line reads "removed" and "added"', () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'http://h/a', headers: { 'X-Old': 'xxxxx' } }] };
+    const doc: Stream = {
+      name: 'a',
+      inputs: [{ url: 'http://h/a', headers: { 'X-New': 'xxxxx', 'X-Typed': 'TypedHeaderValue1' } }],
+      outputs: { push: [{ url: 'rtmp://127.0.0.1:9/live/abTypedKey99' }] },
+    };
+    const known = knownUrls(base);
+    const shown = reviewDoc(doc, known);
+    expect(JSON.stringify(shown)).not.toMatch(/TypedHeaderValue1|TypedKey99/);
+    expect(shown.inputs?.[0]?.headers?.['X-Typed']).toBe('(replaced)');
+    expect(shown.outputs?.push?.[0]?.url).toBe('rtmp://127.0.0.1:9/live/abxxxxx (replaced)');
+    const l = lines(changeLines(base, doc, known));
+    expect(l).toContain('Input 1, header X-Old: removed');
+    expect(l).toContain('Input 1, header X-New: added');
+    expect(l).toContain('Input 1, header X-Typed: added');
+    expect(l).toContain('Push 1 added: rtmp://127.0.0.1:9/live/abxxxxx (replaced)');
+    expect(l.join('\n')).not.toMatch(/TypedHeaderValue1|TypedKey99/);
+  });
+
   it('prettyDoc sorts keys, so two documents that differ only in key order give equal text', () => {
     expect(prettyDoc({ name: 'a', outputs: { hls: true, dash: true } })).toBe(
       prettyDoc({ outputs: { dash: true, hls: true }, name: 'a' }),

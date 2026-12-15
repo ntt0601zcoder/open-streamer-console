@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../../ui/Button';
 import { type InputRow, newRowId } from '../draft';
+import { HeadersEditor } from '../HeadersEditor';
 import type { EditorModel } from '../model';
 import { AfterSave, UnitHead } from '../UnitHead';
 import { errAt, GroupError, SectionCard, TextField, WarnNote } from './controls';
@@ -10,17 +11,75 @@ const URL_HINT =
 
 const emptyRow = (): InputRow => ({ id: newRowId(), url: '', timeout: '', program: '', pids: '', headers: [] });
 
-/** The row's options built in Task 8c, read-only until then: names only, never a header's value. */
-function advancedLine(r: InputRow): string | null {
+/** The facts the closed Advanced options show: names and counts only, never a header's value. */
+export function advancedFacts(r: InputRow): string {
   const parts: string[] = [];
-  if (r.program !== '') parts.push(`program ${r.program}`);
-  if (r.pids !== '') parts.push(`PIDs ${r.pids}`);
-  if (r.headers.length > 0)
-    parts.push(
-      `${r.headers.length === 1 ? '1 header' : `${r.headers.length} headers`} (${r.headers.map((h) => h.name).join(', ')})`,
-    );
-  if (parts.length === 0) return null;
-  return `Advanced options: ${parts.join(', ')}. Edit these in Advanced (JSON) for now.`;
+  if (r.program !== '' && r.program !== '0') parts.push(`Program ${r.program}`);
+  if (r.pids !== '') {
+    const n = r.pids.split(',').filter((p) => p.trim() !== '').length;
+    parts.push(n === 1 ? '1 PID' : `${n} PIDs`);
+  }
+  if (r.headers.length > 0) parts.push(r.headers.length === 1 ? '1 header' : `${r.headers.length} headers`);
+  return parts.join(', ');
+}
+
+const httpUrl = (u: string) => /^https?:/i.test(u.trim());
+
+/**
+ * A row's advanced options in a details element, keyed with the row so its
+ * open state moves with it. It opens by itself when a Save puts an error
+ * inside it; a summary line opens it before focusing its control.
+ */
+function AdvancedOptions({ model, row, index }: { model: EditorModel; row: InputRow; index: number }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const k = `inputs.@${row.id}`;
+  const set = (key: string, f: (r: InputRow) => InputRow) =>
+    model.edit<InputRow[]>(key, 'inputs', (cur) => (cur ?? []).map((x) => (x.id === row.id ? f(x) : x)));
+  const inside = Object.keys(model.errors).some(
+    (e) => /^\.(program|pids|headers)(\.|$)/.test(e.slice(k.length)) && e.startsWith(k),
+  );
+  useEffect(() => {
+    if (inside && ref.current !== null) ref.current.open = true;
+  }, [inside]);
+  const facts = advancedFacts(row);
+  const headers = httpUrl(row.url) || row.headers.length > 0;
+  return (
+    <details className="editor-adv" ref={ref}>
+      <summary>
+        <span>{`Advanced options for input ${index + 1}`}</span>
+        {facts !== '' && <span className="editor-adv-facts">{facts}</span>}
+      </summary>
+      <div className="editor-adv-body">
+        <div className="editor-adv-fields">
+          <TextField
+            label="MPEG-TS program"
+            hint="Empty or 0: the first program. MPEG-TS inputs only (udp, srt, http, https, a .ts file)."
+            error={errAt(model, `${k}.program`)}
+            ekey={`${k}.program`}
+            numeric
+            className="editor-num"
+            value={row.program}
+            onChange={(program) => set(`${k}.program`, (x) => ({ ...x, program }))}
+          />
+          <TextField
+            label="PIDs to keep"
+            hint="Empty: every PID of the program. A comma list, such as 256, 257."
+            error={errAt(model, `${k}.pids`)}
+            ekey={`${k}.pids`}
+            mono
+            className="editor-short"
+            value={row.pids}
+            onChange={(pids) => set(`${k}.pids`, (x) => ({ ...x, pids }))}
+          />
+        </div>
+        {headers ? (
+          <HeadersEditor model={model} input={row} index={index} />
+        ) : (
+          <p className="field-hint m-0">Headers are sent to http and https inputs only.</p>
+        )}
+      </div>
+    </details>
+  );
 }
 
 /**
@@ -91,7 +150,6 @@ export function InputsSection({ model }: { model: EditorModel }) {
           <ol className="editor-rows list-unstyled">
             {rows.map((r, i) => {
               const k = `inputs.@${r.id}`;
-              const adv = advancedLine(r);
               return (
                 <li key={r.id} className="editor-row" data-row={r.id}>
                   <div className="editor-row-head">
@@ -153,10 +211,7 @@ export function InputsSection({ model }: { model: EditorModel }) {
                         set(`${k}.timeout_sec`, (list) => list.map((x) => (x.id === r.id ? { ...x, timeout } : x)))
                       }
                     />
-                    {adv !== null && <p className="field-hint m-0 editor-row-adv">{adv}</p>}
-                    <GroupError
-                      text={errAt(model, `${k}.program`) ?? errAt(model, `${k}.pids`) ?? errAt(model, `${k}.headers`)}
-                    />
+                    <AdvancedOptions model={model} row={r} index={i} />
                   </div>
                 </li>
               );

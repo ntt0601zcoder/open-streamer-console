@@ -4,22 +4,12 @@ import { Icon } from '../../../../ui/icons';
 import { ALL_OUTPUTS, type OutputName } from '../../../play/urls';
 import { LISTENER_REFUSED, listenerGap, OUTPUT_HINT } from '../../config/listeners';
 import { OUTPUT_LABEL } from '../../rows';
-import type { OutputsDraft } from '../draft';
+import { OUTPUTS_OFF, type OutputsDraft } from '../draft';
 import type { EditorModel } from '../model';
 import { AfterSave, UnitHead } from '../UnitHead';
 import { errAt, GroupError, SectionCard, SwitchField } from './controls';
 
-const OFF: OutputsDraft = {
-  hls: false,
-  dash: false,
-  httpts: false,
-  rtmp: false,
-  rtsp: false,
-  srt: false,
-  play_auth: false,
-  srt_passphrase: '',
-  push: [],
-};
+const OFF = OUTPUTS_OFF;
 
 /** The outputs whose listener refusal is the server's own check, not only a warning. */
 const REFUSED: ReadonlySet<OutputName> = new Set(['rtmp', 'rtsp', 'srt']);

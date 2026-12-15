@@ -35,12 +35,15 @@ describe('ErrorSummary', () => {
   it("an error with no control is plain text with its section's title", () => {
     render(
       <ErrorSummary
-        model={testModel({ errors: { 'dvr.retention_hours': 'A whole number.' }, unplaced: ['something else'] })}
+        model={testModel({
+          errors: { 'transcode.watermark.text': 'Too long.' },
+          unplaced: ['something else'],
+        })}
         onJump={() => {}}
       />,
     );
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('Recording (DVR): Keep for (hours): A whole number.')).toBeInTheDocument();
+    expect(screen.getByText('Watermark: Text: Too long.')).toBeInTheDocument();
     expect(screen.getByText('something else')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '2 problems to fix before saving' })).toBeInTheDocument();
   });

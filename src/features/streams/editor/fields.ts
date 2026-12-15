@@ -351,14 +351,22 @@ export function orderOf(key: string, d: Draft): [number, number, number] {
   const m = /^(?:inputs|outputs\.push|transcode\.renditions)\.@([^.]+)/.exec(key);
   const rows = [...(d.inputs ?? []), ...(d.outputs?.push ?? []), ...(d.renditions ?? [])];
   const r = m === null ? -1 : rows.findIndex((x) => x.id === m[1]);
+  const h = /^inputs\.@([^.]+)\.headers\.@([^.]+)\.(name|value)$/.exec(key);
+  if (h !== null) {
+    // A header row's name, then its value, in the rows' order, where the headers field sits.
+    const k = (d.inputs ?? []).find((x) => x.id === h[1])?.headers.findIndex((x) => x.id === h[2]) ?? 0;
+    return [s, r, FIELD_PATHS.indexOf('inputs[].headers') + (k * 2 + (h[3] === 'name' ? 0 : 1) + 1) / 100];
+  }
   const f = FIELD_PATHS.indexOf(specPath(key));
   return [s, r, f];
 }
 
-/** The keys whose control Task 8b builds: an error on one is a link that focuses it. */
+/** The keys whose control is on the page: an error on one is a link that focuses it. Task 8d's are not yet. */
 export function hasControl(key: string, isNew: boolean): boolean {
   if (key === 'name') return isNew;
-  if (key === 'inputs' || key === 'layout' || key === 'outputs') return true;
-  if (/^inputs\.@[^.]+$/.test(key)) return true;
-  return specOf(key)?.task === '8b';
+  if (['inputs', 'layout', 'outputs', 'outputs.push', 'dvr', 'thumbnail'].includes(key)) return true;
+  if (/^(inputs|outputs\.push)\.@[^.]+$/.test(key)) return true;
+  if (/^inputs\.@[^.]+\.headers(\.@[^.]+\.(name|value))?$/.test(key)) return true;
+  const t = specOf(key)?.task;
+  return t === '8b' || t === '8c';
 }
