@@ -195,6 +195,14 @@ describe('redactTyped', () => {
     expect(redactTyped('http://gw/f?cb=://u:pw@h')).toBe('http://gw/f?cb=xxxxx');
   });
 
+  it('any scheme is enough, with no @ or = after it; a bare :// needs one', () => {
+    // A scheme the console has no rule for, and nothing that looks like a credential: still hidden whole.
+    expect(redactTyped('http://gw/f?cb=gopher%3A%2F%2Fh%2Fsecret-path')).toBe('http://gw/f?cb=xxxxx');
+    expect(redactTyped('http://gw/f?cb=x-cb%3A%2F%2Fh')).toBe('http://gw/f?cb=xxxxx');
+    // A bare :// with neither: no URL starts there, and the part stays as typed.
+    expect(redactTyped('http://gw/f?cb=%3A%2F%2Fh%2Fp')).toBe('http://gw/f?cb=%3A%2F%2Fh%2Fp');
+  });
+
   it('a nested URL with a password in the path or the fragment is masked where it stands', () => {
     const path = redactTyped('http://gw/f/rtsp://u:pw@cam/s');
     expect(path).not.toContain('pw');

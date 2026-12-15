@@ -3,7 +3,9 @@ import { Link } from 'wouter';
 import { ApiError } from '../api/client';
 import { useResolved, useStatus, useStream } from '../api/queries';
 import { StreamGone } from '../features/streams/StreamGone';
+import { Button } from '../ui/Button';
 import { ErrorBanner } from '../ui/ErrorBanner';
+import { Icon } from '../ui/icons';
 import { PageHeader } from '../ui/PageHeader';
 
 // The editor loads lazily (R-CN14's budget): only a page that edits a stream fetches it.
@@ -34,15 +36,28 @@ export function StreamEdit({ name }: { name: string }) {
   const gone = is404(raw.error) && (is404(status.error) || (status.data !== undefined && status.data.runtime !== true));
   const error = (!is404(raw.error) && raw.error) || (!is404(resolved.error) && resolved.error) || null;
 
+  const retry = () => {
+    void raw.refetch();
+    void resolved.refetch();
+  };
   const reading = (
     <p className="text-secondary" aria-busy="true">
       Reading the stream…
     </p>
   );
-  if (raw.data !== undefined && resolved.data !== undefined && !gone && !runtime && error === null)
+  // Once read, the editor stays while a later read fails: the draft is the user's work, and a failing
+  // background read must not take it away. The failure shows beside the editor, which keeps what it read.
+  if (raw.data !== undefined && resolved.data !== undefined && !gone && !runtime)
     return (
       <Suspense fallback={<Shell name={name}>{reading}</Shell>}>
-        <EditEditor key={name} name={name} raw={raw.data.data} etag={raw.data.etag} resolved={resolved.data} />
+        <EditEditor
+          key={name}
+          name={name}
+          raw={raw.data.data}
+          etag={raw.data.etag}
+          resolved={resolved.data}
+          banner={error === null ? undefined : <ReadAgainFailed onRetry={retry} />}
+        />
       </Suspense>
     );
 
@@ -55,19 +70,29 @@ export function StreamEdit({ name }: { name: string }) {
         <Link href={`/streams/${encodeURIComponent(name)}`}>{`Open ${name}`}</Link>
       </p>
     );
-  else if (error !== null)
-    body = (
-      <ErrorBanner
-        error={error}
-        onRetry={() => {
-          void raw.refetch();
-          void resolved.refetch();
-        }}
-      />
-    );
+  else if (error !== null) body = <ErrorBanner error={error} onRetry={retry} />;
   else body = reading;
 
   return <Shell name={name}>{body}</Shell>;
+}
+
+/**
+ * A read that failed after the editor opened: it blocks nothing. The
+ * editor keeps the record it read, so a Save still checks and sends
+ * against that version (a newer one meets the 412 merge).
+ */
+function ReadAgainFailed({ onRetry }: { onRetry(): void }) {
+  return (
+    <div className="banner editor-read-failed" data-tone="warn" role="status">
+      <Icon name="warn" />
+      <p className="banner-body">
+        The stream could not be read again. Your edits are kept, and Save checks them against the version you opened.
+      </p>
+      <Button variant="secondary" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
 }
 
 /** The page's header over what shows before the editor can. */

@@ -52,10 +52,10 @@ describe('actions', { timeout: 15_000 }, () => {
   });
 
   it('outcomeText: stopped with the stream disabled before and after reads "Saved: the stream stays disabled."; stopped from an enabled stream reads "Disabled: the stream stopped"; every other value reads OUTCOME_TEXT\'s', () => {
-    expect(outcomeText('stopped', true, true)).toBe('Saved: the stream stays disabled.');
-    expect(outcomeText('stopped', false, true)).toBe('Disabled: the stream stopped');
+    expect(outcomeText('stopped', { disabled: true }, { disabled: true })).toBe('Saved: the stream stays disabled.');
+    expect(outcomeText('stopped', {}, { disabled: true })).toBe('Disabled: the stream stopped');
     for (const a of Object.keys(OUTCOME_TEXT) as Applied[])
-      if (a !== 'stopped') expect(outcomeText(a, true, true)).toBe(OUTCOME_TEXT[a]);
+      if (a !== 'stopped') expect(outcomeText(a, { disabled: true }, { disabled: true })).toBe(OUTCOME_TEXT[a]);
   });
 
   it('fieldOf reads inputs[0].headers["Host"] as inputs.0.headers.Host', () => {

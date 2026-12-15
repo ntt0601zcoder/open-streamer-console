@@ -49,4 +49,32 @@ describe('UnitHead', () => {
     expect(screen.getByText(/^Part of outputs:/)).toBeInTheDocument();
     expect(screen.getByText('Comes from cams again when saved, with the rest of outputs.')).toBeInTheDocument();
   });
+
+  it('a unit whose values show only after the save has its mark and no hint to change a value', () => {
+    // A template change: the controls give way to AfterSave, so there is no value here to change.
+    const draft = { ...fromDoc(RAW), template: 'prot' };
+    const r1 = render(
+      <UnitHead model={testModel({ draft, unitView: () => ({ kind: 'after-save', undo: false }) })} unit="outputs" />,
+    );
+    expect(screen.getByText('from prot after the save')).toBeInTheDocument();
+    expect(screen.queryByText(/Change a value/)).toBeNull();
+    expect(screen.queryByText(/Left alone/)).toBeNull();
+    expect(screen.queryByText(/^inherited from/)).toBeNull();
+    r1.unmount();
+
+    // After Reset to template on an own unit: the same, AfterSave holding Undo reset.
+    const own = { ...RAW, outputs: { hls: true } };
+    render(
+      <UnitHead
+        model={testModel({
+          base: own,
+          draft: fromDoc(RAW),
+          unitView: () => ({ kind: 'after-save', undo: true }),
+        })}
+        unit="outputs"
+      />,
+    );
+    expect(screen.getByText('from cams after the save')).toBeInTheDocument();
+    expect(screen.queryByText(/Left alone/)).toBeNull();
+  });
 });

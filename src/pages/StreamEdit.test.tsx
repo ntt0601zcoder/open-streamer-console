@@ -1,8 +1,9 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../api/session';
 import { LeaveGuardHost, settleRescues } from '../app/leaveGuard';
+import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { fakeServer, RESOLVED } from '../test/streamServer';
 import { status } from '../test/streams';
@@ -78,6 +79,28 @@ describe('StreamEdit', { timeout: 15_000 }, () => {
     renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
     expect(await screen.findByLabelText('Language tag')).toHaveValue('');
     expect(screen.queryByText(RESTORED)).toBeNull();
+  });
+
+  it('a failed background read keeps the draft, says so beside the editor, and Retry reads again', async () => {
+    await signInAs('editor');
+    fakeServer();
+    const u = userEvent.setup();
+    const { client } = renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
+    await u.type(await screen.findByLabelText('Language tag'), 'en');
+    // The server fails every read from now on, and the page reads again.
+    const down = mockFetch(() => json(503, { error: { code: 'unavailable', message: 'the server is busy' } }));
+    await act(async () => {
+      await client.refetchQueries();
+    });
+    const note = await screen.findByText(/could not be read again/);
+    expect(note.closest('[role="status"]')).not.toBeNull();
+    expect(screen.getByLabelText('Language tag')).toHaveValue('en');
+    expect(screen.getByText(/^Unsaved changes/)).toBeInTheDocument();
+    // Retry reads both again; the draft stays.
+    const before = down.calls.length;
+    await u.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(down.calls.length).toBeGreaterThan(before));
+    expect(screen.getByLabelText('Language tag')).toHaveValue('en');
   });
 
   it('the status reads "No unsaved changes", then matches /^Unsaved changes/', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { PageHeader } from '../../../ui/PageHeader';
 import { SECTIONS, type SectionId } from '../config/sections';
@@ -57,7 +57,7 @@ function controlOf(key: string): HTMLElement | null {
  * with the diff before anything is sent, and Advanced (JSON) as a second
  * way to edit the same draft.
  */
-export function EditorPage({ model }: { model: EditorModel }) {
+export function EditorPage({ model, banner }: { model: EditorModel; banner?: ReactNode }) {
   const isNew = model.mode === 'new';
   const search = useSearch();
   const [, navigate] = useLocation();
@@ -140,6 +140,7 @@ export function EditorPage({ model }: { model: EditorModel }) {
           {statusText(model)}
         </p>
       </PageHeader>
+      {banner}
       {isNew && !reviewing && (
         <p className="text-secondary editor-intro">
           Name it, give it an input and turn on its outputs. With a template, every unit you leave alone comes from the

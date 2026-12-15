@@ -27,7 +27,6 @@ export interface Pin {
 
 export type Step =
   | { kind: 'idle' }
-  | { kind: 'review' }
   | { kind: 'conflict'; mine: Stream; stored: Stream; etag: string | undefined }
   | { kind: 'reload' };
 
@@ -159,9 +158,11 @@ export function useStreamEditor(
     });
   }, [etag, raw]);
 
+  // The review only opens on a draft that differs from its pin (an unchanged one is "Nothing to save."),
+  // so dirty covers it: the guard asks while the review shows too.
   useLeaveGuard({
     key: rescueKey,
-    dirty: dirty || step.kind === 'review',
+    dirty,
     ask: () => ({ title: 'Leave without saving?', body: `Your edits to ${name} are not saved.` }),
     rescue: () =>
       dirty
@@ -213,7 +214,7 @@ export function useStreamEditor(
       try {
         const { applied } = await saveStream(name, doc, at.etag, client);
         if (!alive.current) return { kind: 'saved' };
-        toast({ text: outcomeText(applied, at.base.disabled === true, doc.disabled === true) });
+        toast({ text: outcomeText(applied, at.base, doc) });
         setEdit(null);
         setJson(null);
         setStep({ kind: 'idle' });

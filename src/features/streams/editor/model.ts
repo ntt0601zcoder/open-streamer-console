@@ -206,7 +206,12 @@ function useModel(
   };
 
   /** The review of doc against at, or a refusal; null when nothing is to be saved. */
-  const judge = (d: Stream, at: Against, warns: string[]): Review | { refuse: string } | null => {
+  const judge = (
+    d: Stream,
+    at: Against,
+    warns: string[],
+    behind = !isNew && host.etag !== at.etag,
+  ): Review | { refuse: string } | null => {
     if (sameDoc(d, at.base) && !isNew) return null;
     const known = knownUrls(at.base, at.resolved, host.pin.base);
     const before = isNew ? null : at.base;
@@ -217,7 +222,7 @@ function useModel(
       at,
       before,
       known,
-      behind: !isNew && host.etag !== at.etag,
+      behind,
       lines,
       effects,
       warnings: warns,
@@ -262,12 +267,19 @@ function useModel(
     focusOn('review');
   };
 
-  // After a 412, Overwrite with mine shows the review again against the fresh record.
+  // After a 412, Overwrite with mine shows the review again against the fresh record. Its warnings
+  // are judged against that record too. It has no behind note: the merge has just shown the record it
+  // is judged against, and the page's own read may not have caught up with it yet.
   if (overwriteRef !== undefined)
     overwriteRef.current = (mine, at) => {
       clearMessages();
-      const warns = review?.warnings ?? [];
-      open(judge(mine, at, warns));
+      const w = warningsOf(mine, { isNew, base: at.base, resolved: at.resolved });
+      const json = host.surface === 'json';
+      // The form's warnings are keyed by row, as prepare keys them; the draft can't change under the merge.
+      const placed = json ? w : keyed(w, rows.current, draft);
+      setWarnings(placed);
+      const warns = Object.entries(placed).map(([k, t]) => keyLine(k, t, json ? fromDoc(mine) : draft));
+      open(judge(mine, at, warns, false));
     };
 
   const save = () => {

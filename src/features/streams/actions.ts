@@ -183,7 +183,8 @@ export function errorsByField(errors: readonly string[], fields: readonly string
  * answers stopped too (the server stops what does not run); that reads
  * as a save, not as a stop.
  */
-export function outcomeText(applied: Applied, wasDisabled: boolean, isDisabled: boolean): string {
-  if (applied === 'stopped' && wasDisabled && isDisabled) return 'Saved: the stream stays disabled.';
+export function outcomeText(applied: Applied, before: Stream, after: Stream): string {
+  if (applied === 'stopped' && before.disabled === true && after.disabled === true)
+    return 'Saved: the stream stays disabled.';
   return OUTCOME_TEXT[applied];
 }

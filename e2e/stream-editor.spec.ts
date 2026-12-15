@@ -249,10 +249,31 @@ test.describe('the stream editor', () => {
       await expect(merge).toBeVisible();
       await merge.getByRole('button', { name: 'Discard mine' }).click();
       await expect(merge).toHaveCount(0);
-      // Discard mine lands in the form, with the other editor's change.
-      const back = page.getByRole('button', { name: 'Back to the form' });
-      if (await back.isVisible()) await back.click();
+      // Discard mine lands in the form (JSON is left too), with the other editor's change.
+      await expect(page.getByRole('button', { name: 'Back to the form' })).toHaveCount(0);
       await expect(page.getByRole('checkbox', { name: 'DASH', exact: true })).toBeChecked();
+      await expect(clean(page)).toBeVisible();
+      expect(puts()).toBe(1);
+    });
+
+    test('the editor, its summary and the review fit a 375 px screen', async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      const fits = async () =>
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      await openEditor(page, name);
+      await fits();
+      // A refused Save: the summary's lines wrap.
+      await page.getByRole('textbox', { name: 'Input 1 URL' }).fill('');
+      await page.getByRole('textbox', { name: 'Start limit (s)' }).first().fill('a-long-value-that-is-not-a-number');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(summary(page)).toBeFocused();
+      await fits();
+      // The review, with its side-by-side diff.
+      await page.getByRole('button', { name: 'Discard changes' }).click();
+      await page.getByRole('textbox', { name: 'Language tag' }).fill('vi');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(review(page).getByRole('region', { name: 'The document' })).toBeVisible();
+      await fits();
     });
 
     test('Edit <section> opens the editor at that section', async ({ page }) => {

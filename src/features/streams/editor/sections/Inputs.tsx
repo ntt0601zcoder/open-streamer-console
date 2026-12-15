@@ -82,7 +82,11 @@ export function InputsSection({ model }: { model: EditorModel }) {
         <>
           <p className="field-hint">By priority: the first is used while it works.</p>
           {rows.length === 0 && (
-            <p className="text-secondary">No inputs yet. Add one, or choose a template that has them.</p>
+            <p className="text-secondary">
+              {model.mode === 'edit' && model.inherited.includes('inputs') && model.template !== ''
+                ? `No inputs of its own: it uses ${model.template}'s inputs. Add one to write them here.`
+                : 'No inputs yet. Add one, or choose a template that has them.'}
+            </p>
           )}
           <ol className="editor-rows list-unstyled">
             {rows.map((r, i) => {

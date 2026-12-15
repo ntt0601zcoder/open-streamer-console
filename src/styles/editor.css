@@ -330,6 +330,7 @@
 
 .editor-summary ul {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 0.25rem;
   margin: 0;
   padding-inline-start: 1.25rem;
@@ -345,6 +346,9 @@
   text-decoration: underline;
   vertical-align: baseline;
   border: 0;
+  /* Tabler's .btn keeps one line; a summary line holds a label and a message, and may hold a URL. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* ---- The save bar: a card kept at the bottom of the viewport. ---- */
@@ -409,6 +413,8 @@
 
 .editor-review > .card-body {
   display: grid;
+  /* One track no wider than the card: the diff's long lines scroll inside it, not the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
 }
 
@@ -431,6 +437,8 @@
 
 .editor-review-block {
   display: grid;
+  /* As the card body: one track no wider than the block, so the diff scrolls inside it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   align-content: start;
   min-width: 0;

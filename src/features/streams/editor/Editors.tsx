@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { Stream } from '../../../api/queries';
 import { type Draft, newRowId } from './draft';
 import { EditorPage } from './EditorPage';
@@ -19,9 +19,16 @@ export function firstDraft(input: string | null): Draft {
 }
 
 /** Editing a stored stream, once its record and /resolved are read. */
-export function EditEditor(p: { name: string; raw: Stream; etag: string | undefined; resolved: Stream }) {
+export function EditEditor(p: {
+  name: string;
+  raw: Stream;
+  etag: string | undefined;
+  resolved: Stream;
+  /** A non-blocking note under the header, such as a failed later read. */
+  banner?: ReactNode;
+}) {
   const model = useEditModel(p.name, p.raw, p.etag, p.resolved);
-  return <EditorPage model={model} />;
+  return <EditorPage model={model} banner={p.banner} />;
 }
 
 /** A new stream; input is ?input= as the page was opened with it. */

@@ -41,11 +41,17 @@ async function relabel(p: Page, path: string, edit: Record<string, (s: StatusDoc
   await p.route(
     (url) => url.pathname === path,
     async (route: Route) => {
-      const res = await route.fetch();
-      const body = (await res.json()) as StatusDoc & { streams?: StatusDoc[] };
-      const one = (s: StatusDoc) => edit[s.name]?.(s) ?? s;
-      const list = body.streams;
-      await route.fulfill({ response: res, json: list === undefined ? one(body) : { streams: list.map(one) } });
+      try {
+        const res = await route.fetch();
+        const body = (await res.json()) as StatusDoc & { streams?: StatusDoc[] };
+        const one = (s: StatusDoc) => edit[s.name]?.(s) ?? s;
+        const list = body.streams;
+        await route.fulfill({ response: res, json: list === undefined ? one(body) : { streams: list.map(one) } });
+      } catch {
+        // The page dropped this read meanwhile (a newer read, or a navigation cut it off): its response
+        // is disposed and nothing waits for it. Let it through if it still can go.
+        await route.continue().catch(() => {});
+      }
     },
   );
 }

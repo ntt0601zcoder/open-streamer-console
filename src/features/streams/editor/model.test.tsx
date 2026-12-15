@@ -9,6 +9,7 @@ import { json } from '../../../test/http';
 import { renderUi, signInAs } from '../../../test/render';
 import { fakeServer, RAW, RESOLVED } from '../../../test/streamServer';
 import { TEMPLATE_FIRST } from '../inherit';
+import { BEHIND_NOTE } from './ReviewStep';
 
 vi.mock('../../../ui/CodeEditor', () => import('../../../test/editorMocks').then((m) => m.codeEditor));
 vi.mock('../../../ui/DiffView', () => import('../../../test/editorMocks').then((m) => m.diffView));
@@ -90,6 +91,27 @@ describe('the editor model', { timeout: 20_000 }, () => {
     await u.clear(tpl);
     await u.type(tpl, 'cams');
     expect(sw('HLS')).toBeChecked();
+  });
+
+  it("removing every inherited input says the stream keeps the template's inputs, not that it has none", async () => {
+    const { srv, u } = await openEditor({
+      raw: { name: 'cam1', template: 'cams' },
+      resolved: { ...RESOLVED, inputs: [{ url: 'rtsp://cam.example/1' }] },
+    });
+    const inputs = screen.getByRole('region', { name: 'Inputs' });
+    expect(within(inputs).getByText('inherited from cams')).toBeInTheDocument();
+    // Another edit keeps the draft apart from the stored record, so the emptied list stays in it.
+    await u.type(lang(), 'en');
+    await u.click(within(inputs).getByRole('button', { name: 'Remove input 1' }));
+    expect(within(inputs).getByText('inherited from cams')).toBeInTheDocument();
+    expect(within(inputs).queryByText(/^No inputs yet/)).toBeNull();
+    expect(
+      within(inputs).getByText("No inputs of its own: it uses cams's inputs. Add one to write them here."),
+    ).toBeInTheDocument();
+    // No inputs are written: the save sends the language tag alone.
+    await saveAndConfirm(u);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body).toEqual({ name: 'cam1', template: 'cams', audio_language: 'en' });
   });
 
   it('typing never runs a check: a half-typed number and an empty URL show no error until Save', async () => {
@@ -244,6 +266,26 @@ describe('the editor model', { timeout: 20_000 }, () => {
     expect(srv.puts[1]?.ifMatch).toBe('"e9"');
   });
 
+  it("Overwrite with mine's review keeps the warnings and has no behind note: it is judged against the record the merge showed", async () => {
+    const masked = 'rtsp://xxxxx@cam.example/1';
+    const two = { ...RAW, inputs: [{ url: masked }, { url: masked }] };
+    const { srv, u } = await openEditor({ raw: two, resolved: { ...RESOLVED, inputs: two.inputs } });
+    srv.putAnswers.push(err(412, 'precondition_failed', 'no match'));
+    srv.raw = { ...two, disabled: true };
+    srv.etag = '"e9"';
+    await u.click(screen.getByRole('button', { name: 'Remove input 2' }));
+    await u.click(save());
+    const first = await findReview();
+    const warning = /This URL showed 2 times when loaded/;
+    expect(first).toHaveTextContent(warning);
+    await u.click(within(first).getByRole('button', { name: 'Confirm save' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Changed since you opened it' });
+    await u.click(within(dlg).getByRole('button', { name: 'Overwrite with mine' }));
+    const r = await findReview();
+    expect(r).toHaveTextContent(warning);
+    expect(r).not.toHaveTextContent(BEHIND_NOTE);
+  });
+
   it('412: Discard mine drops the edit and reads the stored document again', async () => {
     const { srv, u } = await openEditor();
     srv.putAnswers.push(err(412, 'precondition_failed', 'no match'));
@@ -280,6 +322,17 @@ describe('the editor model', { timeout: 20_000 }, () => {
     await u.type(lang(), 'en');
     await saveAndConfirm(u);
     expect(await screen.findByText('Saved: the stream stays disabled.')).toBeInTheDocument();
+  });
+
+  it('saving a disabled stream as enabled toasts "Enabled: the stream started"', async () => {
+    const off = { ...RAW, disabled: true };
+    const { srv, u } = await openEditor({ raw: off });
+    srv.putAnswers.push(json(200, { stream: RAW, applied: 'started' }));
+    await u.click(screen.getByRole('checkbox', { name: /^Disabled/ }));
+    await saveAndConfirm(u);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body.disabled).toBeUndefined();
+    expect(await screen.findByText('Enabled: the stream started')).toBeInTheDocument();
   });
 
   it('in JSON, a parse error refuses Save and sends nothing; Discard changes returns to the form', async () => {

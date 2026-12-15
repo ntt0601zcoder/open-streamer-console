@@ -44,6 +44,18 @@ export function UnitHead({
       </div>
     );
 
+  // Its values show only after the save (a template change, or a reset own unit): AfterSave stands in
+  // for the controls and says so, so the head has the mark alone and no hint to change a value.
+  if (!own && model.unitView(unit).kind === 'after-save')
+    return (
+      <div className="unit-head">
+        <span>
+          {prefix}
+          <span className="src-mark" data-src="unset">{`from ${t} after the save`}</span>
+        </span>
+      </div>
+    );
+
   if (!own) {
     const hint =
       model.mode === 'new' || !wasInherited

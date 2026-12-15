@@ -227,6 +227,21 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     expect(screen.queryByRole('button', { name: /^(Disable|Enable)$/ })).toBeNull();
   });
 
+  it('Disable from the stream page still says "Disabled: the stream stopped"', async () => {
+    await signInAs('editor');
+    const srv = fakeServer({ putAnswers: [json(200, { stream: { ...RAW, disabled: true }, applied: 'stopped' })] });
+    renderUi(<StreamDetail name="cam1" />);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Disable' }));
+    await u.click(
+      within(await screen.findByRole('dialog', { name: 'Disable cam1?' })).getByRole('button', { name: 'Disable' }),
+    );
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body.disabled).toBe(true);
+    expect(await screen.findByText('Disabled: the stream stopped')).toBeInTheDocument();
+    expect(screen.queryByText('Saved: the stream stays disabled.')).toBeNull();
+  });
+
   it('the uptime badge reads "up …" and is absent between runs', async () => {
     await signInAs('viewer');
     vi.useFakeTimers({ toFake: ['Date'] });

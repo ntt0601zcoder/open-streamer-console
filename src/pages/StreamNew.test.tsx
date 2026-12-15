@@ -1,13 +1,19 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Router } from 'wouter';
 import { signOut } from '../api/session';
+import { navigateNow, useHashRoute } from '../app/hashLocation';
+import { LeaveGuardHost } from '../app/leaveGuard';
 import { NAME_RULE } from '../features/streams/actions';
+import { SECTIONS } from '../features/streams/config/sections';
 import { firstDraft } from '../features/streams/editor/Editors';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { status } from '../test/streams';
+import { ToastProvider } from '../ui/Toasts';
 import { StreamNew } from './StreamNew';
 
 vi.mock('../ui/DiffView', () => ({
@@ -20,7 +26,10 @@ vi.mock('../ui/DiffView', () => ({
     ),
 }));
 
-afterEach(() => signOut('user'));
+afterEach(() => {
+  signOut('user');
+  navigateNow('/', { replace: true });
+});
 
 const notFound = () => json(404, { error: { code: 'not_found', message: 'no such stream' } });
 
@@ -36,9 +45,15 @@ function server(o: { stream?: boolean; status?: boolean } = {}) {
   });
 }
 
-/** Renders the page and waits for the lazily loaded editor. */
+/** Renders the page (with the leave guard's host) and waits for the lazily loaded editor. */
 async function openNew(path: string) {
-  const r = renderUi(<StreamNew />, { path });
+  const r = renderUi(
+    <>
+      <StreamNew />
+      <LeaveGuardHost />
+    </>,
+    { path },
+  );
   await screen.findByRole('textbox', { name: 'Name' }, { timeout: 10_000 });
   return r;
 }
@@ -176,5 +191,94 @@ describe('StreamNew', { timeout: 15_000 }, () => {
     expect(firstDraft('srt://x').inputs?.[0]?.url).toBe('srt://x');
     await userEvent.setup().type(screen.getByRole('textbox', { name: 'Name' }), 'n');
     expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument();
+  });
+
+  it('New stream has the same sections and nav, without Reset buttons', async () => {
+    await signInAs('editor');
+    server();
+    await openNew('/new-stream');
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    const items = within(nav)
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(items).toEqual([...SECTIONS.map((x) => x.title), 'Advanced (JSON)']);
+    for (const x of SECTIONS) expect(document.getElementById(`sec-${x.id}`)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reset to template/ })).toBeNull();
+    // A template typed: every unit left alone comes from it, still with nothing to reset.
+    await userEvent.setup().type(screen.getByRole('combobox', { name: 'Template' }), 'cams');
+    expect(screen.getAllByText('Left alone, this comes from cams.').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Reset to template/ })).toBeNull();
+  });
+
+  it('the name is probed at both presses: taken between them, the review closes with the taken banner and no PUT', async () => {
+    await signInAs('editor');
+    let taken = false;
+    const { calls } = mockFetch((url, init) => {
+      const path = new URL(url).pathname;
+      if (init.method === 'PUT') return json(201, { applied: 'created' });
+      if (path === '/api/v1/streams') return json(200, { streams: [], runtime: [] });
+      if (path.endsWith('/status')) return notFound();
+      return taken ? json(200, { name: 'cam1' }, { ETag: '"e1"' }) : notFound();
+    });
+    await openNew('/new-stream');
+    const u = await nameIt('cam1');
+    const review = await screen.findByRole('region', { name: 'Review the new stream' });
+    taken = true;
+    await u.click(within(review).getByRole('button', { name: 'Create stream' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A stream named cam1 exists.');
+    expect(screen.queryByRole('region', { name: 'Review the new stream' })).toBeNull();
+    const probes = calls.filter((c) => new URL(c.url).pathname === '/api/v1/streams/cam1');
+    expect(probes).toHaveLength(2);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('a dirty New stream asks before leaving', async () => {
+    await signInAs('editor');
+    server();
+    const { history } = await openNew('/new-stream');
+    const u = userEvent.setup();
+    await u.type(screen.getByRole('textbox', { name: 'Name' }), 'cam1');
+    await u.click(screen.getByRole('link', { name: 'Streams' }));
+    const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    expect(ask).toHaveTextContent('This new stream is not created yet.');
+    await u.click(within(ask).getByRole('button', { name: 'Stay' }));
+    expect(history.at(-1)).toBe('/new-stream');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('cam1');
+  });
+
+  it('create navigates without asking', async () => {
+    await signInAs('editor');
+    server();
+    // On the app's hash router, whose navigate() goes through the leave gate.
+    navigateNow('/new-stream');
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToastProvider>
+          <Router hook={useHashRoute}>
+            <StreamNew />
+            <LeaveGuardHost />
+          </Router>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('textbox', { name: 'Name' }, { timeout: 10_000 });
+    const u = await nameIt('cam1');
+    await u.click(
+      within(await screen.findByRole('region', { name: 'Review the new stream' })).getByRole('button', {
+        name: 'Create stream',
+      }),
+    );
+    await waitFor(() => expect(location.hash).toBe('#/streams/cam1'));
+    expect(screen.queryByRole('dialog', { name: 'Leave without saving?' })).toBeNull();
+  });
+
+  it('a ?input= prefill is not dirty: leaving does not ask', async () => {
+    await signInAs('editor');
+    server();
+    const { history } = await openNew('/new-stream?input=srt%3A%2F%2Fcam.example%3A9000');
+    expect(screen.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue('srt://cam.example:9000');
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Streams' }));
+    await waitFor(() => expect(history.at(-1)).toBe('/streams'));
+    expect(screen.queryByRole('dialog', { name: 'Leave without saving?' })).toBeNull();
   });
 });
