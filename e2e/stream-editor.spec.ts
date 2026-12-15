@@ -29,6 +29,25 @@ const navItem = (page: Page, name: string) =>
 
 const fresh = () => `osc-ed-${Date.now().toString(36)}`;
 
+/** A dead input URL with no break opportunity in its 200-character path. */
+const LONG = `http://127.0.0.1:9/${'a'.repeat(200)}.m3u8`;
+
+/** The review is open and its side-by-side diff has loaded. */
+async function reviewLoaded(page: Page): Promise<void> {
+  const doc = review(page).getByRole('region', { name: 'The document' });
+  await expect(doc.locator('.cm-mergeView')).toBeVisible();
+}
+
+/** No part of the review is wider than its column: long lines wrap or scroll inside. */
+async function blocksFit(page: Page): Promise<void> {
+  const over = await review(page)
+    .locator('.editor-review-block')
+    .evaluateAll((els) =>
+      els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent?.slice(0, 40)),
+    );
+  expect(over).toEqual([]);
+}
+
 async function remove(other: OtherEditor, name: string): Promise<void> {
   await other.request.delete(`/api/v1/streams/${name}`);
 }
@@ -268,12 +287,27 @@ test.describe('the stream editor', () => {
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(summary(page)).toBeFocused();
       await fits();
-      // The review, with its side-by-side diff.
+      // The review, with its side-by-side diff and a change line holding a
+      // long unbroken URL, measured once the diff has loaded.
       await page.getByRole('button', { name: 'Discard changes' }).click();
       await page.getByRole('textbox', { name: 'Language tag' }).fill('vi');
+      await page.getByRole('textbox', { name: 'Input 1 URL' }).fill(LONG);
       await page.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(review(page).getByRole('region', { name: 'The document' })).toBeVisible();
+      await reviewLoaded(page);
+      await expect(review(page)).toContainText(LONG);
       await fits();
+      await blocksFit(page);
+    });
+
+    test('a long value in the review wraps inside its column on a wide screen', async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openEditor(page, name);
+      await page.getByRole('textbox', { name: 'Input 1 URL' }).fill(LONG);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await reviewLoaded(page);
+      await expect(review(page)).toContainText(LONG);
+      await blocksFit(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
     });
 
     test('Edit <section> opens the editor at that section', async ({ page }) => {

@@ -37,6 +37,9 @@ const degraded = (s: StatusDoc): StatusDoc => ({ ...s, state: 'running', active_
  * once, without making a stream fail on the server (a stream PUT here
  * would race config.spec's whole-config ETag).
  */
+/** Playwright's errors for a request whose page or response is gone. */
+const DROPPED = /disposed|has been closed|already handled/i;
+
 async function relabel(p: Page, path: string, edit: Record<string, (s: StatusDoc) => StatusDoc>): Promise<void> {
   await p.route(
     (url) => url.pathname === path,
@@ -47,9 +50,11 @@ async function relabel(p: Page, path: string, edit: Record<string, (s: StatusDoc
         const one = (s: StatusDoc) => edit[s.name]?.(s) ?? s;
         const list = body.streams;
         await route.fulfill({ response: res, json: list === undefined ? one(body) : { streams: list.map(one) } });
-      } catch {
-        // The page dropped this read meanwhile (a newer read, or a navigation cut it off): its response
-        // is disposed and nothing waits for it. Let it through if it still can go.
+      } catch (e) {
+        // Only a read the page dropped meanwhile (a newer read, or a navigation cut it off) is let go:
+        // its response is disposed or its page closed, and nothing waits for it. Any other error
+        // (a body that is not JSON, an edit that throws) fails the test.
+        if (!DROPPED.test(String(e))) throw e;
         await route.continue().catch(() => {});
       }
     },

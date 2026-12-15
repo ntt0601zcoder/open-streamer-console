@@ -17,6 +17,12 @@ afterEach(() => {
 });
 
 const RESTORED = 'Your edits from before you were signed out are back. They are not saved yet.';
+// The editor's first read and its section cards, mounted cold, can take
+// over findBy's 1 s default under the parallel suite with coverage.
+const SLOW = { timeout: 5000 };
+/** The Language tag field once the editor has read the stream. */
+const languageTag = () => screen.findByLabelText('Language tag', {}, SLOW);
+
 const jsonBox = () => screen.getByRole('textbox', { name: 'Stream document (JSON)' }) as HTMLTextAreaElement;
 
 async function open(o: Parameters<typeof fakeServer>[0] = {}) {
@@ -24,7 +30,7 @@ async function open(o: Parameters<typeof fakeServer>[0] = {}) {
   const srv = fakeServer(o);
   renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
   await screen.findByRole('heading', { level: 1, name: 'Edit cam1' });
-  await screen.findByLabelText('Language tag');
+  await languageTag();
   return srv;
 }
 
@@ -40,7 +46,7 @@ describe('StreamEdit', { timeout: 15_000 }, () => {
       </>,
       { path: '/streams/cam1/edit' },
     );
-    await u.type(await screen.findByLabelText('Language tag'), 'en');
+    await u.type(await languageTag(), 'en');
     expect(await screen.findByText(/^Unsaved changes/)).toHaveAttribute('role', 'status');
     await u.click(screen.getByRole('link', { name: 'cam1' }));
     const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' });
@@ -57,7 +63,7 @@ describe('StreamEdit', { timeout: 15_000 }, () => {
     settleRescues('/streams/cam1/edit');
     fakeServer();
     renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
-    expect(await screen.findByLabelText('Language tag')).toHaveValue('en');
+    expect(await languageTag()).toHaveValue('en');
     expect(screen.getByText(RESTORED)).toBeInTheDocument();
   });
 
@@ -66,7 +72,7 @@ describe('StreamEdit', { timeout: 15_000 }, () => {
     fakeServer();
     const u = userEvent.setup();
     const first = renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
-    await u.type(await screen.findByLabelText('Language tag'), 'en');
+    await u.type(await languageTag(), 'en');
     await screen.findByText(/^Unsaved changes/);
     act(() => {
       location.hash = '#/streams/cam1/edit';
@@ -77,7 +83,7 @@ describe('StreamEdit', { timeout: 15_000 }, () => {
     settleRescues('/streams/cam1');
     fakeServer();
     renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
-    expect(await screen.findByLabelText('Language tag')).toHaveValue('');
+    expect(await languageTag()).toHaveValue('');
     expect(screen.queryByText(RESTORED)).toBeNull();
   });
 
@@ -86,7 +92,7 @@ describe('StreamEdit', { timeout: 15_000 }, () => {
     fakeServer();
     const u = userEvent.setup();
     const { client } = renderUi(<StreamEdit name="cam1" />, { path: '/streams/cam1/edit' });
-    await u.type(await screen.findByLabelText('Language tag'), 'en');
+    await u.type(await languageTag(), 'en');
     // The server fails every read from now on, and the page reads again.
     const down = mockFetch(() => json(503, { error: { code: 'unavailable', message: 'the server is busy' } }));
     await act(async () => {

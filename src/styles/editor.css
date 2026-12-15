@@ -449,8 +449,20 @@
   font-size: 1rem;
 }
 
+/*
+ * A change line can hold a long unbroken value (a URL, a key): it wraps
+ * anywhere rather than widening the page or running into the next column.
+ * The diff keeps its own lines and scrolls inside its card.
+ */
+.editor-review-block li,
+.editor-review-block p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .editor-review-block ul {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
   margin: 0;
   padding-inline-start: 1.25rem;
@@ -458,7 +470,9 @@
 
 .editor-review-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
+  min-width: 0;
 }
 
 .editor-review-sec {
