@@ -19,7 +19,7 @@ import { Tabs } from '../../ui/Tabs';
 import { useToast } from '../../ui/Toasts';
 import { ApplyResult, type ApplyResultDoc } from './ApplyResult';
 import { changedParts, type ErrorPlace, lineTarget, type OutlineItem, outline, refTarget } from './outline';
-import { TemplatesHelp } from './TemplatesHelp';
+import { TemplatesHelp, type TemplateUse } from './TemplatesHelp';
 import { UsersPanel } from './UsersPanel';
 import '../../styles/config.css';
 
@@ -90,12 +90,6 @@ const FILE_OPENED = 'The file is in the editor. Nothing is sent until you save a
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 const tooBig = (what: string, n: number) =>
   `${what} is ${formatBytes(n)}, and the server takes at most ${formatBytes(MAX_CONFIG_BYTES)}.`;
-
-/** How many streams name each template: configured ones and runtime ones apart. */
-export interface TemplateUse {
-  streams: number;
-  runtime: number;
-}
 
 function templateUse(list: StreamList | undefined): ReadonlyMap<string, TemplateUse> | undefined {
   if (list === undefined) return undefined;
@@ -364,6 +358,11 @@ export function ConfigEditor() {
     }
   };
 
+  /** Esc, the cross and Back to edit do nothing while Apply is in flight: a failure it ends in shows in the review. */
+  const closeReview = () => {
+    if (!busy) setReviewing(false);
+  };
+
   /** After a 412: the stored text becomes the left side, the edit stays on the right, to merge by hand. */
   const mergeWithStored = async () => {
     setBusy(true);
@@ -577,10 +576,10 @@ export function ConfigEditor() {
         open={reviewing}
         size="xl"
         title={merging ? 'Merge with the stored config' : 'Review the save'}
-        onClose={() => setReviewing(false)}
+        onClose={closeReview}
         footer={
           <>
-            <Button variant="quiet" onClick={() => setReviewing(false)}>
+            <Button variant="quiet" busy={busy} onClick={closeReview}>
               Back to edit
             </Button>
             <Button variant="primary" busy={busy} onClick={() => void apply()}>

@@ -155,6 +155,7 @@ describe('ConfigEditor', () => {
     await user.click(applyButton());
     await screen.findByRole('region', { name: 'Applied' });
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(puts(calls)).toHaveLength(1);
     const [put] = puts(calls);
     expect(put?.url).toBe('http://10.0.0.5:8081/api/v1/config');
     expect(headerOf(put?.init ?? {}, 'Content-Type')).toBe('application/yaml');
@@ -404,6 +405,41 @@ describe('ConfigEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await user.click(applyButton());
     expect(await within(screen.getByRole('dialog')).findByText('internal error')).toBeInTheDocument();
+  });
+
+  it('Esc and the cross are ignored while Apply is in flight, so its failure is not hidden', async () => {
+    const s = server();
+    let answer: (r: Response) => void = () => {};
+    // The PUT answers only when the test says so.
+    const { calls } = mockFetch((url, init) => {
+      const path = new URL(url).pathname;
+      const method = init.method ?? 'GET';
+      if (path === '/api/v1/config' && method === 'GET') return yaml(s.text, s.etag);
+      if (path === '/api/v1/config' && method === 'PUT')
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      if (path === '/api/v1/config/status') return json(200, s.status);
+      return json(404, { error: { code: 'not_found', message: 'not found' } });
+    });
+    const user = userEvent.setup();
+    renderUi(<ConfigEditor />);
+    await editAndReview(user);
+    await user.click(applyButton());
+    const review = screen.getByRole('dialog', { name: 'Review the save' });
+    expect(within(review).getByRole('button', { name: 'Applying…' })).toBeInTheDocument();
+    await user.click(within(review).getByRole('button', { name: 'Close' }));
+    review.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await user.click(within(review).getByRole('button', { name: 'Back to edit' }));
+    expect(screen.getByRole('dialog', { name: 'Review the save' })).toBeInTheDocument();
+    await act(async () => {
+      answer(json(500, { error: { code: 'internal', message: 'internal error' } }));
+    });
+    expect(await within(screen.getByRole('dialog')).findByText('internal error')).toBeInTheDocument();
+    expect(puts(calls)).toHaveLength(1);
+    // Once Apply has failed, the review closes again.
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('the result lists eight-valued outcomes and restart_required (server.api.cors.* among them)', async () => {

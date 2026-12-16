@@ -2,7 +2,6 @@ import { useId } from 'react';
 import { X13_UNITS } from '../../lib/x13';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/icons';
-import type { TemplateUse } from './Editor';
 import type { OutlineItem } from './outline';
 
 /**
@@ -11,6 +10,12 @@ import type { OutlineItem } from './outline';
  * help: each unit a stream inherits whole and the value that turns it off.
  * The units come from X13_UNITS (P-14), never written out again here.
  */
+/** How many streams name each template: configured ones and runtime ones apart. */
+export interface TemplateUse {
+  streams: number;
+  runtime: number;
+}
+
 /** X13_UNITS writes a unit with no off value (inputs) as 'none'; '' is read the same way. */
 const noOff = (off: string) => off === '' || off === 'none';
 
