@@ -36,16 +36,21 @@ export function formatSince(t: string | Date | null | undefined, now: Date = new
   return formatDuration((now.getTime() - d.getTime()) / 1000);
 }
 
+/** How far ahead of this clock a time may be and still read "just now": a server clock slightly ahead. */
+const AHEAD_JUST_NOW_S = 60;
+
 /**
  * How long ago t was, for a past event: "just now" under 10 s, "42 s ago",
- * "5 min ago", "3 h 12 min ago", then "2 d ago". A time ahead of now (a
- * clock out of step) is written out with formatDateTime.
+ * "5 min ago", "3 h 12 min ago", then "2 d ago". A time up to 60 s ahead
+ * of now (the server's clock slightly ahead of this one) is "just now"; a
+ * larger skew is written out with formatDateTime.
  */
 export function formatAgo(t: string | Date, now: Date = new Date()): string {
   const d = dateOf(t);
   if (d === null) return '—';
-  const s = Math.floor((now.getTime() - d.getTime()) / 1000);
-  if (s < 0) return formatDateTime(d);
+  const ms = now.getTime() - d.getTime();
+  if (ms < -AHEAD_JUST_NOW_S * 1000) return formatDateTime(d);
+  const s = Math.floor(ms / 1000);
   if (s < 10) return 'just now';
   if (s < 60) return `${s} s ago`;
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;

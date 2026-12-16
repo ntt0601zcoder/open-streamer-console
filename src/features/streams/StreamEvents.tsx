@@ -29,7 +29,8 @@ const NOW_MS = 30_000;
 export function StreamEvents({ name }: { name: string }) {
   const role = useSession()?.role;
   const feed = useLiveFeed();
-  const now = useNow(NOW_MS);
+  // The tick only forces a redraw every 30 s; the times are read against the clock itself below.
+  useNow(NOW_MS);
   const events = useMemo(() => {
     const out = [];
     for (const e of feed.recent) {
@@ -41,8 +42,8 @@ export function StreamEvents({ name }: { name: string }) {
   }, [feed.recent, name]);
   if (role === undefined || role === 'token') return null;
   const everyFamily = feed.filter.length === 1 && feed.filter[0] === '*';
-  // The tick redraws every 30 s; an event that came since is newer than it, so read the clock too.
-  const at = new Date(Math.max(now, Date.now()));
+  // The clock as of this render (a tick or a new event), never the tick's own older reading.
+  const at = new Date();
 
   return (
     <Card

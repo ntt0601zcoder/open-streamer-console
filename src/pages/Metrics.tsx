@@ -52,47 +52,51 @@ function labelsText(labels: Record<string, string>): string {
 const singleValue = (f: MetricFamily) => f.samples.length === 1 && Object.keys(f.samples[0]?.labels ?? {}).length === 0;
 
 /**
- * One family: a card (not a landmark: a server has dozens) with its name
- * as a heading under "Now", its type and help, and its samples in a
- * compact table; a lone unlabelled value sits in the header instead.
+ * One family in its grid column: a card (not a landmark: a server has
+ * dozens) with its name as a heading under "Now", its type and help, and
+ * its samples in a compact table, full width. A lone unlabelled value sits
+ * in the header instead, and its card is a third of the row (half on a
+ * medium screen), so the many single values read as a grid of stats.
  */
 function Family({ f }: { f: MetricFamily }) {
   const single = singleValue(f);
   return (
-    <div className="card mx-family">
-      <div className="card-header mx-family-head">
-        <div className="mx-family-title">
-          <h3 className="card-title mx-name mono">{f.name}</h3>
-          <p className="mx-help">
-            <span className="badge">{f.type}</span> {redactText(f.help)}
-          </p>
+    <div className={single ? 'col-md-6 col-xl-4' : 'col-12'}>
+      <div className={`card mx-family${single ? ' h-100' : ''}`}>
+        <div className="card-header mx-family-head">
+          <div className="mx-family-title">
+            <h3 className="card-title mx-name mono">{f.name}</h3>
+            <p className="mx-help">
+              <span className="badge">{f.type}</span> {redactText(f.help)}
+            </p>
+          </div>
+          {single && <span className="mx-single">{valueText(f.samples[0]?.value ?? Number.NaN)}</span>}
         </div>
-        {single && <span className="mx-single">{valueText(f.samples[0]?.value ?? Number.NaN)}</span>}
-      </div>
-      {!single && (
-        <div className="table-responsive table-wrap">
-          <table className="table table-vcenter card-table table-sm mx-table">
-            <caption className="visually-hidden">Samples of {f.name}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Labels</th>
-                <th scope="col" className="num">
-                  Value
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {f.samples.map((s, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a family's series are unique and keep their order per read.
-                <tr key={i}>
-                  <td className="mono mx-labels">{labelsText(s.labels)}</td>
-                  <td className="num mx-value">{valueText(s.value)}</td>
+        {!single && (
+          <div className="table-responsive table-wrap">
+            <table className="table table-vcenter card-table table-sm mx-table">
+              <caption className="visually-hidden">Samples of {f.name}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Labels</th>
+                  <th scope="col" className="num">
+                    Value
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {f.samples.map((s, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a family's series are unique and keep their order per read.
+                  <tr key={i}>
+                    <td className="mono mx-labels">{labelsText(s.labels)}</td>
+                    <td className="num mx-value">{valueText(s.value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -201,7 +205,11 @@ export function Metrics() {
                 </p>
               </div>
             ) : (
-              shown.map((f) => <Family key={f.name} f={f} />)
+              <div className="row row-cards mx-families">
+                {shown.map((f) => (
+                  <Family key={f.name} f={f} />
+                ))}
+              </div>
             )}
           </section>
         </div>

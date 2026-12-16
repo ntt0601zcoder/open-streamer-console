@@ -65,6 +65,26 @@ describe('Metrics', () => {
     expect(within(fam).getByText('counter')).toBeInTheDocument();
   });
 
+  it('single-value families sit in a grid of cards; families with a table run full width', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const single = (await screen.findByRole('heading', { name: 'process_cpu_seconds_total', level: 3 })).closest(
+      '.mx-family',
+    ) as HTMLElement;
+    const table = screen
+      .getByRole('heading', { name: 'openstreamer_stream_restarts_total', level: 3 })
+      .closest('.mx-family') as HTMLElement;
+    const singleCol = single.parentElement as HTMLElement;
+    const tableCol = table.parentElement as HTMLElement;
+    expect(singleCol).toHaveClass('col-md-6', 'col-xl-4');
+    expect(tableCol).toHaveClass('col-12');
+    expect(tableCol).not.toHaveClass('col-md-6');
+    // One grid holds them all, in the families' order.
+    expect(singleCol.parentElement).toHaveClass('row', 'row-cards');
+    expect(tableCol.parentElement).toBe(singleCol.parentElement);
+  });
+
   it('the snippet\'s basic_auth has "<user>" and "<password>" placeholders', async () => {
     await signInAs('editor');
     mockFetch(() => text(EXPOSITION));

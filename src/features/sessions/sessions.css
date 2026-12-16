@@ -143,6 +143,10 @@
   white-space: nowrap;
 }
 
+.sess-output .badge {
+  margin-inline-start: 0.5rem;
+}
+
 .sess-sub {
   display: block;
   color: var(--tblr-secondary-color);
@@ -181,5 +185,11 @@
   .sess-table .sess-remote {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  /* A stream's own table has no Stream column: its Output cell (the rendition and DVR) stays. */
+  .sessions[data-stream] .sess-table .sess-output {
+    display: table-cell;
+    white-space: normal;
   }
 }

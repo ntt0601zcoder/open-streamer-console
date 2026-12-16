@@ -28,7 +28,7 @@ describe('format', () => {
     expect(formatDuration(Number.NaN)).toBe('—');
   });
 
-  it('formatAgo: just now, 42 s ago, 5 min ago, 3 h 12 min ago, 2 d ago', () => {
+  it('formatAgo: just now (up to 60 s ahead too), 42 s ago, 5 min ago, 3 h 12 min ago, 2 d ago', () => {
     const now = new Date('2026-12-07T10:00:00Z');
     const ago = (s: number) => new Date(now.getTime() - s * 1000);
     expect(formatAgo(ago(3), now)).toBe('just now');
@@ -37,8 +37,11 @@ describe('format', () => {
     expect(formatAgo(ago(3 * 3600 + 12 * 60), now)).toBe('3 h 12 min ago');
     expect(formatAgo(ago(2 * 86400 + 7200), now)).toBe('2 d ago');
     expect(formatAgo('2026-12-07T09:59:00Z', now)).toBe('1 min ago');
-    // A time ahead of now is written out.
-    const ahead = new Date(now.getTime() + 90_000);
+    // A server clock up to 60 s ahead of this one reads "just now".
+    expect(formatAgo(new Date(now.getTime() + 5_000), now)).toBe('just now');
+    expect(formatAgo(new Date(now.getTime() + 60_000), now)).toBe('just now');
+    // A larger skew is written out.
+    const ahead = new Date(now.getTime() + 61_000);
     expect(formatAgo(ahead, now)).toBe(formatDateTime(ahead));
   });
 

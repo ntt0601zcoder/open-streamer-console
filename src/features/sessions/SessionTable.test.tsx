@@ -218,6 +218,40 @@ describe('SessionTable', () => {
     expect(history).toEqual(['/streams/cam1?x=1']);
   });
 
+  it('with stream, no Stream column: the name it is served under (when not the stream) and DVR go in the Output cell', async () => {
+    await signInAs('viewer');
+    mockFetch(() =>
+      json(200, {
+        sessions: [rec(), rec({ id: ID2, served: 'cam1', output: 'hls', transport: undefined, timeshift: true })],
+        total: 2,
+      }),
+    );
+    renderUi(<SessionTable stream="cam1" />, { path: '/streams/cam1' });
+    const table = await screen.findByRole('table', { name: 'Sessions of cam1' });
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent);
+    expect(headers).toEqual(['Direction', 'Output', 'Address', 'Token', 'Started', 'Length', 'Bytes']);
+    expect(within(table).queryByRole('link')).toBeNull();
+    const [, first, second] = within(table).getAllByRole('row');
+    const outputCell = (row: HTMLElement) => row.querySelector('td.sess-output') as HTMLElement;
+    expect(outputCell(first as HTMLElement)).toHaveTextContent('RTSP over TCP');
+    expect(outputCell(first as HTMLElement)).toHaveTextContent('as cam1_720');
+    expect(outputCell(second as HTMLElement)).toHaveTextContent('HLS');
+    expect(outputCell(second as HTMLElement)).not.toHaveTextContent('as cam1');
+    expect(outputCell(second as HTMLElement)).toHaveTextContent('DVR');
+  });
+
+  it('with stream, the placeholder rows have no Stream cell either', async () => {
+    await signInAs('viewer');
+    mockFetch(() => new Promise<Response>(() => {}));
+    renderUi(<SessionTable stream="cam1" />, { path: '/streams/cam1' });
+    await screen.findByText('Reading the sessions…');
+    const heads = [...document.querySelectorAll('.sess-table thead th')].map((h) => h.textContent);
+    expect(heads).toEqual(['Direction', 'Output', 'Address', 'Token', 'Started', 'Length', 'Bytes']);
+    for (const row of document.querySelectorAll('tr.sess-ghost')) expect(row.children).toHaveLength(7);
+  });
+
   it("the stream page's fixed-stream table keeps its card header filters", async () => {
     await signInAs('editor');
     mockFetch(() => json(200, { sessions: [rec()], total: 1 }));

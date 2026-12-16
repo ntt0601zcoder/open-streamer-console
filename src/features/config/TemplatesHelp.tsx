@@ -4,12 +4,6 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/icons';
 import type { OutlineItem } from './outline';
 
-/**
- * Templates are edited in the config text (M6.5: no route of their own).
- * This panel lists the config's templates with a jump to each, and X13 as
- * help: each unit a stream inherits whole and the value that turns it off.
- * The units come from X13_UNITS (P-14), never written out again here.
- */
 /** How many streams name each template: configured ones and runtime ones apart. */
 export interface TemplateUse {
   streams: number;
@@ -26,6 +20,12 @@ function usedBy(u: TemplateUse | undefined): string {
   return u.runtime === 0 ? n : `${n}, ${u.runtime} of them runtime`;
 }
 
+/**
+ * Templates are edited in the config text (M6.5: no route of their own).
+ * This panel lists the config's templates with a jump to each, and X13 as
+ * help: each unit a stream inherits whole and the value that turns it off.
+ * The units come from X13_UNITS (P-14), never written out again here.
+ */
 export function TemplatesHelp({
   templates,
   usage,

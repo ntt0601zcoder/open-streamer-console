@@ -195,12 +195,15 @@ function DirectionCard({
   );
 }
 
-/** The columns' heads, shared by the table and the placeholder rows. */
-function Head({ canKick }: { canKick: boolean }) {
+/**
+ * The columns' heads, shared by the table and the placeholder rows. A
+ * stream's own table (fixed) has no Stream column: every row is that stream.
+ */
+function Head({ canKick, fixed }: { canKick: boolean; fixed: boolean }) {
   return (
     <thead>
       <tr>
-        <th scope="col">Stream</th>
+        {!fixed && <th scope="col">Stream</th>}
         <th scope="col" className="sess-dir">
           Direction
         </th>
@@ -231,29 +234,38 @@ function Head({ canKick }: { canKick: boolean }) {
 }
 
 const GHOST_ROWS = 5;
-/** Placeholder widths per column, so the five rows read as rows of a table, not a block. */
-const GHOST = ['col-8', 'col-6', 'col-7', 'col-9', 'col-5', 'col-6', 'col-5', 'col-6'];
+/**
+ * Placeholder cells per column (its class, the placeholder's width), so the
+ * five rows read as rows of a table, not a block. The Stream column's cell
+ * is left out of a stream's own table, as its head is.
+ */
+const GHOST_STREAM = { td: '', w: 'col-8' } as const;
+const GHOST = [
+  { td: 'sess-dir', w: 'col-6' },
+  { td: 'sess-output', w: 'col-7' },
+  { td: '', w: 'col-9' },
+  { td: 'sess-token', w: 'col-5' },
+  { td: 'sess-started', w: 'col-6' },
+  { td: 'sess-length', w: 'col-5' },
+  { td: 'sess-bytes', w: 'col-6' },
+] as const;
 
 /** While the first read runs: five placeholder rows (Tabler's .placeholder), hidden from screen readers. */
-function GhostTable({ canKick }: { canKick: boolean }) {
+function GhostTable({ canKick, fixed }: { canKick: boolean; fixed: boolean }) {
+  const cells = fixed ? GHOST : [GHOST_STREAM, ...GHOST];
   return (
     <div className="table-responsive table-wrap" aria-busy="true">
       <p className="visually-hidden">Reading the sessions…</p>
       <table className="table table-vcenter card-table table-sm sess-table" aria-hidden="true">
-        <Head canKick={canKick} />
+        <Head canKick={canKick} fixed={fixed} />
         <tbody className="placeholder-glow">
           {Array.from({ length: GHOST_ROWS }, (_, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholder rows that never reorder.
             <tr key={i} className="sess-ghost">
-              {GHOST.map((w, j) => (
-                <td
-                  // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholder cells.
-                  key={j}
-                  className={
-                    ['', 'sess-dir', 'sess-output', '', 'sess-token', 'sess-started', 'sess-length', 'sess-bytes'][j]
-                  }
-                >
-                  <span className={`placeholder ${w}`} />
+              {cells.map((c, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholder cells.
+                <td key={j} className={c.td}>
+                  <span className={`placeholder ${c.w}`} />
                 </td>
               ))}
               {canKick && <td className="sess-actions" />}
@@ -297,22 +309,41 @@ function TokenCell({ r }: { r: SessionRecord }) {
 interface RowProps {
   r: SessionRecord;
   canKick: boolean;
+  /** A stream's own table: no Stream cell; the Output cell says the rest. */
+  fixed: boolean;
   onKick(r: SessionRecord): void;
 }
 
-/** One session. A refresh every 5 s hands new objects; an unchanged session skips rendering. */
+const dvrBadge = (r: SessionRecord) => r.timeshift === true && <span className="badge">DVR</span>;
+
+/**
+ * One session. A refresh every 5 s hands new objects; an unchanged session
+ * skips rendering. In a stream's own table the name it is served under (a
+ * rendition, when not the stream's own) and the DVR badge move into the
+ * Output cell, so leaving out the Stream column loses nothing.
+ */
 const Row = memo(
-  function Row({ r, canKick, onKick }: RowProps) {
+  function Row({ r, canKick, fixed, onKick }: RowProps) {
     return (
       <tr data-id={r.id}>
-        <td className="sess-stream">
-          <Link href={`/streams/${encodeURIComponent(r.stream)}`} className="mono">
-            {r.served}
-          </Link>
-          {r.timeshift === true && <span className="badge">DVR</span>}
-        </td>
+        {!fixed && (
+          <td className="sess-stream">
+            <Link href={`/streams/${encodeURIComponent(r.stream)}`} className="mono">
+              {r.served}
+            </Link>
+            {dvrBadge(r)}
+          </td>
+        )}
         <td className="sess-dir">{r.direction === 'publish' ? 'Publish' : 'Play'}</td>
-        <td className="sess-output">{outputText(r)}</td>
+        <td className="sess-output">
+          {outputText(r)}
+          {fixed && dvrBadge(r)}
+          {fixed && r.served !== r.stream && (
+            <span className="sess-sub">
+              as <span className="mono">{r.served}</span>
+            </span>
+          )}
+        </td>
         <td className="sess-remote mono">{r.remote}</td>
         <td className="sess-token">
           <TokenCell r={r} />
@@ -337,7 +368,7 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.canKick === b.canKick && a.onKick === b.onKick && sameRecord(a.r, b.r),
+  (a, b) => a.canKick === b.canKick && a.fixed === b.fixed && a.onKick === b.onKick && sameRecord(a.r, b.r),
 );
 
 /**
@@ -439,7 +470,8 @@ export function SessionTable({
     setDraftError(undefined);
     setParams(new URLSearchParams(), { replace: true });
   };
-  const cols = can.write ? 9 : 8;
+  const fixed = stream !== undefined;
+  const cols = (can.write ? 9 : 8) - (fixed ? 1 : 0);
 
   return (
     <>
@@ -512,14 +544,14 @@ export function SessionTable({
         )}
 
         {rows === undefined ? (
-          q.error === null && <GhostTable canKick={can.write} />
+          q.error === null && <GhostTable canKick={can.write} fixed={fixed} />
         ) : (
           <div className="table-responsive table-wrap">
             <table className="table table-vcenter card-table table-sm sess-table">
               <caption className="visually-hidden">
                 {stream === undefined ? 'Sessions' : `Sessions of ${stream}`}
               </caption>
-              <Head canKick={can.write} />
+              <Head canKick={can.write} fixed={fixed} />
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
@@ -537,7 +569,7 @@ export function SessionTable({
                     </td>
                   </tr>
                 ) : (
-                  rows.map((r) => <Row key={r.id} r={r} canKick={can.write} onKick={onKick} />)
+                  rows.map((r) => <Row key={r.id} r={r} canKick={can.write} fixed={fixed} onKick={onKick} />)
                 )}
               </tbody>
             </table>
