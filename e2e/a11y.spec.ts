@@ -1,6 +1,20 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page, Route } from '@playwright/test';
-import { consoleUrl, creds, expect, go, menu, mode, need, serverAddress, signIn, streams, test } from './fixtures';
+import {
+  consoleUrl,
+  creds,
+  expect,
+  go,
+  inputSwitches,
+  menu,
+  mode,
+  need,
+  serveFeed,
+  serverAddress,
+  signIn,
+  streams,
+  test,
+} from './fixtures';
 
 /**
  * Accessibility (R-CN16), in projects a11y-light and a11y-dark (the theme
@@ -63,43 +77,6 @@ async function relabel(p: Page, path: string, edit: Record<string, (s: StatusDoc
         if (!DROPPED.test(String(e))) throw e;
         await route.continue().catch(() => {});
       }
-    },
-  );
-}
-
-/**
- * Serves the page's event feed (GET /api/v1/events, text/event-stream) as
- * 24 input switches of stream: more recent events than the stream page's
- * list shows without scrolling. Nothing is changed on the server. The feed
- * opens at sign-in, so this goes before it; a reconnect gets no event again.
- */
-async function manyEvents(p: Page, stream: string): Promise<void> {
-  const now = Date.now();
-  const frames = Array.from({ length: 24 }, (_, i) => {
-    const id = `a11y-${i + 1}`;
-    const doc = {
-      id,
-      type: 'input.switched',
-      time: new Date(now - (24 - i) * 1000).toISOString(),
-      stream,
-      data: { from: 0, to: 1, url: `http://127.0.0.1:9/backup-${i + 1}.ts` },
-    };
-    return `id: ${id}\nevent: input.switched\ndata: ${JSON.stringify(doc)}\n\n`;
-  }).join('');
-  let served = false;
-  await p.route(
-    (url) => url.pathname === '/api/v1/events',
-    async (route) => {
-      const body = served ? ': nothing new\n\n' : frames;
-      // Standalone, the server is another origin: the CORS answer the server would give.
-      const cors = {
-        'Access-Control-Allow-Origin': (await route.request().headerValue('origin')) ?? '*',
-        'Access-Control-Allow-Headers': 'Authorization, Accept, Last-Event-ID',
-        'Access-Control-Allow-Methods': 'GET',
-      };
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      served = true;
-      return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream' }, body });
     },
   );
 }
@@ -319,7 +296,7 @@ test.describe("the open stream's recent events, more than its list shows", () =>
 
   test('axe: the list scrolls in its card, a named tab stop', async ({ page }) => {
     const name = streams.open();
-    await manyEvents(page, name);
+    await serveFeed(page, inputSwitches(name, 24));
     await signIn(page, 'editor');
     await go(page, `/streams/${name}`);
     const list = page.getByRole('group', { name: `Recent events of ${name}` });

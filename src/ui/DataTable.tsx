@@ -15,7 +15,8 @@ export interface Column<T> {
 export type SortDir = 'ascending' | 'descending';
 
 /**
- * A full-width table with a sticky header (R-CN15), in Tabler's markup:
+ * A full-width table in Tabler's markup, its header sticky while it fits
+ * its card (TableScroll; R-CN15):
  * a card-table, so it runs to the edges of the card that holds it. Sortable headers are
  * buttons, and the sorted one carries aria-sort. With no rows it shows
  * empty in place of the body. The caption names the table; it is visually

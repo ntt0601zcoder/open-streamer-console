@@ -539,8 +539,8 @@ export function ConfigEditor() {
         )}
       </div>
 
-      <div className="row row-cards">
-        <div className="col-lg-8 col-xxl-9 cfg-main">
+      <div className="row row-cards cfg-row">
+        <div className="col-lg-8 cfg-main">
           {error !== null && <ErrorBanner error={error} />}
           {checkError !== null && (
             <div className="alert alert-danger banner" data-tone="error" role="alert">
@@ -573,7 +573,7 @@ export function ConfigEditor() {
           </Card>
         </div>
 
-        <div className="col-lg-4 col-xxl-3">
+        <div className="col-lg-4 cfg-aside">
           <section className="card cfg-side" aria-label="Config tools">
             <Tabs label="Config tools" tabs={sideTabs} selected={side} onSelect={chooseSide} inCard />
           </section>

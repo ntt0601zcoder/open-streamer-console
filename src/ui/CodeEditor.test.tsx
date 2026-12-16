@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodeEditor } from './CodeEditor';
@@ -77,8 +78,36 @@ describe('DiffView on a phone', () => {
     expect(document.querySelector('.cm-deletedChunk')).toHaveTextContent('a: 1');
     expect(document.querySelector('.cm-changedLine')).toHaveTextContent('a: 2');
     expect(document.querySelector('[aria-label="Yours, against Stored"]')).toHaveAttribute('tabindex', '0');
-    expect(screen.getByText('Stored: removed')).toBeInTheDocument();
-    expect(screen.getByText('Yours: added')).toBeInTheDocument();
+    // The legend: one row, a swatch in the change colour before each word.
+    const legend = document.querySelector('.diff-unified .diff-labels') as HTMLElement;
+    expect(legend).toHaveClass('diff-legend');
+    expect(screen.getByText('Stored: removed').querySelector('.diff-swatch-del')).not.toBeNull();
+    expect(screen.getByText('Yours: added').querySelector('.diff-swatch-add')).not.toBeNull();
+  });
+
+  it('opens at the first change, centred, as the two-column view does', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q.includes('max-width'),
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const scroll = vi.spyOn(EditorView, 'scrollIntoView');
+    const lines = Array.from({ length: 60 }, (_, i) => `k${i}: ${i}`);
+    const a = `${lines.join('\n')}\n`;
+    const b = `${lines.map((l, i) => (i === 45 ? 'k45: changed' : l)).join('\n')}\n`;
+    try {
+      await act(async () => {
+        render(<DiffView a={a} b={b} aLabel="Stored" bLabel="Yours" language="yaml" />);
+      });
+      await waitFor(() => expect(document.querySelector('.diff-unified .cm-editor')).not.toBeNull(), {
+        timeout: 5000,
+      });
+      const at = b.indexOf('k45: changed');
+      expect(scroll).toHaveBeenCalledWith(at, { y: 'center' });
+    } finally {
+      scroll.mockRestore();
+    }
   });
 });
 

@@ -362,3 +362,47 @@ export const test = base.extend<Fixtures>({
 });
 
 export { expect };
+
+/** n input.switched events of stream, oldest first, a second apart, ending now. */
+export function inputSwitches(
+  stream: string,
+  n: number,
+): { id: string; type: string; time: string; stream: string; data: unknown }[] {
+  const now = Date.now();
+  return Array.from({ length: n }, (_, i) => ({
+    id: `e2e-${i + 1}`,
+    type: 'input.switched',
+    time: new Date(now - (n - i) * 1000).toISOString(),
+    stream,
+    data: { from: 0, to: 1, url: `http://127.0.0.1:9/backup-${i + 1}.ts` },
+  }));
+}
+
+/**
+ * Serves the page's event feed (GET /api/v1/events, text/event-stream) as
+ * these events; nothing is changed on the server. The feed opens at
+ * sign-in, so this goes before it (test.use({ who: 'none' }), then
+ * signIn). A reconnect gets no event again.
+ */
+export async function serveFeed(
+  page: Page,
+  events: readonly { id: string; type: string; time: string; stream: string; data: unknown }[],
+): Promise<void> {
+  const frames = events.map((e) => `id: ${e.id}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+  let served = false;
+  await page.route(
+    (url) => url.pathname === '/api/v1/events',
+    async (route) => {
+      const body = served ? ': nothing new\n\n' : frames;
+      // Standalone, the server is another origin: the CORS answer the server would give.
+      const cors = {
+        'Access-Control-Allow-Origin': (await route.request().headerValue('origin')) ?? '*',
+        'Access-Control-Allow-Headers': 'Authorization, Accept, Last-Event-ID',
+        'Access-Control-Allow-Methods': 'GET',
+      };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      served = true;
+      return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream' }, body });
+    },
+  );
+}

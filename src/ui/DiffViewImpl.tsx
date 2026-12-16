@@ -1,4 +1,4 @@
-import { MergeView, unifiedMergeView } from '@codemirror/merge';
+import { getChunks, MergeView, unifiedMergeView } from '@codemirror/merge';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
@@ -57,6 +57,12 @@ export default function DiffViewImpl({ a, b, aLabel, bLabel, language, onChange 
         ],
       });
       bView.current = view;
+      // Opened at the first change, as the two-column view below.
+      const c = getChunks(view.state)?.chunks[0];
+      if (c !== undefined)
+        view.dispatch({
+          effects: EditorView.scrollIntoView(Math.min(c.fromB, view.state.doc.length), { y: 'center' }),
+        });
       return () => {
         view.destroy();
         bView.current = null;
@@ -109,10 +115,24 @@ export default function DiffViewImpl({ a, b, aLabel, bLabel, language, onChange 
 
   return (
     <div className={narrow ? 'diff diff-unified' : 'diff'}>
-      <div className="diff-labels" aria-hidden="true">
-        <span>{narrow ? `${aLabel}: removed` : aLabel}</span>
-        <span>{narrow ? `${bLabel}: added` : bLabel}</span>
-      </div>
+      {narrow ? (
+        // One view: a legend in one row, each word after a swatch of its change colour.
+        <div className="diff-labels diff-legend" aria-hidden="true">
+          <span>
+            <span className="diff-swatch diff-swatch-del" />
+            {aLabel}: removed
+          </span>
+          <span>
+            <span className="diff-swatch diff-swatch-add" />
+            {bLabel}: added
+          </span>
+        </div>
+      ) : (
+        <div className="diff-labels" aria-hidden="true">
+          <span>{aLabel}</span>
+          <span>{bLabel}</span>
+        </div>
+      )}
       <div ref={host} />
     </div>
   );

@@ -279,6 +279,17 @@
   }
 }
 
+/* Below xxl (the input column is back from xl) a Degraded or Exhausted
+   badge goes under the lamp and protocol chips wrap, so a long stream's
+   row still fits at 1200 px. */
+@media (max-width: 1399.98px) {
+  .stream-table .st-lamps,
+  .stream-table .st-chips {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+}
+
 @media (max-width: 767.98px) {
   .stream-table .st-protocols {
     display: none;

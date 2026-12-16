@@ -92,10 +92,15 @@
   padding-inline-end: 1.5rem;
 }
 
-/* A readable line: past 80ch a summary wraps instead of spanning a wide screen. */
+/* A readable line: past 80ch a summary wraps instead of spanning a wide
+   screen (on its block: a table cell ignores max-width). */
 .ev-summary {
-  max-width: 80ch;
   overflow-wrap: anywhere;
+}
+
+.ev-summary-text {
+  display: block;
+  max-width: 80ch;
 }
 
 .ev-feed-note {

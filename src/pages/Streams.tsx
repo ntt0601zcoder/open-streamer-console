@@ -42,7 +42,7 @@ export function Streams() {
   };
 
   return (
-    <section className="os-page os-page--list">
+    <section className="os-page">
       <PageHeader
         pretitle="Overview"
         title="Streams"

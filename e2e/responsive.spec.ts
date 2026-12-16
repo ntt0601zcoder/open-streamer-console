@@ -1,10 +1,24 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, firstMount, go, mediaOrigin, menu, need, type OtherEditor, streams, test, VOD_FILE } from './fixtures';
+import {
+  expect,
+  firstMount,
+  go,
+  inputSwitches,
+  mediaOrigin,
+  menu,
+  need,
+  type OtherEditor,
+  serveFeed,
+  signIn,
+  streams,
+  test,
+  VOD_FILE,
+} from './fixtures';
 
 /**
  * The console is responsive (2026-12-17): every main page, at a phone's
- * (375), a tablet's (768 and 1024) and a desktop's (1440, 1920 and 2560)
- * width, has no
+ * (375), a tablet's (768 and 1024) and a desktop's (1200, 1440, 1920 and
+ * 2560) width, has no
  * horizontal page overflow, no control pushed off the screen (outside a
  * box that scrolls, such as a table-responsive), and the main navigation
  * within reach: in the bar from 768 px (Tabler's md), behind the
@@ -16,13 +30,21 @@ const WIDTHS = [
   { width: 375, height: 812 },
   { width: 768, height: 1024 },
   { width: 1024, height: 768 },
+  { width: 1200, height: 800 },
   { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
   { width: 2560, height: 1440 },
 ];
 
 /** Each page by its route; open, when given, is a click that reaches it from the route. */
-const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<void>; ready: (p: Page) => Locator }[] = [
+/** fitsFrom: from this width the page's table fits its card (no sideways scroll in its box). */
+const PAGES: {
+  name: string;
+  path: () => string;
+  open?: (p: Page) => Promise<void>;
+  ready: (p: Page) => Locator;
+  fitsFrom?: number;
+}[] = [
   { name: 'dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
   {
     name: 'streams',
@@ -50,11 +72,13 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
     name: 'config, users',
     path: () => '/config?tab=users',
     ready: (p) => p.getByRole('table', { name: 'Users' }),
+    fitsFrom: 1200,
   },
   {
     name: 'config, templates',
     path: () => `/config?tab=templates&t=${need('OSC_E2E_CONFIG_TEMPLATE')}`,
     ready: (p) => p.getByRole('table', { name: /Units a stream inherits/ }),
+    fitsFrom: 1200,
   },
   {
     name: "a stream page's DVR tab",
@@ -130,6 +154,9 @@ for (const size of WIDTHS) {
         }));
         expect(widths.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(widths.inner);
         expect(await offscreen(page), 'controls off screen').toEqual([]);
+        if (pg.fitsFrom !== undefined && size.width >= pg.fitsFrom) {
+          await expect(pg.ready(page).locator('xpath=..'), 'the table fits its card').toHaveAttribute('data-fits', '');
+        }
 
         const nav = page.getByRole('navigation', { name: 'Main' });
         const toggler = page.getByRole('button', { name: 'Navigation' });
@@ -279,11 +306,13 @@ for (const size of WIDTHS) {
       const row = page.getByRole('table', { name: 'Streams' }).locator(`tr[data-name="${name}"]`);
       await expect(row.getByText('Degraded')).toBeVisible({ timeout: 60_000 });
       await fits(page, 'the stream list');
-      if (size.width >= 1920) {
-        // A list page stops at 100rem on a wide screen.
-        const box = await page.locator('.os-page--list').boundingBox();
-        expect(box?.width ?? 0).toBeLessThanOrEqual(1600);
+      if (size.width >= 1200) {
+        // From xl the list fits its card even with this stream (no sideways scroll in its box).
+        await expect(page.locator('.table-wrap:has(> table.stream-table)')).toHaveAttribute('data-fits', '');
       }
+      // Full width at every size (the user's rule): the page is the window less the shell's gutters.
+      const pageBox = await page.locator('.os-page').boundingBox();
+      expect(pageBox?.width ?? 0).toBeGreaterThan(size.width - 64);
 
       // Its page: seven long URLs in the Inputs card.
       await go(page, `/streams/${name}`);
@@ -315,3 +344,44 @@ for (const size of WIDTHS) {
     });
   });
 }
+
+/**
+ * A table's header: while the table fits its card the box does not clip
+ * (data-fits) and the header sticks to the page as it scrolls; when it is
+ * wider (a phone) the box scrolls sideways and the page does not. The
+ * Events page, with 60 events served in place of the live feed.
+ */
+test.describe('a table header', () => {
+  test.use({ who: 'none' });
+  const LONG = 'a-stream-name-of-sixty-three-characters-for-the-events-table-01';
+
+  test('at 1440 px a fitting table keeps its header pinned to the page', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await serveFeed(page, inputSwitches(LONG, 60));
+    await signIn(page, 'editor');
+    await go(page, '/events');
+    const table = page.getByRole('table', { name: 'Events, newest first' });
+    await expect(table.locator('tbody tr')).toHaveCount(60, { timeout: 20_000 });
+    await expect(table.locator('xpath=..')).toHaveAttribute('data-fits', '');
+    const head = table.locator('thead th').first();
+    const start = (await head.boundingBox())?.y ?? 0;
+    expect(start).toBeGreaterThan(0);
+    await page.mouse.wheel(0, 1200);
+    await expect.poll(async () => page.evaluate(() => window.scrollY)).toBeGreaterThan(start);
+    // Scrolled past where it was, the header is at the top of the window.
+    await expect.poll(async () => Math.round((await head.boundingBox())?.y ?? -1)).toBe(0);
+  });
+
+  test('at 375 px a wider table scrolls in its box, never the page', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await serveFeed(page, inputSwitches(LONG, 60));
+    await signIn(page, 'editor');
+    await go(page, '/events');
+    const table = page.getByRole('table', { name: 'Events, newest first' });
+    await expect(table.locator('tbody tr')).toHaveCount(60, { timeout: 20_000 });
+    const box = page.getByRole('group', { name: 'Events, newest first' });
+    await expect(box).not.toHaveAttribute('data-fits');
+    expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await fits(page, 'the Events page at 375 px');
+  });
+});

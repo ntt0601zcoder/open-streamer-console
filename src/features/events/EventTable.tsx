@@ -171,7 +171,9 @@ const Row = memo(function Row({ e, linkStreams }: { e: FeedEvent; linkStreams: b
           <span className="mono">{e.stream}</span>
         )}
       </td>
-      <td className="ev-summary">{summaryOf(e)}</td>
+      <td className="ev-summary">
+        <span className="ev-summary-text">{summaryOf(e)}</span>
+      </td>
     </tr>
   );
 });

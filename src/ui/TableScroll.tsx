@@ -2,10 +2,12 @@ import { type HTMLAttributes, type ReactNode, useLayoutEffect, useRef, useState 
 
 /**
  * The box around a table, which scrolls sideways when the table is wider
- * than its card (ui.css, at every width). While it does, it is a group (no
- * extra landmark) named label in the tab order, so a keyboard can scroll it (WCAG 2.1.1;
- * axe's scrollable-region-focusable); while the table fits it is a plain
- * box, with no extra tab stop.
+ * than its card, so no table ever widens the page. While it does, it is a
+ * group (no extra landmark) named label in the tab order, so a keyboard
+ * can scroll it (WCAG 2.1.1; axe's scrollable-region-focusable). Once
+ * measured to fit it carries data-fits: a plain box with no tab stop and
+ * no clipping (ui.css), so its sticky header pins to the page. Until it is
+ * measured it scrolls, the safe default.
  */
 export function TableScroll({
   label,
@@ -17,7 +19,8 @@ export function TableScroll({
   'className' | 'children' | 'tabIndex' | 'role'
 >) {
   const box = useRef<HTMLDivElement>(null);
-  const [scrolls, setScrolls] = useState(false);
+  /** null until measured. */
+  const [scrolls, setScrolls] = useState<boolean | null>(null);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -35,7 +38,8 @@ export function TableScroll({
       ref={box}
       className={className}
       {...rest}
-      {...(scrolls ? { tabIndex: 0, role: 'group', 'aria-label': label } : {})}
+      {...(scrolls === true ? { tabIndex: 0, role: 'group', 'aria-label': label } : {})}
+      {...(scrolls === false ? { 'data-fits': '' } : {})}
     >
       {children}
     </div>

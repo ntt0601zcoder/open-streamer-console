@@ -69,13 +69,18 @@ follow `vMAJOR.MINOR.PATCH`.
   its facts as stat cards and its timeline, player and ranges as cards.
 - **Full width and responsive.** The console fills the window on any
   screen, from a phone to 2560 px. Below 768 px the navigation folds behind
-  a menu button. A wide table scrolls inside its card at any width (and
-  takes keyboard focus while it does), never the page, and a long stream
-  name wraps. Very wide screens set the stream page's configuration three
-  to a row and the metrics two to a row, stop list pages at 1600 px, and
-  keep the editor's fields to a readable width. On a phone, dialogs fit
-  the screen, primary buttons are 44 px tall, a page's buttons go under its
-  title, and a review's diff is one unified view.
+  a menu button. A table wider than its card scrolls inside it at any width
+  (and takes keyboard focus while it does), never the page; a table that
+  fits keeps its header pinned to the top as the page scrolls. A long
+  stream name wraps, and the stream list fits from 1200 px. Very wide
+  screens set the stream page's configuration three to a row and the
+  metrics two to a row, and keep the editor's fields and event summaries
+  to a readable width. On a phone, dialogs fit the screen, primary buttons
+  are 44 px tall, a page's buttons go under its title, and a review's diff
+  is one unified view that opens at the first change.
+- **Config Users tab:** the button reads Password (its name is still
+  "Change password of …"), and the side column keeps a third of the row up
+  to 1920 px, so its tables fit.
 - **Config:** a config or file over the server's 4 MiB gives the exact
   bytes when both sizes would read 4.0 MiB.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS

@@ -119,14 +119,16 @@ describe('ConfigEditor', () => {
     expect(get?.init.credentials).toBe('omit');
   });
 
-  it('a wide screen (xxl) gives the outline a quarter of the row, the YAML the rest', async () => {
+  it('the side column keeps a third of the row up to 1920 px (its tables fit), then a quarter (config.css)', async () => {
     serve(server());
     renderUi(<ConfigEditor />);
     await editor();
     const outline = screen.getByRole('navigation', { name: 'Outline' });
     const side = outline.closest('.row > *') as HTMLElement;
-    expect(side).toHaveClass('col-lg-4', 'col-xxl-3');
-    expect(side.previousElementSibling).toHaveClass('col-lg-8', 'col-xxl-9');
+    expect(side).toHaveClass('col-lg-4', 'cfg-aside');
+    expect(side).not.toHaveClass('col-xxl-3');
+    expect(side.parentElement).toHaveClass('cfg-row');
+    expect(side.previousElementSibling).toHaveClass('col-lg-8', 'cfg-main');
   });
 
   it('outline items move the cursor', async () => {

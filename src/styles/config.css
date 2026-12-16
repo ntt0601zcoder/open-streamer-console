@@ -97,8 +97,14 @@
 .cfg-side .card-header {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   background: var(--tblr-bg-surface);
+}
+
+/* The card scrolls on its own under its sticky tabs: a table header there
+   would pin under the tabs, so it stays in place. */
+.cfg-side .table-wrap .table thead th {
+  position: static;
 }
 
 /* The review: what changes and what should happen side by side, the diff under them. */
@@ -359,4 +365,17 @@
 /* Short literals in the help text stay on one line. */
 .cfg-help p code {
   white-space: nowrap;
+}
+
+/* The side column (outline, users, templates) keeps a third of the row up
+   to 1920 px: at xxl a quarter is too narrow for the Users table. From
+   1920 a quarter is wide enough, and the YAML gets the rest. */
+@media (min-width: 1920px) {
+  .cfg-row > .cfg-main {
+    width: 75%;
+  }
+
+  .cfg-row > .cfg-aside {
+    width: 25%;
+  }
 }

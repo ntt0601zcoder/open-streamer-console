@@ -328,13 +328,17 @@ fieldset {
   --tblr-badge-color: var(--tblr-secondary-color);
 }
 
-/* Tables: Tabler's card-table in a box that scrolls sideways at every
-   width, so no table (a 63-character name, a long URL) ever widens the
-   page. (A box that scrolls can't pin its header to the page, so the
-   header no longer sticks: no table here is that long.) Where it scrolls sideways it
+/* Tables: Tabler's card-table in a box that scrolls sideways, at any
+   width, while the table is wider than it (a 63-character name, a long
+   URL), so no table ever widens the page. Where it scrolls sideways it
    never scrolls down: a sub-pixel row height would otherwise give the box
    a scrollbar of 1 px. position: relative keeps a visually-hidden label
-   (position: absolute) inside the box instead of the page. */
+   (position: absolute) inside the box instead of the page.
+
+   A box that scrolls clips, so a sticky header would pin to the box, not
+   the page. TableScroll measures the table: once it fits, data-fits
+   unclips the box and the header sticks to the page as it scrolls
+   (R-CN15). Unmeasured (a loading ghost, no ResizeObserver) it scrolls. */
 .table-wrap {
   position: relative;
   width: 100%;
@@ -342,9 +346,16 @@ fieldset {
   overflow-y: hidden;
 }
 
+.table-wrap[data-fits] {
+  overflow: visible;
+}
+
 /* Tabler's header grey is under 4.5:1 on its tint; the secondary text colour is AA. */
 .table-wrap .table thead th {
   vertical-align: middle;
+  position: sticky;
+  top: 0;
+  z-index: 1;
   color: var(--tblr-secondary-color);
 }
 
@@ -682,6 +693,36 @@ fieldset {
 .diff .cm-editor {
   border: 0;
   border-radius: 0;
+}
+
+/* A phone's legend: one row, each word after a swatch of the colour the
+   view marks it with: removed text in --change-del (cmTheme), added text
+   with @codemirror/merge's green underline. */
+.diff-labels.diff-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.diff-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.diff-swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: var(--tblr-border-width) solid var(--tblr-secondary-color);
+  border-radius: 2px;
+}
+
+.diff-swatch-del {
+  background: var(--change-del);
+}
+
+.diff-swatch-add {
+  background: rgb(34 187 34 / 67%);
 }
 
 /* A phone's unified view: one framed editor, as tall as the two-column one. */

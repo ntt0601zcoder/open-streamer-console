@@ -53,19 +53,29 @@ describe('TableScroll', () => {
     expect(box).toHaveClass('table-responsive', 'table-wrap');
     expect(box).not.toHaveAttribute('tabindex');
     expect(screen.queryByRole('group')).toBeNull();
+    // A table that fits leaves the box unclipped, so its header can stick to the page.
+    expect(box).toHaveAttribute('data-fits');
   });
 
   it('a table wider than its box makes the box a named group in the tab order (no extra landmark), so a keyboard can scroll it', () => {
     const { container } = render(<TableScroll label="Samples">{table}</TableScroll>);
     const box = container.firstElementChild as HTMLElement;
     size(box, 320, 700);
+    expect(box).not.toHaveAttribute('data-fits');
     expect(box).toHaveAttribute('tabindex', '0');
     expect(screen.getByRole('group', { name: 'Samples' })).toBe(box);
     expect(screen.queryByRole('region')).toBeNull();
     // Once it fits again, it is a plain box again.
     size(box, 800, 700);
+    expect(box).toHaveAttribute('data-fits');
     expect(box).not.toHaveAttribute('tabindex');
     expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it('unmeasured (no ResizeObserver) it keeps scrolling, the safe default: no data-fits', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const { container } = render(<TableScroll label="Samples">{table}</TableScroll>);
+    expect(container.firstElementChild).not.toHaveAttribute('data-fits');
   });
 
   it('keeps the class it is given, and its other attributes', () => {

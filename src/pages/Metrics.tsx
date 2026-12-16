@@ -62,7 +62,7 @@ const singleValue = (f: MetricFamily) => f.samples.length === 1 && Object.keys(f
 function Family({ f }: { f: MetricFamily }) {
   const single = singleValue(f);
   return (
-    <div className={single ? 'col-md-6 col-xl-4 col-xxl-3' : 'col-12 col-xxl-6'}>
+    <div className={single ? 'col-md-6 col-xl-4 mx-single' : 'col-12 col-xxl-6'}>
       <div className={`card mx-family${single ? ' h-100' : ''}`}>
         <div className="card-header mx-family-head">
           <div className="mx-family-title">

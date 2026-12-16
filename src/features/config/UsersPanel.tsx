@@ -101,7 +101,7 @@ export function UsersPanel({
                       onClick={() => setDialog({ kind: 'password', user: u.label })}
                       {...off}
                     >
-                      Change password
+                      Password
                     </Button>
                   </td>
                 </tr>
