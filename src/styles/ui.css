@@ -341,6 +341,14 @@ fieldset {
   }
 }
 
+/* Where it scrolls sideways, it never scrolls down: a sub-pixel row height
+   would otherwise give the box a vertical scrollbar of 1 px. */
+@media (max-width: 640px) {
+  .table-wrap.table-responsive {
+    overflow-y: hidden;
+  }
+}
+
 /* Tabler's header grey is under 4.5:1 on its tint; the secondary text colour is AA. */
 .table-wrap .table thead th {
   vertical-align: middle;

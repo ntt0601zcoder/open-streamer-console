@@ -99,6 +99,12 @@ const PAGES: {
     ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
   },
   {
+    // The Sessions and Recent events cards (Task 10), once the stream's own sessions are read.
+    name: "the open stream's sessions and recent events",
+    path: () => `/streams/${streams.open()}`,
+    ready: (p) => p.getByRole('table', { name: `Sessions of ${streams.open()}` }),
+  },
+  {
     name: 'the protected stream',
     path: () => `/streams/${streams.protected()}`,
     ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
@@ -232,7 +238,8 @@ const PAGES: {
   },
   { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
   { name: 'webhooks', path: () => '/webhooks', ready: (p) => p.getByRole('heading', { level: 1, name: 'Webhooks' }) },
-  { name: 'metrics', path: () => '/metrics', ready: (p) => p.getByRole('heading', { level: 1, name: 'Metrics' }) },
+  // The family cards and their tables, not only the header.
+  { name: 'metrics', path: () => '/metrics', ready: (p) => p.locator('.mx-family .mx-table').first() },
   {
     name: 'an open navbar group',
     path: () => '/',

@@ -1,15 +1,119 @@
-/* The Sessions list (R-CN13): the filter bar over a full-width table. */
+/* Sessions (R-CN13): count cards over a flush card, its filters in the
+   card header, then a dense card table. The same card sits on a stream's
+   page, so its column rules follow the card's width (a container), not the
+   window's. */
+
+.sess-counts {
+  margin-bottom: var(--tblr-page-padding-y, 1rem);
+}
+
+/* The kicked session, named in the confirm. */
+.sess-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.sess-facts dt {
+  color: var(--tblr-secondary-color);
+  font-weight: var(--tblr-font-weight-normal);
+}
+
+.sess-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sess-direction {
+  margin: 0;
+}
+
+.sess-direction dt {
+  margin-bottom: 0.125rem;
+}
+
+.sess-direction dd {
+  font-size: 1.75rem;
+  font-weight: var(--tblr-font-weight-bold);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Six outputs in a row on a wide card, three on a narrow one. */
+.sess-by-output {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.sess-by-output-item dt {
+  color: var(--tblr-secondary-color);
+  font-size: 0.75rem;
+  font-weight: var(--tblr-font-weight-medium);
+}
+
+.sess-by-output-item dd {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: var(--tblr-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A zero steps back, in the secondary text colour (still AA): the outputs in use stand out. */
+.sess-by-output-item[data-zero] dd {
+  color: var(--tblr-secondary-color);
+  font-weight: var(--tblr-font-weight-normal);
+}
+
+@media (max-width: 575.98px) {
+  .sess-by-output {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 
 .sessions {
-  display: grid;
-  gap: var(--space-3);
+  container: sessions / inline-size;
+}
+
+/* The filters as the card's header: Tabler's .toolbar pulls itself out by its
+   gutter; in a card header the console's gap spaces the controls. */
+.card-header.sess-toolbar {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding-block: 0.75rem;
+}
+
+/* On a stream's page the header keeps Tabler's padding, level with the card beside it. */
+.sessions[data-stream] > .card-header.sess-toolbar {
+  padding-block: var(--tblr-card-cap-padding-y);
+}
+
+.card-header.sess-toolbar > * {
+  margin: 0;
+}
+
+.card-header.sess-toolbar > .toolbar-end {
+  margin-inline-start: auto;
+}
+
+/* On a stream's page the card's title and note take the first line, the filters the next. */
+.sess-heading {
+  flex: 1 1 100%;
+}
+
+.sess-toolbar .toolbar-count {
+  font-variant-numeric: tabular-nums;
 }
 
 .sess-stream-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: 0.25rem 0.5rem;
 }
 
 .sess-stream-form .sess-stream-input {
@@ -20,13 +124,8 @@
   flex-basis: 100%;
 }
 
-.sess-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.sess-table td {
-  vertical-align: middle;
+.sessions > .card-body .alert {
+  margin: 0;
 }
 
 .sess-stream {
@@ -34,8 +133,8 @@
 }
 
 .sess-stream a {
-  margin-right: var(--space-2);
-  font-weight: 600;
+  margin-inline-end: 0.5rem;
+  font-weight: var(--tblr-font-weight-semibold);
 }
 
 .sess-remote,
@@ -46,12 +145,12 @@
 
 .sess-sub {
   display: block;
-  color: var(--muted);
-  font-size: var(--fs-12);
+  color: var(--tblr-secondary-color);
+  font-size: 0.75rem;
 }
 
 .sess-muted {
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
 }
 
 .sess-actions {
@@ -59,31 +158,19 @@
   text-align: right;
 }
 
-/* The kicked session, named in the confirm. */
-.sess-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
+.sess-ghost td {
+  padding-block: 0.625rem;
 }
 
-.sess-facts dt {
-  color: var(--muted);
-}
-
-.sess-facts dd {
-  overflow-wrap: anywhere;
-}
-
-/* Narrow screens drop the detail columns rather than scroll the page sideways. */
-@media (max-width: 1100px) {
+/* A narrow card drops the detail columns rather than scroll sideways. */
+@container sessions (max-width: 1000px) {
   .sess-table .sess-token,
   .sess-table .sess-length {
     display: none;
   }
 }
 
-@media (max-width: 720px) {
+@container sessions (max-width: 640px) {
   .sess-table .sess-dir,
   .sess-table .sess-output,
   .sess-table .sess-started,
@@ -91,18 +178,8 @@
     display: none;
   }
 
-  .sessions .table-wrap {
-    overflow-x: auto;
-  }
-
   .sess-table .sess-remote {
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-
-  .sess-table th,
-  .sess-table td {
-    padding-right: var(--space-2);
-    padding-left: var(--space-2);
   }
 }

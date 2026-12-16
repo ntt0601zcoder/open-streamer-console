@@ -3,9 +3,11 @@ import { useMetricsText, useSession } from '../api/queries';
 import { filterByPrefix, type MetricFamily, parseMetrics } from '../features/metrics/parse';
 import { redactText } from '../lib/redact';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 import { CopyButton } from '../ui/CopyButton';
 import { ErrorBanner } from '../ui/ErrorBanner';
 import { formatCount } from '../ui/format';
+import { PageHeader } from '../ui/PageHeader';
 import '../features/metrics/metrics.css';
 
 /** The scrape URL of a server: its address plus /metrics, behind any path prefix. */
@@ -46,36 +48,51 @@ function labelsText(labels: Record<string, string>): string {
   return parts.length === 0 ? '—' : parts.join(', ');
 }
 
-/** One family: a heading under "Now" (not a landmark: a server has dozens), its type and help, its samples. */
+/** A family of one sample with no labels: its value goes in the header, with no table. */
+const singleValue = (f: MetricFamily) => f.samples.length === 1 && Object.keys(f.samples[0]?.labels ?? {}).length === 0;
+
+/**
+ * One family: a card (not a landmark: a server has dozens) with its name
+ * as a heading under "Now", its type and help, and its samples in a
+ * compact table; a lone unlabelled value sits in the header instead.
+ */
 function Family({ f }: { f: MetricFamily }) {
+  const single = singleValue(f);
   return (
-    <div className="mx-family">
-      <h3 className="mx-name mono">{f.name}</h3>
-      <p className="mx-help">
-        <span className="badge">{f.type}</span> {redactText(f.help)}
-      </p>
-      <div className="table-wrap">
-        <table className="table mx-table">
-          <caption className="visually-hidden">Samples of {f.name}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Labels</th>
-              <th scope="col" className="num">
-                Value
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {f.samples.map((s, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a family's series are unique and keep their order per read.
-              <tr key={i}>
-                <td className="mono mx-labels">{labelsText(s.labels)}</td>
-                <td className="num">{valueText(s.value)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="card mx-family">
+      <div className="card-header mx-family-head">
+        <div className="mx-family-title">
+          <h3 className="card-title mx-name mono">{f.name}</h3>
+          <p className="mx-help">
+            <span className="badge">{f.type}</span> {redactText(f.help)}
+          </p>
+        </div>
+        {single && <span className="mx-single">{valueText(f.samples[0]?.value ?? Number.NaN)}</span>}
       </div>
+      {!single && (
+        <div className="table-responsive table-wrap">
+          <table className="table table-vcenter card-table table-sm mx-table">
+            <caption className="visually-hidden">Samples of {f.name}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Labels</th>
+                <th scope="col" className="num">
+                  Value
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {f.samples.map((s, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a family's series are unique and keep their order per read.
+                <tr key={i}>
+                  <td className="mono mx-labels">{labelsText(s.labels)}</td>
+                  <td className="num mx-value">{valueText(s.value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -102,67 +119,93 @@ export function Metrics() {
 
   return (
     <section className="os-page mx">
-      <h1>Metrics</h1>
-      <section className="mx-scrape" aria-labelledby="mx-scrape-title">
-        <h2 id="mx-scrape-title">Scrape with Prometheus</h2>
-        <p className="mx-url">
-          <span>Scrape URL</span> <code className="mono">{url}</code>{' '}
-          <CopyButton text={url} name="Copy the scrape URL" />
-        </p>
-        <p className="page-note">
-          It asks for a sign-in like the API. Give Prometheus a viewer user of its own, and put its name and password in
-          place of the placeholders.
-        </p>
-        <figure className="mx-job">
-          <figcaption className="visually-hidden">Prometheus scrape job</figcaption>
-          <pre className="mx-snippet mono">{snippet}</pre>
-        </figure>
-        <CopyButton text={snippet} label="Copy the job" />
-      </section>
-
-      <section className="mx-now" aria-labelledby="mx-now-title">
-        <h2 id="mx-now-title">Now</h2>
-        <div className="toolbar">
-          <label className="toolbar-field" htmlFor={filterId}>
-            <span>Name starts with</span>
-          </label>
-          <input
-            id={filterId}
-            className="input input--mono"
-            placeholder="openstreamer_"
-            autoComplete="off"
-            spellCheck={false}
-            value={prefix}
-            onChange={(e) => setPrefix(e.target.value)}
-          />
-          <Button busy={q.isFetching} onClick={() => void q.refetch()}>
-            Refresh
-          </Button>
-          {shown !== undefined && families !== undefined && (
-            <p className="toolbar-count">
-              {shown.length === families.length
-                ? `${formatCount(families.length)} metrics`
-                : `${formatCount(shown.length)} of ${formatCount(families.length)} metrics`}
-            </p>
-          )}
+      <PageHeader pretitle="Live" title="Metrics" />
+      <div className="row row-cards">
+        <div className="col-12">
+          <Card title="Scrape with Prometheus" className="mx-scrape">
+            <div className="row g-4">
+              <div className="col-md-6 mx-scrape-where">
+                <div className="mx-url">
+                  <span className="subheader">Scrape URL</span>
+                  <div className="mx-url-row">
+                    <code className="mono">{url}</code>
+                    <CopyButton text={url} name="Copy the scrape URL" />
+                  </div>
+                </div>
+                <p className="text-secondary m-0">
+                  It asks for a sign-in like the API. Give Prometheus a viewer user of its own, and put its name and
+                  password in place of the placeholders.
+                </p>
+              </div>
+              <div className="col-md-6">
+                <figure className="mx-job">
+                  <figcaption className="subheader">Prometheus scrape job</figcaption>
+                  <pre className="mx-snippet mono">{snippet}</pre>
+                </figure>
+                <CopyButton text={snippet} label="Copy the job" />
+              </div>
+            </div>
+          </Card>
         </div>
-        {q.error !== null && <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />}
-        {shown === undefined ? (
-          q.error === null && (
-            <p className="page-note" aria-busy="true">
-              Reading the metrics…
-            </p>
-          )
-        ) : shown.length === 0 ? (
-          <p className="page-note">
-            {shownPrefix.trim() === ''
-              ? 'The server reported no metric.'
-              : `No metric name starts with ${shownPrefix.trim()}.`}
-          </p>
-        ) : (
-          shown.map((f) => <Family key={f.name} f={f} />)
-        )}
-      </section>
+
+        <div className="col-12">
+          <section className="mx-now" aria-labelledby="mx-now-title">
+            <div className="card mx-now-bar">
+              <div className="card-header toolbar mx-toolbar">
+                <h2 id="mx-now-title" className="card-title">
+                  Now
+                </h2>
+                <label className="toolbar-field" htmlFor={filterId}>
+                  <span>Name starts with</span>
+                </label>
+                <input
+                  id={filterId}
+                  className="input input--mono mx-filter"
+                  placeholder="openstreamer_"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={prefix}
+                  onChange={(e) => setPrefix(e.target.value)}
+                />
+                {shown !== undefined && families !== undefined && (
+                  <p className="toolbar-count">
+                    {shown.length === families.length
+                      ? `${formatCount(families.length)} metrics`
+                      : `${formatCount(shown.length)} of ${formatCount(families.length)} metrics`}
+                  </p>
+                )}
+                <Button
+                  size="sm"
+                  icon="refresh"
+                  className="toolbar-end"
+                  busy={q.isFetching}
+                  onClick={() => void q.refetch()}
+                >
+                  Refresh
+                </Button>
+              </div>
+            </div>
+            {q.error !== null && <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />}
+            {shown === undefined ? (
+              q.error === null && (
+                <p className="page-note" aria-busy="true">
+                  Reading the metrics…
+                </p>
+              )
+            ) : shown.length === 0 ? (
+              <div className="card">
+                <p className="card-body text-secondary m-0">
+                  {shownPrefix.trim() === ''
+                    ? 'The server reported no metric.'
+                    : `No metric name starts with ${shownPrefix.trim()}.`}
+                </p>
+              </div>
+            ) : (
+              shown.map((f) => <Family key={f.name} f={f} />)
+            )}
+          </section>
+        </div>
+      </div>
     </section>
   );
 }

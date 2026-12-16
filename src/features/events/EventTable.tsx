@@ -246,41 +246,72 @@ export function EventTable({
   const linkStreams = role !== undefined && allowed('/streams/x', role);
 
   return (
-    <div className="events">
-      <fieldset className="ev-families" aria-labelledby={legendId}>
-        <legend id={legendId}>Show</legend>
-        {FAMILIES.map((f) => (
-          <label key={f.id} className="ev-family">
-            <input type="checkbox" checked={families.has(f.id)} onChange={(e) => toggle(f.id, e.target.checked)} />
-            {f.label}
-            {OPT_IN_FAMILIES.includes(f.id) && <span className="ev-hint">every play and publish</span>}
-          </label>
-        ))}
-      </fieldset>
+    <div className="card events">
+      <div className="card-header ev-header">
+        <fieldset className="ev-families" aria-labelledby={legendId}>
+          <legend id={legendId} className="ev-legend">
+            Show
+          </legend>
+          <div className="form-selectgroup form-selectgroup-pills">
+            {FAMILIES.map((f) => {
+              const optIn = OPT_IN_FAMILIES.includes(f.id);
+              return (
+                <label key={f.id} className="form-selectgroup-item ev-family">
+                  <input
+                    type="checkbox"
+                    className="form-selectgroup-input"
+                    checked={families.has(f.id)}
+                    aria-describedby={optIn ? `${legendId}-${f.id}` : undefined}
+                    onChange={(e) => toggle(f.id, e.target.checked)}
+                  />
+                  <span className="form-selectgroup-label">
+                    <span className="form-selectgroup-check" />
+                    {f.label}
+                    {optIn && (
+                      // Hidden from the name, read as the box's description.
+                      <span id={`${legendId}-${f.id}`} className="ev-hint" aria-hidden="true">
+                        every play and publish
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
-      <div className="toolbar">
-        {paused === null ? (
-          <Button onClick={pause}>Pause</Button>
-        ) : (
-          <Button variant="primary" onClick={resume}>
-            Resume
-          </Button>
-        )}
-        <p className="toolbar-count">
-          {paused === null
-            ? `${events(shown.length)} shown`
-            : `Paused with ${events(shown.length)} shown; ${formatCount(since)} new since.`}
-        </p>
+        <div className="ev-bar">
+          {paused === null ? (
+            <Button size="sm" icon="pause" onClick={pause}>
+              Pause
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" icon="play" onClick={resume}>
+              Resume
+            </Button>
+          )}
+          <p className="toolbar-count">
+            {paused === null
+              ? `${events(shown.length)} shown`
+              : `Paused with ${events(shown.length)} shown; ${formatCount(since)} new since.`}
+          </p>
+        </div>
       </div>
 
-      <div className="table-wrap">
-        <table className="table ev-table">
+      <div className="table-responsive table-wrap">
+        <table className="table table-vcenter card-table table-sm ev-table">
           <caption className="visually-hidden">Events, newest first</caption>
           <thead>
             <tr>
-              <th scope="col">Time</th>
-              <th scope="col">Type</th>
-              <th scope="col">Stream</th>
+              <th scope="col" className="ev-time">
+                Time
+              </th>
+              <th scope="col" className="ev-type">
+                Type
+              </th>
+              <th scope="col" className="ev-stream">
+                Stream
+              </th>
               <th scope="col">Summary</th>
             </tr>
           </thead>

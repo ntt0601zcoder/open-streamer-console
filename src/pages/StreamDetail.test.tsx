@@ -335,6 +335,25 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     expect(within(inputs).getByText('Failed')).toBeInTheDocument();
   });
 
+  it('Sessions and Recent events come after the configuration and before the documents', async () => {
+    await signInAs('viewer');
+    fakeServer({ publishers: ['p1'] });
+    renderUi(<StreamDetail name="cam1" />);
+    const sessions = await screen.findByRole('region', { name: 'Sessions' });
+    const events = screen.getByRole('region', { name: 'Recent events' });
+    const config = screen.getByRole('heading', { level: 2, name: 'Configuration' });
+    const docs = screen.getByText('Documents: as written and as it runs');
+    expect(config.compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sessions.compareDocumentPosition(events) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(events.compareDocumentPosition(docs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sessions.closest('.col-xl-7')).not.toBeNull();
+    expect(events.closest('.col-xl-5')).not.toBeNull();
+    expect(sessions).toHaveTextContent("This page's own player is one of these sessions.");
+    // The stream's own sessions, read with the stream fixed.
+    expect(await within(sessions).findByRole('table', { name: 'Sessions of cam1' })).toBeInTheDocument();
+    expect(await within(sessions).findByText('1 session')).toBeInTheDocument();
+  });
+
   it('the documents are in a closed details', async () => {
     await signInAs('viewer');
     fakeServer();

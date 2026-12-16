@@ -16,7 +16,9 @@ import { HealthBadge } from '../features/streams/HealthBadge';
 import { failedOf, type Health, healthOf, NO_HEALTH, useInputMemos } from '../features/streams/health';
 import { NowCard } from '../features/streams/NowCard';
 import { StateAction } from '../features/streams/StateAction';
+import { StreamEvents } from '../features/streams/StreamEvents';
 import { StreamGone } from '../features/streams/StreamGone';
+import { StreamSessions } from '../features/streams/StreamSessions';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -47,8 +49,8 @@ interface LiveRead {
 /**
  * One stream (R-CN13, and the amendment of 2026-12-14): the player and a
  * Now card at the top, then the stream's whole configuration as
- * read-only cards with its live state beside it, then the documents as
- * written and as resolved. Editing is on its own page, behind Edit.
+ * read-only cards with its live state beside it, then its sessions and
+ * recent events, then the documents as written and as resolved. Editing is on its own page, behind Edit.
  *
  * The raw record (with its ETag) is read beside /resolved, and the
  * status live. A runtime stream has no record (GET is 404 and its status
@@ -201,7 +203,7 @@ export const readsPublish = (s: Stream) => (s.inputs ?? []).some((i) => i.url.to
 const stateOf = (status: Status | undefined, disabled: boolean): LampState =>
   disabled ? 'disabled' : (status?.state ?? 'stopped');
 
-/** The player beside the Now card, then the configuration, then the documents. */
+/** The player beside the Now card, then the configuration, its sessions and recent events, then the documents. */
 function Body({
   name,
   raw,
@@ -242,6 +244,14 @@ function Body({
         </div>
       </div>
       <ConfigView name={name} raw={raw} resolved={resolved} live={facts} runtime={runtime} />
+      <div className="row row-deck row-cards sd-live">
+        <div className="col-xl-7">
+          <StreamSessions name={name} />
+        </div>
+        <div className="col-xl-5">
+          <StreamEvents name={name} />
+        </div>
+      </div>
       <div className="card sd-docs-card">
         <details className="sd-docs">
           <summary className="card-header">

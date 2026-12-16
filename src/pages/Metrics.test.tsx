@@ -27,6 +27,44 @@ describe('Metrics', () => {
     expect(scrapeUrl('https://edge.example.net:8443/os/')).toBe('https://edge.example.net:8443/os/metrics');
   });
 
+  it('the scrape URL card has a Copy button', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const card = screen.getByRole('region', { name: 'Scrape with Prometheus' });
+    expect(card).toHaveClass('card');
+    expect(within(card).getByText('http://10.0.0.5:8081/metrics', { selector: 'code' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Copy the scrape URL' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Copy the job' })).toBeInTheDocument();
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Metrics' });
+    expect(h1.closest('.page-header')?.querySelector('.page-pretitle')).toHaveTextContent('Live');
+  });
+
+  it('each family is a card with a compact table, and not a landmark', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const name = await screen.findByRole('heading', { name: 'openstreamer_stream_restarts_total', level: 3 });
+    const fam = name.closest('.mx-family') as HTMLElement;
+    expect(fam).toHaveClass('card');
+    expect(fam.tagName).not.toBe('SECTION');
+    expect(within(fam).getByRole('table', { name: 'Samples of openstreamer_stream_restarts_total' })).toHaveClass(
+      'table-sm',
+      'card-table',
+    );
+  });
+
+  it('a family of one unlabelled value shows it in its header, with no table', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const name = await screen.findByRole('heading', { name: 'process_cpu_seconds_total', level: 3 });
+    const fam = name.closest('.mx-family') as HTMLElement;
+    expect(within(fam).queryByRole('table')).toBeNull();
+    expect(within(fam).getByText('12.5')).toHaveClass('mx-single');
+    expect(within(fam).getByText('counter')).toBeInTheDocument();
+  });
+
   it('the snippet\'s basic_auth has "<user>" and "<password>" placeholders', async () => {
     await signInAs('editor');
     mockFetch(() => text(EXPOSITION));

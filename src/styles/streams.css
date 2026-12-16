@@ -709,3 +709,33 @@
 .os-dialog:has(.diff) {
   width: min(1100px, calc(100vw - 2 * var(--space-4)));
 }
+
+/* ---- One stream: its sessions and recent events, under the configuration. ---- */
+
+.sd-events-list {
+  max-height: 32rem;
+  overflow-y: auto;
+}
+
+.sd-event {
+  padding-block: 0.625rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem 0.75rem;
+  align-items: baseline;
+}
+
+.sd-event-family {
+  min-width: 4.5rem;
+}
+
+.sd-event-summary {
+  overflow-wrap: anywhere;
+}
+
+.sd-event-time {
+  color: var(--tblr-secondary-color);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

@@ -96,11 +96,26 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
     if (method === 'DELETE' && path.startsWith('/api/v1/sessions/')) return new Response(null, { status: 204 });
     if (method === 'DELETE') return new Response(null, { status: 204 });
     if (method === 'POST' && path === '/api/v1/reload') return json(200, { streams: [] });
-    if (path === '/api/v1/sessions')
+    if (path === '/api/v1/sessions') {
+      // Only publishers: a direction=play read lists none.
+      const list = u.searchParams.get('direction') === 'play' ? [] : st.publishers;
       return json(200, {
-        sessions: st.publishers.map((id) => ({ id, stream: u.searchParams.get('stream'), direction: 'publish' })),
-        total: st.publishers.length,
+        sessions: list.map((id, i) => ({
+          id,
+          direction: 'publish',
+          stream: u.searchParams.get('stream'),
+          served: u.searchParams.get('stream'),
+          output: 'rtmp',
+          remote: `192.0.2.${i + 1}:5000`,
+          secure: false,
+          authorized: false,
+          started_at: '2026-12-07T09:00:00Z',
+          last_seen_at: '2026-12-07T09:01:00Z',
+          bytes: 1024,
+        })),
+        total: list.length,
       });
+    }
     if (path === '/api/v1/assets')
       return typeof st.assets === 'function' ? st.assets() : json(200, { assets: st.assets });
     if (path.startsWith('/api/v1/assets/')) {

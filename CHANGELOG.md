@@ -44,6 +44,9 @@ follow `vMAJOR.MINOR.PATCH`.
   push states. A stream is marked **Exhausted** when every input has
   failed, or **Degraded** when it runs on a backup input or an encoder fell
   back.
+- **The stream page** lists its sessions and its recent events.
+- **Sessions** shows counts above the table: how many play, how many
+  publish, and how many on each output.
 
 ### Changed
 
@@ -52,7 +55,9 @@ follow `vMAJOR.MINOR.PATCH`.
   right, and a light/dark switch that still follows the system until you
   pick one. Buttons, forms, tables, dialogs, tabs, alerts and icons (Tabler
   Icons) follow Tabler. Settings opens from Admin or the user menu, and
-  Admin › Users opens the config editor's Users panel.
+  Admin › Users opens the config editor's Users panel. Sessions, Events and
+  Metrics are Tabler cards with their filters in the card header; the event
+  families are pills, and each metric family is a card with a compact table.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
   16.4, for the new stylesheet.
 - **The player is always on.** It sits at the top of a stream's page and
