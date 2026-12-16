@@ -133,3 +133,14 @@
     width: 25%;
   }
 }
+
+/* A single value's card is stretched to its row (h-100) and has no body:
+   its header fills the card, so a row-mate whose value wrapped under its
+   name leaves no empty strip under the others' headers.
+   Its content starts at the top, so the names of a row line up. */
+.mx-col-single .card-header {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  align-content: flex-start;
+  border-bottom: 0;
+}

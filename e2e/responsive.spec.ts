@@ -117,6 +117,31 @@ const PAGES: {
 ];
 
 /**
+ * The visible focusable controls inside a fitting table's box (data-fits,
+ * which clips sideways) that sit less than a focus ring (2 px wide, 2 px
+ * off) from its left or right edge: their ring would be cut.
+ */
+function ringClipped(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const box of document.querySelectorAll('[data-fits]')) {
+      const b = box.getBoundingClientRect();
+      for (const el of box.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || (el as HTMLElement).tabIndex < 0) continue;
+        if (r.left - b.left < 4 - 0.5 || b.right - r.right < 4 - 0.5) {
+          const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30);
+          out.push(
+            `${el.tagName.toLowerCase()} "${name}" ${Math.round(r.left - b.left)}/${Math.round(b.right - r.right)} px`,
+          );
+        }
+      }
+    }
+    return out;
+  });
+}
+
+/**
  * The visible controls of the page whose box leaves the viewport sideways
  * with no ancestor that scrolls sideways: what a person could not reach.
  */
@@ -160,6 +185,7 @@ for (const size of WIDTHS) {
         }));
         expect(widths.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(widths.inner);
         expect(await offscreen(page), 'controls off screen').toEqual([]);
+        expect(await ringClipped(page), 'focus rings cut by a fitting box').toEqual([]);
         if (pg.fitsFrom !== undefined && size.width >= pg.fitsFrom) {
           const table = (pg.table ?? pg.ready)(page);
           await expect(table.locator('xpath=..'), 'the table fits its card').toHaveAttribute('data-fits', '');

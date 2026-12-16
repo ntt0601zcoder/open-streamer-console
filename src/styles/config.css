@@ -283,8 +283,13 @@
 }
 
 .cfg-user-table th[scope="row"] {
-  padding-left: 0;
   font-weight: 400;
+}
+
+/* A fitting table's box clips sideways (ui.css): the first column keeps
+   room for the focus ring of the name buttons flush with its edge. */
+.cfg-user-table :is(th, td):first-child {
+  padding-inline-start: calc(var(--focus-width) + var(--focus-offset));
 }
 
 .cfg-user-table td.mono {
