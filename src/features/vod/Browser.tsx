@@ -4,12 +4,15 @@ import { ApiError, type ApiResult, api } from '../../api/client';
 import { invalidate, useSession, useVodDir, useVodMounts, type VodListing, type VodMounts } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { CopyButton } from '../../ui/CopyButton';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime } from '../../ui/format';
+import { Icon } from '../../ui/icons';
+import { TableGhost } from '../../ui/TableGhost';
 import { useToast } from '../../ui/Toasts';
 import { InUseBanner, isInUse, UsedBy } from '../assets/used';
 import { tooLargeText, UploadDialog, type UploadSpec, type UploadTarget } from './Upload';
@@ -94,24 +97,10 @@ function countText(entries: Entry[]): string {
   return part(files, 'file', 'files');
 }
 
-function FolderGlyph() {
-  return (
-    <svg className="icon" width={18} height={18} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-      <path
-        d="M2.5 5.5V15a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V7.5a1 1 0 0 0-1-1h-7l-2-2h-4a1 1 0 0 0-1 1z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/** A mount's state: a shape, a colour and a word (R-CN15), never colour alone. */
+/** A mount's state: a shape, a colour and a word (R-CN15), never colour alone; a badge like StatusLamp. */
 function MountLamp({ available }: { available: boolean }) {
   return (
-    <span className="lamp" data-tone={available ? 'program' : 'tally'}>
+    <span className="lamp badge" data-tone={available ? 'program' : 'tally'}>
       <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true" focusable="false">
         {available ? (
           <circle cx="6" cy="6" r="5" fill="currentColor" />
@@ -122,7 +111,7 @@ function MountLamp({ available }: { available: boolean }) {
           </>
         )}
       </svg>
-      {available ? 'Available' : "Can't open its folder"}
+      <span className="lamp-word">{available ? 'Available' : "Can't open its folder"}</span>
     </span>
   );
 }
@@ -141,20 +130,25 @@ export function VodBrowser({ mount, dir = '' }: { mount?: string; dir?: string }
 function NoLibrary() {
   const can = useCan();
   return (
-    <EmptyState
-      title="No VOD library on this server"
-      action={
-        can.write ? (
-          <Link href="/config" className="btn btn--secondary">
-            Open the config
-          </Link>
-        ) : undefined
-      }
-    >
-      Add a mount under vod: in the config to play video files from the server’s disk as stream inputs.
-    </EmptyState>
+    <div className="card">
+      <EmptyState
+        icon="vod"
+        title="No VOD library on this server"
+        action={
+          can.write ? (
+            <Link href="/config" className="btn btn--secondary">
+              Open the config
+            </Link>
+          ) : undefined
+        }
+      >
+        Add a mount under vod: in the config to play video files from the server’s disk as stream inputs.
+      </EmptyState>
+    </div>
   );
 }
+
+const MOUNT_HEADS = ['Mount', 'State', 'Used by'];
 
 function Mounts() {
   const mounts = useVodMounts();
@@ -177,74 +171,73 @@ function Mounts() {
     [],
   );
   if (none) return <NoLibrary />;
+  const list = mounts.data?.mounts;
+  if (list !== undefined && list.length === 0) return <NoLibrary />;
   return (
     <>
       {err !== null && <ErrorBanner error={err} onRetry={() => void mounts.refetch()} />}
-      {mounts.data !== undefined ? (
-        mounts.data.mounts.length === 0 ? (
-          <NoLibrary />
-        ) : (
-          <DataTable
-            rows={mounts.data.mounts}
-            columns={columns}
-            rowKey={(m) => m.name}
-            caption="VOD mounts"
-            empty="No VOD mounts."
-          />
-        )
-      ) : (
-        err === null && (
-          <p className="page-note" aria-busy="true">
-            Reading the VOD mounts…
-          </p>
-        )
+      {(list !== undefined || err === null) && (
+        <Card
+          title="Mounts"
+          subtitle={
+            list === undefined ? undefined : `${formatCount(list.length)} ${list.length === 1 ? 'mount' : 'mounts'}`
+          }
+          className="vod-mounts"
+          flush
+        >
+          {list === undefined ? (
+            <TableGhost heads={MOUNT_HEADS} label="Reading the VOD mounts…" />
+          ) : (
+            <DataTable
+              rows={list}
+              columns={columns}
+              rowKey={(m) => m.name}
+              caption="VOD mounts"
+              empty="No VOD mounts."
+            />
+          )}
+        </Card>
       )}
     </>
   );
 }
 
-/** Where the folder is: all mounts, the mount, then each folder from its root. The last one is the page. */
+/**
+ * Where the folder is, as Tabler's breadcrumb: all mounts, the mount, then
+ * each folder from its root. The last one is the page (aria-current).
+ */
 function Crumbs({ mount, dir }: { mount: string; dir: string }) {
   const parts = dir === '' ? [] : dir.split('/');
-  const sep = (
-    <span className="crumbs-sep" aria-hidden="true">
-      /
-    </span>
-  );
+  const crumbs = [
+    { label: `${mount}://`, href: vodHref(mount) },
+    ...parts.map((p, i) => ({ label: p, href: vodHref(mount, parts.slice(0, i + 1).join('/')) })),
+  ];
   return (
-    <nav className="crumbs" aria-label="Folder">
-      <ol>
-        <li>
+    <nav className="vod-crumbs" aria-label="Folder">
+      <ol className="breadcrumb">
+        <li className="breadcrumb-item">
           <Link href="/vod">All mounts</Link>
         </li>
-        <li>
-          <span className="crumbs-sep" aria-hidden="true">
-            ›
-          </span>
-          {parts.length === 0 ? (
-            <span aria-current="page">{mount}://</span>
-          ) : (
-            <Link href={vodHref(mount)}>{mount}://</Link>
-          )}
-        </li>
-        {parts.map((p, i) => {
-          const last = i === parts.length - 1;
-          return (
+        {crumbs.map((c, i) =>
+          i === crumbs.length - 1 ? (
             // biome-ignore lint/suspicious/noArrayIndexKey: a path's parts are positional and can repeat.
-            <li key={i}>
-              {i > 0 && sep}
-              {last ? (
-                <span aria-current="page">{p}</span>
-              ) : (
-                <Link href={vodHref(mount, parts.slice(0, i + 1).join('/'))}>{p}</Link>
-              )}
+            <li key={i} className="breadcrumb-item active mono" aria-current="page">
+              {c.label}
             </li>
-          );
-        })}
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a path's parts are positional and can repeat.
+            <li key={i} className="breadcrumb-item mono">
+              <Link href={c.href}>{c.label}</Link>
+            </li>
+          ),
+        )}
       </ol>
     </nav>
   );
 }
+
+/** The folder above dir ('' is the mount's root), from the mount's root. */
+const parentOf = (dir: string) => (dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '');
 
 function Folder({ mount, dir }: { mount: string; dir: string }) {
   const can = useCan();
@@ -263,7 +256,7 @@ function Folder({ mount, dir }: { mount: string; dir: string }) {
         cell: (e) =>
           e.dir ? (
             <Link href={vodHref(mount, e.path)} className="media-dir mono">
-              <FolderGlyph />
+              <Icon name="folder" />
               {e.name}/
             </Link>
           ) : (
@@ -366,47 +359,69 @@ function Folder({ mount, dir }: { mount: string; dir: string }) {
   };
 
   const error = listing.error;
+  const heads = ['Name', 'Size', 'Modified', 'Used by', 'Input', ...(can.write ? ['Actions'] : [])];
+  const parent =
+    dir === '' ? undefined : (
+      <tr className="media-parent">
+        <td colSpan={columns.length}>
+          <Link href={vodHref(mount, parentOf(dir))} className="media-dir">
+            <Icon name="parent" />
+            Parent folder
+          </Link>
+        </td>
+      </tr>
+    );
   return (
     <>
-      <Crumbs mount={mount} dir={dir} />
-      {error !== null && <ErrorBanner error={error} onRetry={() => void listing.refetch()} />}
-      {listing.data !== undefined && entries !== undefined ? (
-        <>
-          <div className="toolbar">
-            <p className="toolbar-count">{entries.length === 0 ? 'Empty' : countText(entries)}</p>
-            {can.write && (
-              <Button variant="primary" className="toolbar-end" icon="plus" onClick={() => setUpload({})}>
+      <div className="card vod-folder">
+        <div className="card-header vod-folder-head">
+          <Crumbs mount={mount} dir={dir} />
+          <div className="card-actions vod-folder-actions">
+            {entries !== undefined && (
+              <span className="text-secondary vod-count">{entries.length === 0 ? 'Empty' : countText(entries)}</span>
+            )}
+            {can.write && entries !== undefined && (
+              <Button variant="primary" icon="upload" onClick={() => setUpload({})}>
                 Upload a video
               </Button>
             )}
           </div>
-          {listing.data.truncated && (
-            <p className="page-note">
+        </div>
+        {error !== null && (
+          <div className="card-body border-bottom">
+            <ErrorBanner error={error} onRetry={() => void listing.refetch()} />
+          </div>
+        )}
+        {listing.data?.truncated === true && entries !== undefined && (
+          <div className="card-body border-bottom">
+            <p className="text-secondary m-0">
               This folder holds more than {formatCount(entries.length)} entries; only the first{' '}
               {formatCount(entries.length)} are listed. Move files into subfolders to see the rest.
             </p>
-          )}
-          <div className="vod-folder">
+          </div>
+        )}
+        {entries !== undefined ? (
+          <>
             <DataTable
               rows={entries}
               columns={columns}
               rowKey={(e) => e.path}
               caption={`Folder ${here}`}
+              before={parent}
               empty={
                 can.write
                   ? 'This folder has no videos yet. Upload one, or copy files into the mount on the server.'
                   : 'This folder has no videos yet.'
               }
             />
-          </div>
-        </>
-      ) : (
-        error === null && (
-          <p className="page-note" aria-busy="true">
-            Reading {here}…
-          </p>
-        )
-      )}
+            <div className="card-footer">
+              <p className="text-secondary m-0">To watch a file, use it as a stream's input and open that stream.</p>
+            </div>
+          </>
+        ) : (
+          error === null && <TableGhost heads={heads} label={`Reading ${here}…`} />
+        )}
+      </div>
       {upload !== null && <UploadDialog key={fixed ?? ''} {...spec} />}
       {deleting !== null && <DeleteFile mount={mount} entry={deleting} onDone={() => setDeleting(null)} />}
     </>

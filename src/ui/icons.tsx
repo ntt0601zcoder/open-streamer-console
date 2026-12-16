@@ -322,6 +322,20 @@ const ICONS = {
   ),
   // movie, as vod: a video track in a chip
   video: MOVIE,
+  // A VOD folder in its table.
+  folder: <path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" />,
+  // corner-left-up: a VOD folder's parent
+  parent: <path d="M18 18h-6a3 3 0 0 1 -3 -3v-10l-4 4m8 0l-4 -4" />,
+  // typography: a font asset
+  font: (
+    <>
+      <path d="M4 20l3 0" />
+      <path d="M14 20l7 0" />
+      <path d="M6.9 15l6.9 0" />
+      <path d="M10.2 6.3l5.8 13.7" />
+      <path d="M5 20l6 -16l2 0l7 16" />
+    </>
+  ),
   lock: (
     <>
       <path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6" />

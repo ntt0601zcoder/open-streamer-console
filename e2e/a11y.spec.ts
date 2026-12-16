@@ -197,6 +197,7 @@ const PAGES: {
     ready: (p) => p.getByText('Give the stream a name.').first(),
   },
   { name: 'sessions', path: () => '/sessions', ready: (p) => p.getByRole('table', { name: 'Sessions' }) },
+  { name: 'the DVR list', path: () => '/dvr', ready: (p) => p.getByRole('table', { name: 'Streams that record' }) },
   {
     name: 'the DVR',
     path: () => `/dvr/${streams.protected()}`,

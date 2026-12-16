@@ -47,6 +47,12 @@ follow `vMAJOR.MINOR.PATCH`.
 - **The stream page** lists its sessions and its recent events.
 - **Sessions** shows counts above the table: how many play, how many
   publish, and how many on each output.
+- **DVR list** (Library → DVR).
+- **Assets** shows a preview of each image (read once its row is on
+  screen) and a Copy button on each name; the upload dialog previews a
+  chosen image and says its size before anything is sent. A **VOD** folder
+  starts with a Parent folder row, and says how to watch a file. VOD,
+  Assets and the DVR list show placeholder rows while they load.
 
 ### Changed
 
@@ -57,7 +63,10 @@ follow `vMAJOR.MINOR.PATCH`.
   Icons) follow Tabler. Settings opens from Admin or the user menu, and
   Admin › Users opens the config editor's Users panel. Sessions, Events and
   Metrics are Tabler cards with their filters in the card header; the event
-  families are pills, and each metric family is a card with a compact table.
+  families are pills, and each metric family is a card with a compact table
+  (a single value is a small card in a grid). VOD, DVR and Assets are under
+  Library: a folder's path is a breadcrumb, and a stream's DVR page shows
+  its facts as stat cards and its timeline, player and ranges as cards.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
   16.4, for the new stylesheet.
 - **The player is always on.** It sits at the top of a stream's page and

@@ -3,6 +3,7 @@ import { ApiError } from '../../api/client';
 import { type DvrInfo, type DvrRange, type Stream, useDvr, useResolved, useSession } from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
 import { Icon } from '../../ui/icons';
@@ -115,30 +116,47 @@ function RecLamp({ state }: { state: RecState }) {
   );
 }
 
-/** What the archive holds and how it is kept. */
+/** One small stat card of the facts row: its label over its value. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="col-6 col-md-4 col-xl">
+      <div className="card card-sm h-100">
+        <div className="card-body">
+          <div className="subheader mb-1">{label}</div>
+          <div className="dvr-fact">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What the archive holds and how it is kept, as a row of small stat
+ * cards: the recording's lamp, the size on disk (and its cap), how long it
+ * is kept, the segments, and any dropped segments.
+ */
 function Facts({ info }: { info: DvrInfo }) {
   const dropped = info.dropped.queue + info.dropped.write + info.dropped.empty;
+  const id = useId();
   return (
-    <dl className="dvr-facts">
-      <div>
-        <dt>On disk</dt>
-        <dd>
+    <section className="dvr-facts" aria-labelledby={id}>
+      <h2 id={id} className="visually-hidden">
+        Recording facts
+      </h2>
+      <div className="row row-cards">
+        <Fact label="Recording">
+          <RecLamp state={recState(info)} />
+        </Fact>
+        <Fact label="On disk">
           {formatBytes(info.size_bytes)}
-          {info.max_size_mb > 0 && ` of ${formatBytes(info.max_size_mb * 1024 * 1024)}`}
-        </dd>
-      </div>
-      <div>
-        <dt>Kept for</dt>
-        <dd>{info.retention_hours > 0 ? `${formatCount(info.retention_hours)} h` : '—'}</dd>
-      </div>
-      <div>
-        <dt>Segments</dt>
-        <dd>{formatCount(info.segments)}</dd>
-      </div>
-      {dropped > 0 && (
-        <div>
-          <dt>Dropped segments</dt>
-          <dd>
+          {info.max_size_mb > 0 && (
+            <span className="dvr-fact-sub"> of {formatBytes(info.max_size_mb * 1024 * 1024)}</span>
+          )}
+        </Fact>
+        <Fact label="Kept for">{info.retention_hours > 0 ? `${formatCount(info.retention_hours)} h` : '—'}</Fact>
+        <Fact label="Segments">{formatCount(info.segments)}</Fact>
+        {dropped > 0 && (
+          <Fact label="Dropped segments">
             {[
               info.dropped.queue > 0 && `${formatCount(info.dropped.queue)} behind`,
               info.dropped.write > 0 && `${formatCount(info.dropped.write)} write failed`,
@@ -146,10 +164,10 @@ function Facts({ info }: { info: DvrInfo }) {
             ]
               .filter(Boolean)
               .join(', ')}
-          </dd>
-        </div>
-      )}
-    </dl>
+          </Fact>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -476,7 +494,6 @@ export function Timeline({ name }: { name: string }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   // 0 while stopped; each Play takes the next number, so Play again remounts (and mints anew).
   const [run, setRun] = useState(0);
-  const stageId = useId();
   const support = useMemo(detectSupport, []);
 
   const select = useCallback((s: Selection) => {
@@ -545,93 +562,95 @@ export function Timeline({ name }: { name: string }) {
         )
       ) : (
         <>
-          <div className="dvr-head">
-            <RecLamp state={recState(info)} />
-            <Facts info={info} />
-          </div>
+          <Facts info={info} />
           {info.last_error !== undefined && (
-            <p className="dvr-error">
-              <Icon name="warn" />
-              <span>
-                Last error
-                {info.last_error_at !== undefined && ` at ${formatDateTime(info.last_error_at)}`}:{' '}
-                {redactText(info.last_error)}
-              </span>
-            </p>
-          )}
-
-          <div className="toolbar">
-            {/* biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, not a form fieldset. */}
-            <div className="dvr-presets" role="group" aria-label="Time span">
-              {PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="btn btn--compact dvr-preset"
-                  aria-pressed={preset === p.id}
-                  onClick={() => choose(p.id)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <p className="toolbar-count">
-              {`${formatCount(info.ranges.length)} ${info.ranges.length === 1 ? 'range' : 'ranges'}, ${formatCount(info.gaps.length)} ${info.gaps.length === 1 ? 'gap' : 'gaps'}`}
-            </p>
-          </div>
-
-          <figure className="dvr-figure">
-            <Track info={info} axis={axis} now={now} selection={selection} onSelect={select} />
-            <figcaption className="dvr-legend">
-              <span className="visually-hidden">
-                {`The recording from ${formatDateTime(new Date(axis.from))} to ${formatDateTime(new Date(axis.to))}. The table below lists its ranges. `}
-              </span>
-              <span className="dvr-key">
-                <span className="dvr-swatch dvr-range" aria-hidden="true" /> Recorded
-              </span>
-              <span className="dvr-key">
-                <span className="dvr-swatch dvr-gap" aria-hidden="true" /> Nothing recorded
-              </span>
-              {recState(info) === 'stalled' && (
-                <span className="dvr-key">
-                  <span className="dvr-swatch dvr-tail" aria-hidden="true" />{' '}
-                  {info.newest === undefined ? TEXT.noMedia : `${TEXT.noMedia} since ${formatDateTime(info.newest)}`}
+            <div className="alert alert-danger dvr-error m-0">
+              <div className="d-flex gap-2">
+                <Icon name="warn" />
+                <span>
+                  Last error
+                  {info.last_error_at !== undefined && ` at ${formatDateTime(info.last_error_at)}`}:{' '}
+                  {redactText(info.last_error)}
                 </span>
-              )}
-              <span className="dvr-key dvr-key-hint">Drag across the timeline to choose a span, or click a bar.</span>
-            </figcaption>
-          </figure>
-          {info.ranges.length === 0 && <p className="page-note">{TEXT.empty}</p>}
-          {info.truncated && (
-            <p className="banner" data-tone="warn">
-              <Icon name="info" />
-              <span>
-                {`More than ${DVR_LIMIT} ranges match, so only the newest ${DVR_LIMIT} are shown. Choose a shorter span to see the older ones.`}
-              </span>
-            </p>
+              </div>
+            </div>
           )}
 
-          <section className="play-stage dvr-stage" aria-labelledby={stageId}>
-            <h2 id={stageId} className="dvr-stage-title">
-              Play a span
-            </h2>
-            <SelectionFields sel={selection} onChange={select} />
-            {selection?.cut === true && <p className="field-hint">{TEXT.cut}</p>}
-            <Stage
-              name={name}
-              blocked={blocked}
-              needsToken={resolved.data?.outputs?.play_auth === true}
-              host={host}
-              endpoints={session.endpoints}
-              pageHttps={pageHttps}
-              selection={selection}
-              run={run}
-              onRun={() => setRun((n) => n + 1)}
-              onStop={() => setRun(0)}
-            />
-          </section>
+          <Card
+            title="Timeline"
+            subtitle={`${formatCount(info.ranges.length)} ${info.ranges.length === 1 ? 'range' : 'ranges'}, ${formatCount(info.gaps.length)} ${info.gaps.length === 1 ? 'gap' : 'gaps'}`}
+            className="dvr-timeline"
+            actions={
+              // biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, not a form fieldset.
+              <div className="nav nav-segmented dvr-presets" role="group" aria-label="Time span">
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`nav-link dvr-preset${preset === p.id ? ' active' : ''}`}
+                    aria-pressed={preset === p.id}
+                    onClick={() => choose(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            }
+          >
+            <figure className="dvr-figure">
+              <Track info={info} axis={axis} now={now} selection={selection} onSelect={select} />
+              <figcaption className="dvr-legend">
+                <span className="visually-hidden">
+                  {`The recording from ${formatDateTime(new Date(axis.from))} to ${formatDateTime(new Date(axis.to))}. The table below lists its ranges. `}
+                </span>
+                <span className="dvr-key">
+                  <span className="dvr-swatch dvr-range" aria-hidden="true" /> Recorded
+                </span>
+                <span className="dvr-key">
+                  <span className="dvr-swatch dvr-gap" aria-hidden="true" /> Nothing recorded
+                </span>
+                {recState(info) === 'stalled' && (
+                  <span className="dvr-key">
+                    <span className="dvr-swatch dvr-tail" aria-hidden="true" />{' '}
+                    {info.newest === undefined ? TEXT.noMedia : `${TEXT.noMedia} since ${formatDateTime(info.newest)}`}
+                  </span>
+                )}
+                <span className="dvr-key dvr-key-hint">Drag across the timeline to choose a span, or click a bar.</span>
+              </figcaption>
+            </figure>
+            {info.ranges.length === 0 && <p className="text-secondary mt-3 mb-0">{TEXT.empty}</p>}
+            {info.truncated && (
+              <p className="banner mt-3 mb-0" data-tone="warn">
+                <Icon name="info" />
+                <span>
+                  {`More than ${DVR_LIMIT} ranges match, so only the newest ${DVR_LIMIT} are shown. Choose a shorter span to see the older ones.`}
+                </span>
+              </p>
+            )}
+          </Card>
 
-          <RangeTable ranges={info.ranges} gaps={info.gaps} canPlay={blocked === null} onPlay={playRange} />
+          <Card title="Play a span" className="play-stage dvr-stage">
+            <div className="dvr-stage-body">
+              <SelectionFields sel={selection} onChange={select} />
+              {selection?.cut === true && <p className="field-hint">{TEXT.cut}</p>}
+              <Stage
+                name={name}
+                blocked={blocked}
+                needsToken={resolved.data?.outputs?.play_auth === true}
+                host={host}
+                endpoints={session.endpoints}
+                pageHttps={pageHttps}
+                selection={selection}
+                run={run}
+                onRun={() => setRun((n) => n + 1)}
+                onStop={() => setRun(0)}
+              />
+            </div>
+          </Card>
+
+          <Card title="Recorded ranges" subtitle="Newest first" className="dvr-ranges-card" flush>
+            <RangeTable ranges={info.ranges} gaps={info.gaps} canPlay={blocked === null} onPlay={playRange} />
+          </Card>
         </>
       )}
     </div>

@@ -40,9 +40,18 @@ describe('Nav', () => {
     await nav('editor');
     expect(top()).toEqual(['Dashboard', 'Streams', 'Live', 'Library', 'Admin']);
     expect(await open(user, 'Live')).toEqual(['Sessions', 'Events', 'Metrics']);
-    // DVR has no route of its own until Task 11.
-    expect(await open(user, 'Library')).toEqual(['VOD', 'Assets']);
+    expect(await open(user, 'Library')).toEqual(['VOD', 'DVR', 'Assets']);
     expect(await open(user, 'Admin')).toEqual(['Config', 'Users', 'Tokens', 'Webhooks', 'Settings']);
+  });
+
+  it('Library lists VOD, DVR and Assets', async () => {
+    const user = userEvent.setup();
+    await nav('viewer', '/dvr/cam1');
+    expect(within(main()).getByRole('button', { name: 'Library' })).toHaveAttribute('aria-current', 'true');
+    expect(await open(user, 'Library')).toEqual(['VOD', 'DVR', 'Assets']);
+    const dvr = screen.getByRole('link', { name: 'DVR' });
+    expect(dvr).toHaveAttribute('href', '/dvr');
+    expect(dvr).toHaveAttribute('aria-current', 'page');
   });
 
   it('a viewer sees no Config, Users or Tokens', async () => {

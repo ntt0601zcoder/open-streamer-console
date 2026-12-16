@@ -377,6 +377,11 @@ fieldset {
   text-align: center;
 }
 
+/* Placeholder rows while a table's first read runs (TableGhost): a row's height, not a placeholder's. */
+.table-ghost td {
+  padding-block: 0.875rem;
+}
+
 /* A sort button looks like the header it sits in. */
 .sort {
   display: inline-flex;
@@ -422,12 +427,13 @@ fieldset {
   padding: var(--tblr-card-spacer-y, 1rem) var(--tblr-card-spacer-x, 1.25rem);
 }
 
-/* Segmented controls (radio groups): the unchosen options in the AA secondary text colour. */
-.nav-segmented[role="radiogroup"] .nav-link:not(.active, :disabled) {
+/* Segmented controls (radio groups, and groups of toggle buttons such as
+   the DVR spans): the unchosen options in the AA secondary text colour. */
+.nav-segmented:is([role="radiogroup"], [role="group"]) .nav-link:not(.active, :disabled) {
   color: var(--tblr-secondary-color);
 }
 
-.nav-segmented[role="radiogroup"] .nav-link:hover:not(:disabled) {
+.nav-segmented:is([role="radiogroup"], [role="group"]) .nav-link:hover:not(:disabled) {
   color: var(--tblr-body-color);
 }
 

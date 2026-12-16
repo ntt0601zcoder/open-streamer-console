@@ -149,8 +149,9 @@ describe('Timeline', () => {
     expect(track.querySelector('[data-kind="tail"]')).toBeNull();
     expect(screen.getByText(/only the newest 1000 are shown/)).toBeInTheDocument();
     expect(screen.getByText('2 ranges, 1 gap')).toBeInTheDocument();
-    expect(screen.getByText('Recording')).toBeInTheDocument();
-    expect(screen.getByText('3.0 GiB of 20.0 GiB')).toBeInTheDocument();
+    expect(screen.getByText('Recording', { selector: '.lamp-word' })).toBeInTheDocument();
+    // The cap is quieter than the size, in a span of its own.
+    expect([...document.querySelectorAll('.dvr-fact')].some((f) => f.textContent === '3.0 GiB of 20.0 GiB')).toBe(true);
     // The 6 h view: 06:01 to 12:01 UTC; the first bar starts at 10:00, two thirds in.
     const first = track.querySelector('[data-kind="range"]') as HTMLElement;
     expect(Number.parseFloat(first.style.left)).toBeCloseTo((3540 / 21600) * 100 + 50, 1);

@@ -56,7 +56,7 @@ export const NAV: readonly (NavLinkItem | NavGroup)[] = [
     icon: 'library',
     items: [
       { href: '/vod', label: 'VOD', icon: 'vod', here: under('/vod') },
-      { href: '/dvr', label: 'DVR', icon: 'events', here: under('/dvr') },
+      { href: '/dvr', label: 'DVR', icon: 'dvr', here: under('/dvr') },
       { href: '/assets', label: 'Assets', icon: 'assets', here: exact('/assets') },
     ],
   },

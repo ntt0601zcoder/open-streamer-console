@@ -19,7 +19,7 @@ export type SortDir = 'ascending' | 'descending';
  * buttons, and the sorted one carries aria-sort. With no rows it shows
  * empty in place of the body. The caption names the table; it is visually
  * hidden unless showCaption is set, because a page heading usually says
- * the same.
+ * the same. before is a row of the caller's above all the others.
  */
 export function DataTable<T>({
   rows,
@@ -30,6 +30,7 @@ export function DataTable<T>({
   showCaption = false,
   initialSort,
   dense = false,
+  before,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -40,6 +41,8 @@ export function DataTable<T>({
   initialSort?: { key: string; dir: SortDir };
   /** Tabler's compact rows (table-sm). */
   dense?: boolean;
+  /** A row (a <tr>) before the rows and before the empty message, such as a folder's parent. */
+  before?: ReactNode;
 }) {
   const [sort, setSort] = useState(initialSort);
   const sorted = useMemo(() => {
@@ -80,6 +83,7 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody>
+          {before}
           {sorted.length === 0 ? (
             <tr>
               <td colSpan={columns.length} className="table-empty">

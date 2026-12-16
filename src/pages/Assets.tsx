@@ -5,6 +5,7 @@ import { useCan } from '../app/useCan';
 import { AssetTable } from '../features/assets/AssetTable';
 import { EmptyState } from '../ui/EmptyState';
 import { ErrorBanner } from '../ui/ErrorBanner';
+import { PageHeader } from '../ui/PageHeader';
 
 /**
  * Watermark images and fonts (R-CN13): GET /assets for everyone, uploads
@@ -17,36 +18,32 @@ export function Assets() {
   const off = assets.error instanceof ApiError && assets.error.code === 'assets_off';
   return (
     <section className="os-page">
-      <h1>Assets</h1>
-      <p className="page-note">
-        Watermark images and fonts, kept in the server’s assets directory. A stream’s watermark names them, and an
-        upload reaches the streams that use it without a restart.
-      </p>
+      <PageHeader pretitle="Library" title="Assets">
+        <p className="page-subtitle text-secondary mt-1 mb-0">
+          Watermark images and fonts, kept in the server’s assets directory. A stream’s watermark names them, and an
+          upload reaches the streams that use it without a restart.
+        </p>
+      </PageHeader>
       {off ? (
-        <EmptyState
-          title="Assets are off on this server"
-          action={
-            can.write ? (
-              <Link href="/config" className="btn btn--secondary">
-                Open the config
-              </Link>
-            ) : undefined
-          }
-        >
-          Set server.assets_dir in the config to upload watermark images and fonts.
-        </EmptyState>
+        <div className="card">
+          <EmptyState
+            icon="assets"
+            title="Assets are off on this server"
+            action={
+              can.write ? (
+                <Link href="/config" className="btn btn--secondary">
+                  Open the config
+                </Link>
+              ) : undefined
+            }
+          >
+            Set server.assets_dir in the config to upload watermark images and fonts.
+          </EmptyState>
+        </div>
       ) : (
         assets.error !== null && <ErrorBanner error={assets.error} onRetry={() => void assets.refetch()} />
       )}
-      {assets.data !== undefined && !off ? (
-        <AssetTable assets={assets.data.assets} />
-      ) : (
-        assets.error === null && (
-          <p className="page-note" aria-busy="true">
-            Reading the assets…
-          </p>
-        )
-      )}
+      {!off && (assets.data !== undefined || assets.error === null) && <AssetTable assets={assets.data?.assets} />}
     </section>
   );
 }

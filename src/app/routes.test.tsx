@@ -32,6 +32,7 @@ const SAMPLES: Record<string, string> = {
   '/streams/:name/edit': '/streams/cam1/edit',
   '/new-stream': '/new-stream',
   '/sessions': '/sessions',
+  '/dvr': '/dvr',
   '/dvr/:name': '/dvr/cam1',
   '/tokens': '/tokens',
   '/assets': '/assets',
@@ -67,6 +68,7 @@ describe('route table', () => {
       ['/streams/:name/edit', 'editor'],
       ['/new-stream', 'editor'],
       ['/sessions', 'viewer,editor'],
+      ['/dvr', 'viewer,editor'],
       ['/dvr/:name', 'viewer,editor'],
       ['/tokens', 'editor,token'],
       ['/assets', 'viewer,editor'],
@@ -119,6 +121,25 @@ describe('role routing', () => {
     }
     // Its own timeout: it mounts the whole app once per route, slow under the parallel suite's load.
   }, 20_000);
+
+  it('/dvr opens the DVR list for viewers and editors; a token user goes to /tokens', async () => {
+    expect(matchPath('/dvr')).toMatchObject({ route: { path: '/dvr' } });
+    expect(matchPath('/dvr/cam1')).toMatchObject({ route: { path: '/dvr/:name' }, params: { name: 'cam1' } });
+    expect(ROUTES.find((r) => r.path === '/dvr')?.title({})).toBe('DVR');
+    for (const role of ['viewer', 'editor'] as const) {
+      await signInAs(role);
+      go('/dvr');
+      const { unmount } = render(<App />);
+      expect(await screen.findByRole('heading', { level: 1, name: 'DVR' })).toBeInTheDocument();
+      expect(hashPath()).toBe('/dvr');
+      unmount();
+      signOut('user');
+    }
+    await signInAs('token');
+    go('/dvr');
+    render(<App />);
+    await waitFor(() => expect(hashPath()).toBe('/tokens'));
+  });
 
   it('a viewer on /config goes to /', async () => {
     await signInAs('viewer');

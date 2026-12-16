@@ -4,6 +4,7 @@ import { Assets } from '../pages/Assets';
 import { Config } from '../pages/Config';
 import { Dashboard } from '../pages/Dashboard';
 import { Dvr } from '../pages/Dvr';
+import { DvrIndex } from '../pages/DvrIndex';
 import { Events } from '../pages/Events';
 import { Metrics } from '../pages/Metrics';
 import { Sessions } from '../pages/Sessions';
@@ -51,6 +52,7 @@ export const ROUTES: readonly RouteDef[] = [
   },
   { path: '/new-stream', roles: ['editor'], title: () => 'New stream', render: () => <StreamNew /> },
   { path: '/sessions', roles: VE, title: () => 'Sessions', render: () => <Sessions /> },
+  { path: '/dvr', roles: VE, title: () => 'DVR', render: () => <DvrIndex /> },
   {
     path: '/dvr/:name',
     roles: VE,

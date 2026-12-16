@@ -3,18 +3,11 @@
    the tab holds (the picture, a poster, an external player's URL or why
    nothing plays). Everything around it stays quiet Tabler card chrome. */
 
-/* The DVR page's "Play a span" frame. */
-.dvr-stage {
-  display: grid;
-  gap: var(--space-3);
-  max-width: 960px;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--off);
-  border-left: var(--slate-stripe) solid var(--off);
-  border-radius: var(--radius);
-  background: var(--surface);
+/* The DVR page's "Play a span" card: a signal stripe on its edge while a recording plays. */
+.card.dvr-stage {
+  border-left: var(--slate-stripe) solid var(--tblr-border-color);
 }
-.dvr-stage:has(.player-video) {
+.card.dvr-stage:has(.player-video) {
   border-left-color: var(--signal);
 }
 

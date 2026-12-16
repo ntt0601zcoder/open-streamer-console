@@ -1,6 +1,23 @@
 /* Assets and the VOD library: the upload meter, the folder path and the
    file tables (R-CN13, R-CN15). */
 
+/* The chosen file: its local preview (an image asset), its name and size. */
+.upload-chosen {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.upload-chosen-file {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.upload-chosen-file .mono {
+  overflow-wrap: anywhere;
+}
+
 /* The upload meter: a level bar on the signal colour, with a tick at each
    quarter, the steps the polite region says. The percentage is tabular so
    it does not jitter as it counts. */
@@ -74,36 +91,44 @@
   font-size: var(--fs-12);
 }
 
-/* The folder path: the mount, then each folder, from the mount's root. */
-.crumbs ol {
+/* A folder's card header: where it is (Tabler's breadcrumb), then its count and Upload. */
+.vod-folder-head {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.vod-crumbs {
+  min-width: 0;
+}
+
+.vod-crumbs .breadcrumb {
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.vod-crumbs .breadcrumb-item.mono {
+  font-family: var(--tblr-font-monospace);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* The page's own folder: the body colour, not the link's; Tabler's muted grey is under AA. */
+.vod-crumbs .breadcrumb-item.active {
+  color: var(--tblr-body-color);
+  font-weight: var(--tblr-font-weight-semibold);
+}
+
+.vod-folder-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-family: var(--mono);
+  gap: 0.5rem 1rem;
+  margin-inline-start: auto;
 }
 
-.crumbs li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.crumbs-sep {
-  color: var(--muted);
-}
-
-.crumbs a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-}
-
-.crumbs [aria-current="page"] {
-  font-weight: 700;
+.vod-count {
+  font-variant-numeric: tabular-nums;
 }
 
 /* File tables. */
@@ -118,9 +143,14 @@
   min-height: var(--target);
 }
 
-.media-dir svg {
+.media-dir .icon {
   flex: none;
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
+}
+
+/* A subfolder's first row: up one level. */
+.media-parent .media-dir {
+  font-weight: var(--tblr-font-weight-semibold);
 }
 
 .media-input {
@@ -132,6 +162,20 @@
 
 .media-input > .mono {
   overflow-wrap: anywhere;
+}
+
+/* An asset's name with its Copy: the name a watermark's image or font field takes. */
+.asset-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+/* A font asset has no picture: the typography icon in the preview's box. */
+.asset-preview-font {
+  color: var(--tblr-secondary-color);
+  background: var(--tblr-bg-surface-tertiary);
 }
 
 .media-used {
@@ -176,8 +220,14 @@
   white-space: nowrap;
 }
 
+/* A file's name keeps a readable width before it wraps, and a date never wraps. */
 .vod-folder .table td:first-child {
-  min-width: 14ch;
+  min-width: 22ch;
+}
+
+.vod-folder .table td:nth-child(3):not([colspan]),
+.assets .table td:nth-child(6):not([colspan]) {
+  white-space: nowrap;
 }
 
 /* Narrower: the file's name already says what its input says, beside the
@@ -188,17 +238,18 @@
   }
 }
 
-/* A phone keeps the name, the size, the users and the actions: Kind and
-   Type (assets) and Modified go, and the table may scroll inside its box,
-   never the page. Columns: assets Name, Kind, Type, Size, Modified, Used
-   by; a folder Name, Size, Modified, Used by, Input. */
+/* A phone keeps the preview, the name, the size, the users and the
+   actions: Kind and Type (assets) and Modified go, and the table may
+   scroll inside its box, never the page. Columns: assets Preview, Name,
+   Kind, Type, Size, Modified, Used by; a folder Name, Size, Modified, Used
+   by, Input. */
 @media (max-width: 720px) {
   .assets .table-wrap,
   .vod-folder .table-wrap {
     overflow-x: auto;
   }
 
-  .assets .table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5)):not([colspan]),
+  .assets .table :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(6)):not([colspan]),
   .vod-folder .table :is(th, td):nth-child(3):not([colspan]) {
     display: none;
   }

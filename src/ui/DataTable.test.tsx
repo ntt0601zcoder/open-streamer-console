@@ -91,4 +91,24 @@ describe('DataTable', () => {
     expect(screen.getByRole('table', { name: 'Streams' })).toHaveClass('table-sm');
     expect(container.querySelector('td.table-empty')).toHaveTextContent('None');
   });
+
+  it('before is the first row, above the rows and above the empty message', () => {
+    const before = (
+      <tr className="lead">
+        <td colSpan={3}>Parent folder</td>
+      </tr>
+    );
+    const { rerender } = render(
+      <DataTable rows={ROWS} columns={COLUMNS} rowKey={(r) => r.name} empty="None." caption="T" before={before} />,
+    );
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveClass('lead');
+    expect(rows).toHaveLength(4);
+    rerender(
+      <DataTable rows={[]} columns={COLUMNS} rowKey={(r) => r.name} empty="None." caption="T" before={before} />,
+    );
+    const empty = screen.getAllByRole('row').slice(1);
+    expect(empty[0]).toHaveClass('lead');
+    expect(empty[1]).toHaveTextContent('None.');
+  });
 });

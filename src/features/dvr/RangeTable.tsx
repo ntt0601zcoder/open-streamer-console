@@ -11,7 +11,8 @@ export type DvrGapDoc = DvrInfo['gaps'][number];
  * newest first, with the server's hole before it (the gap whose end is
  * the range's start) and a "Play from start" button.
  * The server returns at most 1000 ranges, so the table never grows past
- * that.
+ * that. It is a card-table: the DVR page puts it in a flush card titled
+ * "Recorded ranges", so its caption is for screen readers.
  */
 export const RangeTable = memo(function RangeTable({
   ranges,
@@ -30,9 +31,9 @@ export const RangeTable = memo(function RangeTable({
   const rows = ranges.map((r) => ({ r, gap: before.get(r.from) ?? null }));
   rows.reverse();
   return (
-    <div className="table-wrap">
-      <table className="table dvr-ranges">
-        <caption className="table-caption">Recorded ranges, newest first</caption>
+    <div className="table-responsive table-wrap">
+      <table className="table table-vcenter card-table table-sm dvr-ranges">
+        <caption className="visually-hidden">Recorded ranges, newest first</caption>
         <thead>
           <tr>
             <th scope="col">From</th>

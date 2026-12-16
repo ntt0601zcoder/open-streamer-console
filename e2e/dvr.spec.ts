@@ -109,6 +109,18 @@ test('the DVR tab plays a recorded range and seeks', async ({ page }) => {
   await expect(play.getByRole('slider')).toHaveCount(0);
 });
 
+/** Library › DVR lists the streams that record, each linking to its DVR page. */
+test('the DVR list links to a recording stream', async ({ page }) => {
+  const name = streams.protected();
+  await go(page, '/dvr');
+  await expect(page.getByRole('heading', { level: 1, name: 'DVR' })).toBeVisible();
+  const list = page.getByRole('table', { name: 'Streams that record' });
+  const link = list.getByRole('link', { name, exact: true });
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page.getByRole('heading', { level: 1, name: `${name} DVR` })).toBeVisible();
+});
+
 /** The stream page links to its DVR page when the stream records, for any role that may see it. */
 test.describe('as a viewer', () => {
   test.use({ who: 'viewer' });

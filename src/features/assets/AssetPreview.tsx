@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { ApiError, apiBlob } from '../../api/client';
 import { Icon } from '../../ui/icons';
 
@@ -8,16 +8,52 @@ import { Icon } from '../../ui/icons';
  * Authorization (an <img src> could not send it) and shown from an object
  * URL, on a checkerboard so a white or a black logo shows in either
  * theme. The URL is revoked and the read aborted on unmount and on a name
- * change. A 404, or fetch false (the asset list is off or unreadable),
- * shows the Assets icon and "Not in Assets"; another failure says the
- * preview could not be read.
+ * or version change. A 404, or fetch false (the asset list is off or
+ * unreadable), shows the Assets icon and "Not in Assets"; another failure
+ * says the preview could not be read.
+ *
+ * lazy (the Assets table) reads it only once it has come on screen
+ * (IntersectionObserver; without one it reads nothing), and version (the
+ * asset's ETag) reads it again after a replace.
  */
-export function AssetPreview({ name, size, fetch = true }: { name: string; size: number; fetch?: boolean }) {
+export function AssetPreview({
+  name,
+  size,
+  fetch = true,
+  lazy = false,
+  version,
+}: {
+  name: string;
+  size: number;
+  fetch?: boolean;
+  lazy?: boolean;
+  version?: string;
+}) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [seen, setSeen] = useState(!lazy);
   const [shown, setShown] = useState<{ name: string; url: string } | null>(null);
   const [failed, setFailed] = useState<{ name: string; missing: boolean } | null>(null);
 
   useEffect(() => {
-    if (!fetch || name === '') return;
+    const el = box.current;
+    if (seen || el === null || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setSeen(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '120px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+
+  useEffect(() => {
+    if (!fetch || !seen || name === '') return;
+    // version is read only to read the asset again after a replace.
+    void version;
     const ac = new AbortController();
     let url: string | null = null;
     apiBlob(`/api/v1/assets/${encodeURIComponent(name)}`, ac.signal)
@@ -34,7 +70,7 @@ export function AssetPreview({ name, size, fetch = true }: { name: string; size:
       ac.abort();
       if (url !== null) URL.revokeObjectURL(url);
     };
-  }, [name, fetch]);
+  }, [name, fetch, seen, version]);
 
   const style = { '--asset-preview-size': `${size}px` } as CSSProperties;
   const ok = fetch && shown !== null && shown.name === name;
@@ -42,6 +78,7 @@ export function AssetPreview({ name, size, fetch = true }: { name: string; size:
   const missing = !fetch || fail?.missing === true;
   return (
     <div
+      ref={box}
       className="asset-preview"
       style={style}
       data-state={ok ? 'ok' : missing ? 'missing' : fail ? 'error' : 'loading'}

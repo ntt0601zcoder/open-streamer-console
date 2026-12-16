@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { hangUntilAborted, json, mockFetch } from '../../test/http';
@@ -59,5 +59,38 @@ describe('AssetPreview', () => {
     renderUi(<AssetPreview name="logo.png" size={96} fetch={false} />);
     expect(screen.getByText('Not in Assets')).toBeInTheDocument();
     expect(calls).toHaveLength(0);
+  });
+
+  it('lazy: nothing is read until it is on screen; a new version (a replace) reads it again', async () => {
+    await signInAs('editor');
+    const { revoke } = urlApi();
+    let show: () => void = () => {};
+    let observed = 0;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(cb: IntersectionObserverCallback) {
+          show = () =>
+            cb([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+        }
+        observe() {
+          observed++;
+        }
+        disconnect() {}
+      },
+    );
+    const { calls } = mockFetch(() => png());
+    const r = renderUi(<AssetPreview name="logo.png" size={48} lazy version='"e1"' />);
+    expect(observed).toBe(1);
+    expect(document.querySelector('.asset-preview')).toHaveAttribute('data-state', 'loading');
+    expect(calls).toHaveLength(0);
+    act(() => show());
+    await waitFor(() => expect(document.querySelector('.asset-preview img')).toHaveAttribute('src', 'blob:asset-1'));
+    expect(calls).toHaveLength(1);
+    r.rerender(<AssetPreview name="logo.png" size={48} lazy version='"e2"' />);
+    await waitFor(() => expect(document.querySelector('.asset-preview img')).toHaveAttribute('src', 'blob:asset-2'));
+    expect(revoke).toHaveBeenCalledWith('blob:asset-1');
+    expect(calls).toHaveLength(2);
+    vi.unstubAllGlobals();
   });
 });
