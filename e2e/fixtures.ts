@@ -415,3 +415,74 @@ export async function serveFeed(
     },
   );
 }
+
+/**
+ * Webhook targets as the server reports them, in their four states, with
+ * a long target and a long error (the harness configures none). The
+ * userinfo in the error is redacted by the page.
+ */
+export const WEBHOOK_TARGETS = [
+  {
+    name: 'ops-alerts',
+    kind: 'http',
+    target: 'https://hooks.example.net/services/open-streamer/production/alerts-and-input-switches',
+    disabled: false,
+    queued: 2,
+    delivered: 41_022,
+    failures: 7,
+    dropped: 1,
+    last_delivered_at: '2026-12-17T08:00:00Z',
+    last_error: 'status 503 from https://u:pw@hooks.example.net/services/open-streamer/production: upstream busy',
+    last_error_at: '2026-12-17T09:00:00Z',
+  },
+  {
+    name: 'archive',
+    kind: 'file',
+    target: 'events/all.jsonl',
+    disabled: false,
+    queued: 0,
+    delivered: 9,
+    failures: 0,
+    dropped: 0,
+    last_delivered_at: '2026-12-17T09:00:00Z',
+  },
+  {
+    name: 'grafana',
+    kind: 'http',
+    target: 'http://10.0.0.9:9000/annotations',
+    disabled: false,
+    queued: 0,
+    delivered: 0,
+    failures: 0,
+    dropped: 0,
+  },
+  {
+    name: 'old-pager',
+    kind: 'http',
+    target: 'http://10.0.0.9:9100',
+    disabled: true,
+    queued: 0,
+    delivered: 0,
+    failures: 0,
+    dropped: 0,
+  },
+] as const;
+
+/** Answers GET /api/v1/webhooks with the server's own answer, its targets replaced by WEBHOOK_TARGETS. */
+export async function serveWebhooks(page: Page): Promise<void> {
+  await page.route(
+    (url) => url.pathname === '/api/v1/webhooks',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      try {
+        const res = await route.fetch();
+        const body = (await res.json()) as Record<string, unknown>;
+        await route.fulfill({ response: res, json: { ...body, targets: WEBHOOK_TARGETS } });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}

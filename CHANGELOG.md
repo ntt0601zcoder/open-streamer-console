@@ -53,6 +53,9 @@ follow `vMAJOR.MINOR.PATCH`.
   chosen image and says its size before anything is sent. A **VOD** folder
   starts with a Parent folder row, and says how to watch a file. VOD,
   Assets and the DVR list show placeholder rows while they load.
+- **The user menu** lists the server's media listeners by port and app,
+  and marks a server of another major version with a warning ("versions
+  differ") on the menu button and in the menu.
 
 ### Changed
 
@@ -67,6 +70,12 @@ follow `vMAJOR.MINOR.PATCH`.
   (a single value is a small card in a grid). VOD, DVR and Assets are under
   Library: a folder's path is a breadcrumb, and a stream's DVR page shows
   its facts as stat cards and its timeline, player and ranges as cards.
+  Tokens, Webhooks, Settings and a 404 page: Tokens puts the mint form in a
+  card beside how tokens work; Webhooks shows the bus counters as stat
+  cards and the targets in a card table with state badges (shape, colour
+  and word), and an editor's **Edit in Config** opens the config at its
+  webhooks section; Settings picks the theme with a segmented control; an
+  unknown address shows a 404 with **Go to the dashboard**.
 - **Full width and responsive.** The console fills the window on any
   screen, from a phone to 2560 px. Below 768 px the navigation folds behind
   a menu button. A table wider than its card scrolls inside it at any width

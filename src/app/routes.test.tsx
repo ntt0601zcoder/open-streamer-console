@@ -288,7 +288,8 @@ describe('role routing', () => {
     });
     await screen.findByRole('heading', { level: 1, name: 'New stream' });
     // The page reads the input once, prefills it, and takes the query out of the address.
-    expect(screen.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue('media://shows/a.mp4');
+    // The heading can come before the form's controls: wait for the field itself.
+    expect(await screen.findByRole('textbox', { name: 'Input 1 URL' })).toHaveValue('media://shows/a.mp4');
     await waitFor(() => expect(hashPath()).toBe('/new-stream'));
   });
 
@@ -340,12 +341,23 @@ describe('role routing', () => {
     expect(peekKeptRoute()).toBeNull();
   });
 
-  it('an unknown path inside the shell says so and links to the landing page', async () => {
+  it('an unknown address shows 404 with "No page here" and Go to the dashboard', async () => {
     await signInAs('editor');
     go('/nope');
     render(<App />);
-    expect(await screen.findByRole('heading', { level: 1, name: 'No page here' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to the rundown' })).toHaveAttribute('href', '#/');
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'No page here' });
+    // Tabler's empty state: the 404 in its header, the title, the sentence, then the action.
+    const empty = h1.closest('.empty');
+    expect(empty).not.toBeNull();
+    expect(empty?.querySelector('.empty-header')).toHaveTextContent('404');
+    expect(empty?.querySelector('p.empty-subtitle')).toHaveTextContent(
+      "This address doesn't match a page of the console.",
+    );
+    const link = screen.getByRole('link', { name: 'Go to the dashboard' });
+    expect(link).toHaveAttribute('href', '#/');
+    expect(link).toHaveClass('btn', 'btn-primary');
+    expect(link.closest('.empty-action')).not.toBeNull();
+    expect(document.title).toMatch(/^No page here · /);
   });
 
   it('the shell has one banner, a main nav, a main region and a skip link', async () => {

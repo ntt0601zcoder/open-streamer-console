@@ -9,6 +9,7 @@ import {
   need,
   type OtherEditor,
   serveFeed,
+  serveWebhooks,
   signIn,
   streams,
   test,
@@ -36,6 +37,9 @@ const WIDTHS = [
   { width: 2560, height: 1440 },
 ];
 
+/** From this width the Webhooks table, with a long target and error, fits its card. */
+const FITS_WEBHOOKS = 1200;
+
 /** Each page by its route; open, when given, is a click that reaches it from the route. */
 /**
  * fitsFrom: from this width the page's table (table, else ready) fits its
@@ -44,6 +48,8 @@ const WIDTHS = [
 const PAGES: {
   name: string;
   path: () => string;
+  /** Routes set up before the page is opened. */
+  before?: (p: Page) => Promise<void>;
   open?: (p: Page) => Promise<void>;
   ready: (p: Page) => Locator;
   fitsFrom?: number;
@@ -113,7 +119,24 @@ const PAGES: {
   },
   { name: 'assets', path: () => '/assets', ready: (p) => p.getByRole('table', { name: 'Assets' }) },
   { name: 'tokens', path: () => '/tokens', ready: (p) => p.getByRole('heading', { level: 2, name: 'Mint a token' }) },
-  { name: 'webhooks', path: () => '/webhooks', ready: (p) => p.getByRole('heading', { level: 1, name: 'Webhooks' }) },
+  {
+    name: 'webhooks, none',
+    path: () => '/webhooks',
+    ready: (p) => p.getByRole('heading', { level: 2, name: 'No webhook targets.' }),
+  },
+  {
+    // Four targets, in each state, with a long target and a long error (served: the harness has none).
+    name: 'webhooks',
+    path: () => '/webhooks',
+    before: serveWebhooks,
+    ready: (p) => p.getByRole('table', { name: 'Webhook targets' }),
+    fitsFrom: FITS_WEBHOOKS,
+  },
+  {
+    name: 'the 404 page',
+    path: () => '/no-such-page',
+    ready: (p) => p.getByRole('heading', { level: 1, name: 'No page here' }),
+  },
 ];
 
 /**
@@ -174,6 +197,7 @@ for (const size of WIDTHS) {
 
     for (const pg of PAGES) {
       test(`${pg.name}: no sideways overflow, nothing off screen, the nav within reach`, async ({ page }) => {
+        await pg.before?.(page);
         await go(page, pg.path());
         await pg.open?.(page);
         await expect(pg.ready(page)).toBeVisible({ timeout: 20_000 });
@@ -275,6 +299,45 @@ test.describe('375 px dialogs', () => {
       await expect(dialog).toBeHidden();
     });
   }
+});
+
+/**
+ * The mint result in its dialog (the stream page's Mint a play token): it
+ * fits a phone with the token and its URL table, and nothing is pushed off
+ * screen. The token is noleak's one allowed value while it shows.
+ */
+test.describe('375 px, the mint result', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('the minted token and its URLs fit the screen', async ({ page, noleak }) => {
+    await go(page, `/streams/${streams.protected()}`);
+    await page.getByRole('radio', { name: 'SRT' }).click();
+    await page.getByRole('button', { name: 'Mint a play token' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Mint a token' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Mint', exact: true }).click();
+    const shown = dialog.locator('.mint-token-text');
+    await expect(shown).toBeVisible();
+    const end = noleak.allowToken((await shown.textContent()) ?? '');
+    await expect(dialog.getByRole('table', { name: 'Play URLs' })).toBeVisible();
+    const box = await dialog.boundingBox();
+    expect(box).not.toBeNull();
+    if (box !== null) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(375);
+    }
+    // The token wraps inside the dialog rather than widening it.
+    const token = await shown.boundingBox();
+    expect((token?.x ?? -1) >= 0 && (token?.x ?? 0) + (token?.width ?? 0) <= 375).toBe(true);
+    await fits(page, 'the mint result');
+    // A thumb's size for its primary action.
+    expect(
+      (await dialog.getByRole('button', { name: 'Done', exact: true }).boundingBox())?.height ?? 0,
+    ).toBeGreaterThanOrEqual(44);
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(shown).toHaveCount(0);
+    end();
+  });
 });
 
 /**

@@ -11,6 +11,7 @@ import {
   need,
   serveFeed,
   serverAddress,
+  serveWebhooks,
   signIn,
   streams,
   test,
@@ -264,7 +265,23 @@ const PAGES: {
     ready: (p) => p.getByRole('dialog', { name: 'Review the save' }).locator('.diff .cm-editor').first(),
   },
   { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
-  { name: 'webhooks', path: () => '/webhooks', ready: (p) => p.getByRole('heading', { level: 1, name: 'Webhooks' }) },
+  {
+    name: 'webhooks, none',
+    path: () => '/webhooks',
+    ready: (p) => p.getByRole('heading', { level: 2, name: 'No webhook targets.' }),
+  },
+  {
+    // Four targets, one in each state's badge (served: the harness has none).
+    name: 'webhooks',
+    path: () => '/webhooks',
+    before: serveWebhooks,
+    ready: (p) => p.getByRole('table', { name: 'Webhook targets' }),
+  },
+  {
+    name: 'the 404 page',
+    path: () => '/no-such-page',
+    ready: (p) => p.getByRole('heading', { level: 1, name: 'No page here' }),
+  },
   // The family cards and their tables, not only the header.
   { name: 'metrics', path: () => '/metrics', ready: (p) => p.locator('.mx-family .mx-table').first() },
   {
@@ -289,6 +306,23 @@ const PAGES: {
     ready: (p) => p.getByRole('dialog', { name: 'Settings' }),
   },
 ];
+
+test('axe: the mint result dialog', async ({ page, noleak }) => {
+  await go(page, `/streams/${streams.protected()}`);
+  await page.getByRole('radio', { name: 'SRT' }).click();
+  await page.getByRole('button', { name: 'Mint a play token' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Mint a token' });
+  await dialog.getByRole('button', { name: 'Mint', exact: true }).click();
+  const shown = dialog.locator('.mint-token-text');
+  await expect(shown).toBeVisible();
+  // The token is noleak's one allowed value while it shows.
+  const end = noleak.allowToken((await shown.textContent()) ?? '');
+  await expect(dialog.getByRole('table', { name: 'Play URLs' })).toBeVisible();
+  await noSeriousViolation(page, 'the mint result dialog');
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(shown).toHaveCount(0);
+  end();
+});
 
 test.describe("the open stream's recent events, more than its list shows", () => {
   // The page signs in here, after the feed is served (the fixture would sign in first).

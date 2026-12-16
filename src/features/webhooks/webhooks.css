@@ -1,55 +1,66 @@
-/* The Webhooks page (R-CN13): the bus's counters, then the targets. */
+/* The Webhooks page (R-CN13): the bus's counters as small stat cards,
+   then the targets in a flush card table. */
 
 .wh {
   display: grid;
-  gap: var(--space-4);
+  gap: 1rem;
   align-content: start;
 }
 
+/* Each counter is a card that is the list's own group (dl > div), so the
+   term and its value stay a pair. A stat's width each. */
 .wh-bus {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-  margin: 0;
-}
-
-.wh-bus div {
   display: grid;
-  gap: 2px;
-}
-
-.wh-bus dt {
-  color: var(--muted);
-}
-
-.wh-bus dd {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 18rem));
+  gap: 1rem;
   margin: 0;
-  font-size: var(--fs-21);
-  font-weight: 600;
 }
 
-.wh-table {
-  width: 100%;
-  border-collapse: collapse;
+.wh-stat {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.75rem 1rem;
+}
+
+.wh-stat dt {
+  margin: 0;
+}
+
+.wh-stat dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: var(--tblr-font-weight-semibold);
+  line-height: 1.2;
+  text-align: start;
 }
 
 .wh-table th[scope="row"] {
-  font-weight: 600;
-  text-align: left;
+  font-weight: var(--tblr-font-weight-semibold);
+  text-align: start;
+  /* A target's name is one token: it never breaks at its hyphens. */
+  white-space: nowrap;
 }
 
 .wh-target,
 .wh-error {
+  min-width: 12rem;
   overflow-wrap: anywhere;
+}
+
+.wh-state .lamp {
+  white-space: nowrap;
 }
 
 .wh-sub {
   display: block;
-  color: var(--muted);
-  font-size: var(--fs-12);
+  margin-top: 0.125rem;
+  color: var(--tblr-secondary-color);
+  font-size: 0.75rem;
 }
 
 .wh-actions {
   width: 1%;
-  text-align: right;
+  white-space: nowrap;
+  text-align: end;
 }

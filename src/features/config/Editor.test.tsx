@@ -688,6 +688,24 @@ describe('ConfigEditor', () => {
     expect(v.state.selection.main.head).not.toBe(EDITED.indexOf('name: cams'));
   });
 
+  it('?section=sessions puts the cursor on the sessions section, leaving the focus alone', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />, { path: '/config?section=sessions', strict: true });
+    const v = await editor();
+    expect(screen.getByRole('tab', { name: 'Outline' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(v.state.selection.main.head).toBe(EXAMPLE_CONFIG.indexOf('sessions:')));
+    expect(v.hasFocus).toBe(false);
+    expect(screen.queryByText(/has no .* section/)).toBeNull();
+  });
+
+  it('?section= naming no section in the text says so in the outline', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />, { path: '/config?section=webhooks' });
+    await editor();
+    const note = await screen.findByText(/This config has no/);
+    expect(note.closest('[role="status"]')).toHaveTextContent('This config has no webhooks section yet.');
+  });
+
   it('?t= naming no template in the text says so', async () => {
     serve(server());
     renderUi(<ConfigEditor />, { path: '/config?tab=templates&t=gone' });

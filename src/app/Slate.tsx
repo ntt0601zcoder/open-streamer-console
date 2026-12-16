@@ -7,7 +7,7 @@ import { Icon } from '../ui/icons';
 import { Menu } from '../ui/Menu';
 import { requestLeave } from './leaveGuard';
 import { ThemeToggle } from './ThemeToggle';
-import { CONSOLE_VERSION } from './version';
+import { CONSOLE_VERSION, listenersText, versionsDiffer } from './version';
 
 /** R-CN7's cleartext warning, judged by the server the password goes to. */
 export const CLEARTEXT_WARNING = 'Not encrypted: your password crosses the network in clear.';
@@ -125,6 +125,8 @@ export function Slate({
 function UserMenu({ session, onSettings }: { session: Session; onSettings(): void }) {
   const [, navigate] = useLocation();
   const chip = ROLE_CHIP[session.role];
+  // A server of another major version may serve an API this console doesn't know (inventory 19).
+  const differ = versionsDiffer(session.version);
 
   const leave = (close: () => void, reason: 'user' | 'switch') => {
     close();
@@ -141,7 +143,7 @@ function UserMenu({ session, onSettings }: { session: Session; onSettings(): voi
       className="nav-item slate-user"
       toggleClassName="nav-link slate-user-toggle"
       align="end"
-      ariaLabel={`User menu: ${session.user}, ${chip}`}
+      ariaLabel={`User menu: ${session.user}, ${chip}${differ ? ', versions differ' : ''}`}
       label={
         <>
           {/* The initial is drawn by CSS from data-initial, not text, and a space parts the name from the role: the name above holds the visible words in order. */}
@@ -152,6 +154,11 @@ function UserMenu({ session, onSettings }: { session: Session; onSettings(): voi
           <span className="role-chip" data-role={session.role}>
             {chip}
           </span>
+          {differ && (
+            <span className="slate-mismatch" title="The console's and the server's versions differ">
+              <Icon name="warn" />
+            </span>
+          )}
         </>
       }
     >
@@ -160,6 +167,13 @@ function UserMenu({ session, onSettings }: { session: Session; onSettings(): voi
           <div className="dropdown-header menu-about">
             <span className="menu-version">Console {CONSOLE_VERSION}</span>
             <span className="menu-version">Server {session.version}</span>
+            {differ && (
+              <span className="menu-mismatch">
+                <Icon name="warn" size={14} />
+                {`Console ${CONSOLE_VERSION} / Server ${session.version}: versions differ`}
+              </span>
+            )}
+            <span className="menu-listeners">{`Media listeners: ${listenersText(session.endpoints)}`}</span>
           </div>
           {!sharedFeed() && <p className="menu-feed">{PER_TAB_FEED_WARNING}</p>}
           <div className="dropdown-divider" />

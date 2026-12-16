@@ -116,6 +116,54 @@ describe('Slate', () => {
     expect(menu).toHaveFocus();
   });
 
+  it('the same major version: no mismatch mark', async () => {
+    const user = userEvent.setup();
+    await slate('editor', LISTED);
+    expect(userMenu()).not.toHaveAccessibleName(/versions differ/);
+    await user.click(userMenu());
+    expect(screen.queryByText(/versions differ/)).toBeNull();
+  });
+
+  it('a server of another major version: a warning mark on the toggle and the menu says so', async () => {
+    const user = userEvent.setup();
+    const major = Number(CONSOLE_VERSION.split('.')[0]) + 1;
+    const s = await signInAs('editor', LISTED, { version: `v${major}.1.0` });
+    renderUi(<Slate session={s} page="Streams" navId="nav" navOpen={false} onNavToggle={noop} onSettings={noop} />);
+    const menu = userMenu();
+    expect(menu).toHaveAccessibleName(/, versions differ$/);
+    expect(menu.querySelector('.slate-mismatch svg')).not.toBeNull();
+    await user.click(menu);
+    expect(screen.getByText(`Console ${CONSOLE_VERSION} / Server v${major}.1.0: versions differ`)).toHaveClass(
+      'menu-mismatch',
+    );
+  });
+
+  it('a version that is no x.y.z (a dev build) is never called a mismatch', async () => {
+    const s = await signInAs('editor', LISTED, { version: 'dev' });
+    renderUi(<Slate session={s} page="Streams" navId="nav" navOpen={false} onNavToggle={noop} onSettings={noop} />);
+    expect(userMenu()).not.toHaveAccessibleName(/versions differ/);
+  });
+
+  it('the menu lists the media listeners by port and app, never an address', async () => {
+    const user = userEvent.setup();
+    const s = await signInAs('editor', LISTED, {
+      endpoints: { http: 8080, https: 8443, rtmp: 1935, rtmp_app: 'live', srt: 9999, srt_app: 'live' },
+    });
+    renderUi(<Slate session={s} page="Streams" navId="nav" navOpen={false} onNavToggle={noop} onSettings={noop} />);
+    await user.click(userMenu());
+    expect(screen.getByText('Media listeners: HTTP 8080, HTTPS 8443, RTMP 1935/live, SRT 9999/live')).toHaveClass(
+      'menu-listeners',
+    );
+  });
+
+  it('with no media listener on, the menu says none', async () => {
+    const user = userEvent.setup();
+    const s = await signInAs('editor', LISTED, { endpoints: {} });
+    renderUi(<Slate session={s} page="Streams" navId="nav" navOpen={false} onNavToggle={noop} onSettings={noop} />);
+    await user.click(userMenu());
+    expect(screen.getByText('Media listeners: none')).toBeInTheDocument();
+  });
+
   it('Settings opens from the menu and focus returns to the menu button', async () => {
     const user = userEvent.setup();
     const onSettings = vi.fn();

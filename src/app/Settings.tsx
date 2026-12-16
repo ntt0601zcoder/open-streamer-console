@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { IDLE_CHOICES, type Prefs, readPrefs, writePrefs } from '../lib/prefs';
 import { Dialog } from '../ui/Dialog';
+import { Segmented } from '../ui/Segmented';
 import { restartIdle } from './idleControl';
 import { applyTheme } from './theme';
 
@@ -20,7 +21,6 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
  */
 export function Settings({ open, onClose }: { open: boolean; onClose(): void }) {
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
-  const themeName = useId();
   const idleHint = useId();
   const autoplayHint = useId();
 
@@ -42,27 +42,23 @@ export function Settings({ open, onClose }: { open: boolean; onClose(): void }) 
   return (
     <Dialog open={open} onClose={onClose} title="Settings">
       <div className="settings">
-        <fieldset className="settings-group">
-          <legend>Theme</legend>
-          <div className="radios">
-            {THEMES.map((t) => (
-              <label key={t.value} className="radio">
-                <input
-                  type="radio"
-                  name={themeName}
-                  value={t.value}
-                  checked={theme === t.value}
-                  onChange={() => {
-                    const v = t.value === 'system' ? undefined : t.value;
-                    save({ theme: v });
-                    applyTheme(v);
-                  }}
-                />
-                {t.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <div className="field">
+          {/* The group's name is its aria-label; this is the same word, seen. */}
+          <span className="field-label" aria-hidden="true">
+            Theme
+          </span>
+          <Segmented
+            label="Theme"
+            className="settings-theme"
+            options={THEMES}
+            value={theme}
+            onChange={(v) => {
+              const pin = v === 'system' ? undefined : v;
+              save({ theme: pin });
+              applyTheme(pin);
+            }}
+          />
+        </div>
         <div className="field">
           <label className="field-label" htmlFor={`${idleHint}-select`}>
             Sign out after inactivity

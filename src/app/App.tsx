@@ -5,6 +5,7 @@ import { queryClient, useSession } from '../api/queries';
 import type { Session } from '../api/session';
 import { useLiveFeed } from '../features/events/useLiveFeed';
 import { Login } from '../pages/Login';
+import { Icon } from '../ui/icons';
 import { ToastProvider } from '../ui/Toasts';
 import { splitHash, useHashRoute } from './hashLocation';
 import { restartIdle, stopIdle } from './idleControl';
@@ -165,15 +166,27 @@ function Shell({ session }: { session: Session }) {
   );
 }
 
-/** An address inside the shell that matches no route. A token user, with one page, goes there instead. */
+/**
+ * An address inside the shell that matches no route, as Tabler's empty
+ * state: the 404, the page's h1, what happened, and the way back. A token
+ * user, with one page, is sent to it instead.
+ */
 function NotFound() {
   return (
     <section className="os-page">
-      <h1>No page here</h1>
-      <p>This address doesn't match a page of the console.</p>
-      <p>
-        <Link href="/">Go to the rundown</Link>
-      </p>
+      <div className="empty not-found">
+        <div className="empty-header" aria-hidden="true">
+          404
+        </div>
+        <h1 className="empty-title">No page here</h1>
+        <p className="empty-subtitle text-secondary">This address doesn't match a page of the console.</p>
+        <div className="empty-action">
+          <Link href="/" className="btn btn-primary">
+            <Icon name="dashboard" />
+            Go to the dashboard
+          </Link>
+        </div>
+      </div>
     </section>
   );
 }

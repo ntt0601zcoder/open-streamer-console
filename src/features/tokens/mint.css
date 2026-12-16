@@ -45,6 +45,9 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   gap: var(--space-4);
+  /* Each field keeps its own height: a two-line hint beside a one-line one
+     must not stretch its neighbour's input. */
+  align-items: start;
 }
 .mint-form .mint-ttl {
   max-width: 14ch;
@@ -81,18 +84,21 @@
   user-select: all;
 }
 
-.tokens-panel {
+.tokens-facts {
   display: grid;
-  gap: var(--space-4);
-  max-width: 720px;
-  padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--surface);
+  gap: 0.25rem;
+  margin: 0;
 }
 
-@media (max-width: 640px) {
-  .tokens-panel {
-    padding: var(--space-3);
-  }
+.tokens-facts dt {
+  font-weight: var(--tblr-font-weight-semibold);
+}
+
+.tokens-facts dt:not(:first-child) {
+  margin-top: 0.5rem;
+}
+
+.tokens-facts dd {
+  margin: 0;
+  color: var(--tblr-secondary-color);
 }

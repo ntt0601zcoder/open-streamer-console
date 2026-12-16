@@ -152,6 +152,37 @@
   font-size: var(--fs-12);
 }
 
+/* Words and an icon, never colour alone, in the standby lamp's amber
+   (R-CN15's AA value in each theme). */
+.menu-mismatch {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  max-width: 15rem;
+  margin-top: 0.25rem;
+  color: var(--os-standby);
+  font-weight: var(--tblr-font-weight-medium);
+  white-space: normal;
+}
+
+.menu-mismatch .icon {
+  flex: none;
+  margin-top: 0.0625rem;
+}
+
+.menu-listeners {
+  max-width: 15rem;
+  margin-top: 0.25rem;
+  white-space: normal;
+}
+
+/* The toggle's mark: the menu holds the words. */
+.slate-mismatch {
+  display: inline-flex;
+  margin-inline-start: 0.25rem;
+  color: var(--os-standby);
+}
+
 .menu-feed {
   max-width: 15rem;
   margin: 0;
@@ -372,6 +403,11 @@
 .settings {
   display: grid;
   gap: var(--space-5);
+}
+
+/* The switch's hint sits under it as a select's does: no form-check margin between. */
+.settings .form-switch {
+  margin-bottom: 0;
 }
 
 .settings-note {

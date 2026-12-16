@@ -167,6 +167,7 @@ export function ConfigEditor() {
   const view = useRef<EditorView | null>(null);
   const pendingJump = useRef<Jump | null>(null);
   const jumpedFor = useRef<string | null>(null);
+  const jumpedForSection = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const dirty = base !== null && draft !== base.text;
@@ -175,6 +176,7 @@ export function ConfigEditor() {
   const lost = useMemo(() => (base === null ? [] : changedParts(base.text, draft)), [base, draft]);
   const usage = useMemo(() => templateUse(streamList.data), [streamList.data]);
   const wanted = new URLSearchParams(search).get('t');
+  const wantedSection = new URLSearchParams(search).get('section');
   // The lines the server refused, found in the text as it is now (as the list's jumps are).
   const marks = useMemo(
     () => (refusal === null ? [] : refusalPlaces(refusal, draft).map((p) => p.at)),
@@ -264,6 +266,15 @@ export function ConfigEditor() {
     const t = items.find((o) => o.kind === 'template' && o.label === wanted);
     if (t !== undefined) jumpTo({ at: t.from, focus: false });
   }, [base, wanted, items]);
+
+  // A link to a top-level section (#/config?section=webhooks, from Webhooks) puts the cursor on it, once.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: jumpTo reads refs only.
+  useEffect(() => {
+    if (base === null || wantedSection === null || wantedSection === jumpedForSection.current) return;
+    jumpedForSection.current = wantedSection;
+    const at = items.find((o) => o.kind === 'section' && o.label === wantedSection);
+    if (at !== undefined) jumpTo({ at: at.from, focus: false });
+  }, [base, wantedSection, items]);
 
   const onView = (v: EditorView) => {
     view.current = v;
@@ -444,7 +455,15 @@ export function ConfigEditor() {
     {
       id: 'outline',
       label: 'Outline',
-      panel: <OutlinePanel items={items} onJump={jump} />,
+      panel: (
+        <OutlinePanel
+          items={items}
+          onJump={jump}
+          {...(wantedSection !== null && !items.some((o) => o.kind === 'section' && o.label === wantedSection)
+            ? { missing: wantedSection }
+            : {})}
+        />
+      ),
     },
     {
       id: 'users',
@@ -770,10 +789,34 @@ function RefusalList({ refusal, draft, onJump }: { refusal: Refusal; draft: stri
   );
 }
 
-function OutlinePanel({ items, onJump }: { items: OutlineItem[]; onJump(at: number): void }) {
-  if (items.length === 0) return <p className="page-note">The text has no sections yet.</p>;
+/** The outline; missing names a section a link asked for that the text lacks. */
+function OutlinePanel({
+  items,
+  onJump,
+  missing,
+}: {
+  items: OutlineItem[];
+  onJump(at: number): void;
+  missing?: string;
+}) {
+  const note = missing !== undefined && (
+    <div className="alert banner" data-tone="warn" role="status">
+      <Icon name="warn" />
+      <p>
+        This config has no <span className="mono">{missing}</span> section yet.
+      </p>
+    </div>
+  );
+  if (items.length === 0)
+    return (
+      <>
+        {note}
+        <p className="page-note">The text has no sections yet.</p>
+      </>
+    );
   return (
     <nav aria-label="Outline">
+      {note}
       <ul className="cfg-outline">
         {items.map((o) => (
           <li key={`${o.kind}:${o.label}@${o.from}`} data-kind={o.kind}>

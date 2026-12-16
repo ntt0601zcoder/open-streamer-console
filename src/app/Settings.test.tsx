@@ -1,4 +1,5 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentSession, signOut } from '../api/session';
 import { PREFS_KEY, readPrefs, writePrefs } from '../lib/prefs';
@@ -29,7 +30,7 @@ describe('Settings', () => {
     expect(idleSelect().value).toBe('0');
     expect(screen.getByRole('option', { name: 'Off' })).toHaveProperty('selected', true);
     expect([...idleSelect().options].map((o) => o.text)).toEqual(['Off', '15 min', '30 min', '60 min', '120 min']);
-    expect(screen.getByRole('radio', { name: 'System' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('choosing 30 writes prefs.idleMinutes 30 and restarts the idle timer', async () => {
@@ -52,6 +53,39 @@ describe('Settings', () => {
     fireEvent.change(idleSelect(), { target: { value: '0' } });
     vi.advanceTimersByTime(24 * 60 * 60_000);
     expect(currentSession()).not.toBeNull();
+  });
+
+  it('the theme radios form a radiogroup named Theme; Dark pins data-theme and data-bs-theme', async () => {
+    const user = userEvent.setup();
+    renderUi(<Settings open onClose={() => {}} />);
+    const group = screen.getByRole('radiogroup', { name: 'Theme' });
+    // Tabler's segmented control, one tab stop: the chosen option.
+    expect(group).toHaveClass('nav-segmented');
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((r) => r.textContent),
+    ).toEqual(['System', 'Light', 'Dark']);
+    expect(within(group).getByRole('radio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(group).getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(document.documentElement).toHaveAttribute('data-bs-theme', 'dark');
+    expect(within(group).getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+    // Arrows move and choose, as in any radio group.
+    await user.keyboard('{ArrowLeft}');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    expect(document.documentElement).toHaveAttribute('data-bs-theme', 'light');
+  });
+
+  it('Autoplay previews is a Tabler switch and Sign out after inactivity a select', () => {
+    renderUi(<Settings open onClose={() => {}} />);
+    const autoplay = screen.getByRole('checkbox', { name: 'Autoplay previews' });
+    expect(autoplay).toHaveClass('form-check-input');
+    expect(autoplay.closest('.form-switch')).not.toBeNull();
+    expect(autoplay).toBeChecked();
+    // The console's select (ui.css: select.input is Tabler's form-select).
+    expect(idleSelect().tagName).toBe('SELECT');
+    expect(idleSelect()).toHaveClass('input');
   });
 
   it('theme override sets data-theme', () => {
