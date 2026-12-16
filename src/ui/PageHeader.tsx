@@ -27,7 +27,7 @@ export function PageHeader({
           {children}
         </div>
         {actions !== undefined && (
-          <div className="col-auto ms-auto">
+          <div className="col-12 col-sm-auto ms-sm-auto">
             <div className="btn-list">{actions}</div>
           </div>
         )}

@@ -7,7 +7,7 @@ import { PageHeader } from '../ui/PageHeader';
  */
 export function Sessions() {
   return (
-    <section className="os-page">
+    <section className="os-page os-page--list">
       <PageHeader pretitle="Live" title="Sessions" />
       <SessionTable />
     </section>

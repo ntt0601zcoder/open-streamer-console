@@ -88,7 +88,7 @@ export function DvrIndex() {
       : 'Streams that inherit DVR from a template show here while their recording is open.';
 
   return (
-    <section className="os-page">
+    <section className="os-page os-page--list">
       <PageHeader pretitle="Library" title="DVR" />
       {error !== null && (
         <ErrorBanner

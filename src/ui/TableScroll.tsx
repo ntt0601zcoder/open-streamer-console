@@ -2,8 +2,8 @@ import { type HTMLAttributes, type ReactNode, useLayoutEffect, useRef, useState 
 
 /**
  * The box around a table, which scrolls sideways when the table is wider
- * than the screen (ui.css: below 1200 px). While it does, it is a region
- * named label in the tab order, so a keyboard can scroll it (WCAG 2.1.1;
+ * than its card (ui.css, at every width). While it does, it is a group (no
+ * extra landmark) named label in the tab order, so a keyboard can scroll it (WCAG 2.1.1;
  * axe's scrollable-region-focusable); while the table fits it is a plain
  * box, with no extra tab stop.
  */
@@ -35,7 +35,7 @@ export function TableScroll({
       ref={box}
       className={className}
       {...rest}
-      {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': label } : {})}
+      {...(scrolls ? { tabIndex: 0, role: 'group', 'aria-label': label } : {})}
     >
       {children}
     </div>

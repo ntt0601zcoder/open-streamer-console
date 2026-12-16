@@ -78,6 +78,15 @@ dialog::backdrop {
   align-content: start;
 }
 
+/* A list page (a filter and a table of a few columns) stops at 100rem
+   (1600 px): on a 2560 px screen its columns would otherwise spread so far
+   that a row is hard to follow. The shell stays full width. */
+@media (min-width: 1920px) {
+  .os-page--list {
+    max-width: 100rem;
+  }
+}
+
 .page-note {
   color: var(--muted);
 }

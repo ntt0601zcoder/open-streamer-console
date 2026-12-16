@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodeEditor } from './CodeEditor';
 import { CM_THEME_SPEC, SYNTAX_COLOURS } from './cmTheme';
 import { DiffView } from './DiffView';
@@ -54,6 +54,31 @@ describe('DiffView', () => {
     expect(await screen.findByText('Stored', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText('Yours')).toBeInTheDocument();
     await waitFor(() => expect(document.querySelector('.cm-mergeView')).not.toBeNull(), { timeout: 5000 });
+  });
+});
+
+describe('DiffView on a phone', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('below 576 px it is one unified view: yours, with the stored lines shown removed', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q.includes('max-width'),
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    await act(async () => {
+      render(<DiffView a={'a: 1\n'} b={'a: 2\n'} aLabel="Stored" bLabel="Yours" language="yaml" />);
+    });
+    await waitFor(() => expect(document.querySelector('.diff-unified .cm-editor')).not.toBeNull(), { timeout: 5000 });
+    expect(document.querySelector('.cm-mergeView')).toBeNull();
+    expect(document.querySelector('.cm-deletedChunk')).toHaveTextContent('a: 1');
+    expect(document.querySelector('.cm-changedLine')).toHaveTextContent('a: 2');
+    expect(document.querySelector('[aria-label="Yours, against Stored"]')).toHaveAttribute('tabindex', '0');
+    expect(screen.getByText('Stored: removed')).toBeInTheDocument();
+    expect(screen.getByText('Yours: added')).toBeInTheDocument();
   });
 });
 

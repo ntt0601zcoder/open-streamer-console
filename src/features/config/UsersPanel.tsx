@@ -5,6 +5,7 @@ import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import { Field } from '../../ui/Field';
 import { Icon } from '../../ui/icons';
+import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce } from '../../ui/Toasts';
 import { validName } from '../streams/actions';
 import { insertUser, type OutlineItem, replaceHash } from './outline';
@@ -68,44 +69,46 @@ export function UsersPanel({
       {users.length === 0 ? (
         <p className="page-note">No users in the config text.</p>
       ) : (
-        <table className="table table-sm table-vcenter cfg-user-table">
-          <caption className="visually-hidden">Users</caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Role</th>
-              <th scope="col">Mints for</th>
-              <th scope="col">
-                <span className="visually-hidden">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={`${u.label}@${u.from}`}>
-                <th scope="row">
-                  <Button size="sm" variant="quiet" className="cfg-jump" onClick={() => onJump(u.from)}>
-                    <span className="mono">{u.label}</span>
-                    <span className="visually-hidden"> (go to it in the text)</span>
-                  </Button>
+        <TableScroll label="Users">
+          <table className="table table-sm table-vcenter cfg-user-table">
+            <caption className="visually-hidden">Users</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Role</th>
+                <th scope="col">Mints for</th>
+                <th scope="col">
+                  <span className="visually-hidden">Actions</span>
                 </th>
-                <td>{u.meta?.role ?? '—'}</td>
-                <td className="mono">{mintsFor(u)}</td>
-                <td>
-                  <Button
-                    size="sm"
-                    variant="quiet"
-                    aria-label={`Change password of ${u.label}`}
-                    onClick={() => setDialog({ kind: 'password', user: u.label })}
-                    {...off}
-                  >
-                    Change password
-                  </Button>
-                </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={`${u.label}@${u.from}`}>
+                  <th scope="row">
+                    <Button size="sm" variant="quiet" className="cfg-jump" onClick={() => onJump(u.from)}>
+                      <span className="mono">{u.label}</span>
+                      <span className="visually-hidden"> (go to it in the text)</span>
+                    </Button>
+                  </th>
+                  <td>{u.meta?.role ?? '—'}</td>
+                  <td className="mono">{mintsFor(u)}</td>
+                  <td>
+                    <Button
+                      size="sm"
+                      variant="quiet"
+                      aria-label={`Change password of ${u.label}`}
+                      onClick={() => setDialog({ kind: 'password', user: u.label })}
+                      {...off}
+                    >
+                      Change password
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
       <p className="page-note">Changes here go into the text. Save, then apply, to send them to the server.</p>
       {dialog?.kind === 'add' && (

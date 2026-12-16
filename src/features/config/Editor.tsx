@@ -88,8 +88,16 @@ export const STALE_REASON = 'Reload from disk first: the file on the server chan
 const FILE_OPENED = 'The file is in the editor. Nothing is sent until you save and apply.';
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
-const tooBig = (what: string, n: number) =>
-  `${what} is ${formatBytes(n)}, and the server takes at most ${formatBytes(MAX_CONFIG_BYTES)}.`;
+/** A size and the limit, in exact bytes when both would read the same (4.0 MiB and 4.0 MiB). */
+function tooBig(what: string, n: number): string {
+  let size = formatBytes(n);
+  let max = formatBytes(MAX_CONFIG_BYTES);
+  if (size === max) {
+    size = `${n.toLocaleString('en-US')} bytes`;
+    max = `${MAX_CONFIG_BYTES.toLocaleString('en-US')} bytes`;
+  }
+  return `${what} is ${size}, and the server takes at most ${max}.`;
+}
 
 function templateUse(list: StreamList | undefined): ReadonlyMap<string, TemplateUse> | undefined {
   if (list === undefined) return undefined;

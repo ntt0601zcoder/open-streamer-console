@@ -64,6 +64,11 @@ describe('StreamEvents', () => {
     expect(time).toHaveTextContent('1 min ago');
     expect(time).toHaveAttribute('title', formatDateTime(recent[0]?.time ?? ''));
     expect(card).toHaveTextContent('Since this console tab opened.');
+    // The list scrolls inside its card (max-height): a named tab stop, so a keyboard can scroll it.
+    const list = within(card).getByRole('group', { name: 'Recent events of cam1' });
+    expect(list).toHaveClass('sd-events-list');
+    expect(list).toHaveAttribute('tabindex', '0');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(20);
     expect(card).not.toHaveTextContent("This tab's Events filter applies here too.");
   });
 

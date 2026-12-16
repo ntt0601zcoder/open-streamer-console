@@ -56,10 +56,11 @@ async function holdsSecret(root: Locator, secrets: string[]): Promise<boolean> {
   }, secrets);
 }
 
-/** The review is open and its side-by-side diff has loaded. */
+/** The review is open and its diff has loaded: side by side, or below 576 px one unified view. */
 async function reviewLoaded(page: Page): Promise<void> {
   const doc = review(page).getByRole('region', { name: 'The document' });
-  await expect(doc.locator('.cm-mergeView')).toBeVisible();
+  const wide = (page.viewportSize()?.width ?? 1280) >= 576;
+  await expect(doc.locator(wide ? '.cm-mergeView' : '.diff-unified .cm-editor')).toBeVisible();
 }
 
 /** No part of the review is wider than its column: long lines wrap or scroll inside. */
@@ -525,7 +526,7 @@ test.describe('the stream editor', () => {
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(summary(page)).toBeFocused();
       await fits();
-      // The review, with its side-by-side diff and a change line holding a
+      // The review, with its unified diff (a phone) and a change line holding a
       // long unbroken URL, measured once the diff has loaded.
       await page.getByRole('button', { name: 'Discard changes' }).click();
       await page.getByRole('textbox', { name: 'Language tag' }).fill('vi');

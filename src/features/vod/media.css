@@ -182,6 +182,12 @@
   max-width: 32ch;
 }
 
+/* Each name stays on one line (names wrap between them): on a phone the
+   table scrolls inside its card rather than break a name letter by letter. */
+.media-used a {
+  white-space: nowrap;
+}
+
 .media-unused {
   color: var(--muted);
 }

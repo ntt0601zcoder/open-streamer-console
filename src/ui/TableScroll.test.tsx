@@ -46,25 +46,26 @@ const table = (
 );
 
 describe('TableScroll', () => {
-  it('a table that fits is a plain box: no tab stop, no region', () => {
+  it('a table that fits is a plain box: no tab stop, no group', () => {
     const { container } = render(<TableScroll label="Samples">{table}</TableScroll>);
     const box = container.firstElementChild as HTMLElement;
     size(box, 600, 600);
     expect(box).toHaveClass('table-responsive', 'table-wrap');
     expect(box).not.toHaveAttribute('tabindex');
-    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.queryByRole('group')).toBeNull();
   });
 
-  it('a table wider than its box makes the box a named region in the tab order, so a keyboard can scroll it', () => {
+  it('a table wider than its box makes the box a named group in the tab order (no extra landmark), so a keyboard can scroll it', () => {
     const { container } = render(<TableScroll label="Samples">{table}</TableScroll>);
     const box = container.firstElementChild as HTMLElement;
     size(box, 320, 700);
     expect(box).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('region', { name: 'Samples' })).toBe(box);
+    expect(screen.getByRole('group', { name: 'Samples' })).toBe(box);
+    expect(screen.queryByRole('region')).toBeNull();
     // Once it fits again, it is a plain box again.
     size(box, 800, 700);
     expect(box).not.toHaveAttribute('tabindex');
-    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.queryByRole('group')).toBeNull();
   });
 
   it('keeps the class it is given, and its other attributes', () => {

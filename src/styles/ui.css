@@ -328,35 +328,23 @@ fieldset {
   --tblr-badge-color: var(--tblr-secondary-color);
 }
 
-/* Tables: Tabler's card-table, with a sticky header where the page scrolls (R-CN15). */
+/* Tables: Tabler's card-table in a box that scrolls sideways at every
+   width, so no table (a 63-character name, a long URL) ever widens the
+   page. (A box that scrolls can't pin its header to the page, so the
+   header no longer sticks: no table here is that long.) Where it scrolls sideways it
+   never scrolls down: a sub-pixel row height would otherwise give the box
+   a scrollbar of 1 px. position: relative keeps a visually-hidden label
+   (position: absolute) inside the box instead of the page. */
 .table-wrap {
+  position: relative;
   width: 100%;
-}
-
-/* Below Tabler's xl (1200 px) a table scrolls sideways inside its card,
-   never the page: a phone's or a tablet's table may be wider than the
-   screen. From xl up it doesn't, so its sticky header pins to the page
-   rather than to the box. Where it scrolls sideways it never scrolls down:
-   a sub-pixel row height would otherwise give the box a scrollbar of 1 px. */
-@media (max-width: 1199.98px) {
-  .table-wrap {
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-}
-
-@media (min-width: 1200px) {
-  .table-wrap.table-responsive {
-    overflow-x: visible;
-  }
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 /* Tabler's header grey is under 4.5:1 on its tint; the secondary text colour is AA. */
 .table-wrap .table thead th {
   vertical-align: middle;
-  position: sticky;
-  top: 0;
-  z-index: 1;
   color: var(--tblr-secondary-color);
 }
 
@@ -694,6 +682,13 @@ fieldset {
 .diff .cm-editor {
   border: 0;
   border-radius: 0;
+}
+
+/* A phone's unified view: one framed editor, as tall as the two-column one. */
+.diff-unified .cm-editor {
+  max-height: 70vh;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
 }
 
 /* A read-only side is a tab stop but not contenteditable, so CodeMirror never marks it

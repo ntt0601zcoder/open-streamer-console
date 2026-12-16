@@ -92,7 +92,9 @@
   padding-inline-end: 1.5rem;
 }
 
+/* A readable line: past 80ch a summary wraps instead of spanning a wide screen. */
 .ev-summary {
+  max-width: 80ch;
   overflow-wrap: anywhere;
 }
 

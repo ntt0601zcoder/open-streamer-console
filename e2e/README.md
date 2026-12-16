@@ -126,11 +126,14 @@ What the server must hold, besides the variables:
   scheme), `a11y-phone` (375 px, light) and `a11y-tablet` (768 px, dark),
   and `webkit`, which runs only `loopback`, `leave-guard` and
   `deep-links` (carries 3, 5 and 7).
-- **Responsive** (`responsive.spec`): every main page at 375, 768, 1024
-  and 1920 px has no sideways page scroll, no control off screen outside a
-  box that scrolls, and the main navigation within reach (behind the
-  Navigation toggler below 768 px); the dialogs fit a 375 px screen. A new
-  page is added to its list.
+- **Responsive** (`responsive.spec`): every main page at 375, 768, 1024,
+  1440, 1920 and 2560 px has no sideways page scroll, no control off screen
+  outside a box that scrolls, and the main navigation within reach (behind
+  the Navigation toggler below 768 px); the dialogs fit a 375 px screen.
+  At each width a test makes its own Degraded stream with a 63-character
+  name and seven long input URLs, checks the list, its page, the Kick
+  dialog and the editor's review, and deletes it. A new page is added to
+  the list.
 - **`noleak`** is automatic: every console message's text, every page error,
   the page URL after each navigation, every `<video>` src, and at the end
   both storages and the whole document, must hold no sentinel and no

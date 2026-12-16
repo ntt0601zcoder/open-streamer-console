@@ -60,20 +60,25 @@ export function StreamEvents({ name }: { name: string }) {
       {events.length === 0 ? (
         <p className="card-body text-secondary m-0">Nothing yet since this tab opened.</p>
       ) : (
-        <ul className="list-group list-group-flush sd-events-list">
-          {events.map((e) => {
-            const family = familyOf(e.type);
-            return (
-              <li key={e.id} className="list-group-item sd-event" data-id={e.id} data-family={family}>
-                <span className="badge sd-event-family">{SHOWN.get(family)}</span>
-                <span className="sd-event-summary">{summaryOf(e)}</span>
-                <time className="sd-event-time" dateTime={e.time} title={formatDateTime(e.time)}>
-                  {formatAgo(e.time, at)}
-                </time>
-              </li>
-            );
-          })}
-        </ul>
+        // The list scrolls inside the card (streams.css): a named tab stop, so a keyboard can scroll it.
+        // biome-ignore lint/a11y/useSemanticElements: a scroll box, not a set of form controls (fieldset).
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard scrolls the box only once it has focus (WCAG 2.1.1).
+        <div className="sd-events-list" role="group" aria-label={`Recent events of ${name}`} tabIndex={0}>
+          <ul className="list-group list-group-flush">
+            {events.map((e) => {
+              const family = familyOf(e.type);
+              return (
+                <li key={e.id} className="list-group-item sd-event" data-id={e.id} data-family={family}>
+                  <span className="badge sd-event-family">{SHOWN.get(family)}</span>
+                  <span className="sd-event-summary">{summaryOf(e)}</span>
+                  <time className="sd-event-time" dateTime={e.time} title={formatDateTime(e.time)}>
+                    {formatAgo(e.time, at)}
+                  </time>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </Card>
   );

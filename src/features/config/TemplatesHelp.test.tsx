@@ -8,6 +8,7 @@ describe('TemplatesHelp', () => {
   it('each unit with its off value; the outputs-is-one-unit warning', () => {
     render(<TemplatesHelp templates={[]} onJump={() => {}} />);
     const table = screen.getByRole('table', { name: /Units a stream inherits/ });
+    expect(table.parentElement).toHaveClass('table-responsive', 'table-wrap');
     const rows = within(table).getAllByRole('row').slice(1);
     // Every unit of X13_UNITS, in its order, each with its off value (P-14: read, not written again).
     expect(rows).toHaveLength(X13_UNITS.length);

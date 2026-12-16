@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { X13_UNITS } from '../../lib/x13';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/icons';
+import { TableScroll } from '../../ui/TableScroll';
 import type { OutlineItem } from './outline';
 
 /** How many streams name each template: configured ones and runtime ones apart. */
@@ -93,28 +94,30 @@ export function TemplatesHelp({
         <code className="mono">sessions.token_secret</code>; without it, anyone who can reach the server can publish
         there, up to <code className="mono">max_streams</code> at once.
       </p>
-      <table className="table cfg-units">
-        <caption className="visually-hidden">Units a stream inherits from its template, and their off values</caption>
-        <thead>
-          <tr>
-            <th scope="col">Unit</th>
-            <th scope="col">Off value</th>
-          </tr>
-        </thead>
-        <tbody>
-          {X13_UNITS.map((u) => (
-            <tr key={u.unit}>
-              <th scope="row" className="mono">
-                {u.unit}
-              </th>
-              <td>
-                {noOff(u.off) ? <span>No off value</span> : <code className="mono">{u.off}</code>}
-                {u.note !== undefined && <p className="cfg-unit-note">{u.note}</p>}
-              </td>
+      <TableScroll label="Units a stream inherits from its template, and their off values">
+        <table className="table cfg-units">
+          <caption className="visually-hidden">Units a stream inherits from its template, and their off values</caption>
+          <thead>
+            <tr>
+              <th scope="col">Unit</th>
+              <th scope="col">Off value</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {X13_UNITS.map((u) => (
+              <tr key={u.unit}>
+                <th scope="row" className="mono">
+                  {u.unit}
+                </th>
+                <td>
+                  {noOff(u.off) ? <span>No off value</span> : <code className="mono">{u.off}</code>}
+                  {u.note !== undefined && <p className="cfg-unit-note">{u.note}</p>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
     </div>
   );
 }

@@ -226,15 +226,23 @@ describe('ConfigEditor', () => {
     const user = userEvent.setup();
     renderUi(<ConfigEditor />);
     const v = await editor();
-    setText(v, `${EXAMPLE_CONFIG}# ${'x'.repeat(MAX_CONFIG_BYTES)}\n`);
+    // 80-character lines, as a real file has: CodeMirror lays them out fast (one 4 MiB line is slow).
+    const line = `# ${'x'.repeat(77)}\n`;
+    const draft = `${EXAMPLE_CONFIG}${line.repeat(Math.ceil(MAX_CONFIG_BYTES / line.length))}`;
+    const n = new TextEncoder().encode(draft).length;
+    setText(v, draft);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Not saved: The config is 4.0 MiB, and the server takes at most 4.0 MiB.');
+    // Both round to 4.0 MiB, so the check gives the exact bytes.
+    expect(alert).toHaveTextContent(
+      `Not saved: The config is ${n.toLocaleString('en-US')} bytes, and the server takes at most 4,194,304 bytes.`,
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(puts(calls)).toHaveLength(0);
     setText(v, EDITED);
     expect(screen.queryByRole('alert')).toBeNull();
-  });
+    // Under a full parallel run, 52,000 lines can take CodeMirror past the default 15 s.
+  }, 30_000);
 
   it('apply 412 keeps the edit and offers reload and merge', async () => {
     const s = server();
@@ -745,7 +753,9 @@ describe('ConfigEditor', () => {
     const big = new File(['x'], 'big.yaml');
     Object.defineProperty(big, 'size', { value: MAX_CONFIG_BYTES + 1 });
     await user.upload(screen.getByLabelText('Config file to open'), big);
-    expect(screen.getByRole('alert')).toHaveTextContent('Not saved: The file is 4.0 MiB, and the server takes');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Not saved: The file is 4,194,305 bytes, and the server takes at most 4,194,304 bytes.',
+    );
     expect(v.state.doc.toString()).toBe(EXAMPLE_CONFIG);
   });
 

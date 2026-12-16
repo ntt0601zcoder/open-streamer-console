@@ -1,9 +1,10 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, go, menu, streams, test } from './fixtures';
+import { expect, firstMount, go, mediaOrigin, menu, need, type OtherEditor, streams, test, VOD_FILE } from './fixtures';
 
 /**
  * The console is responsive (2026-12-17): every main page, at a phone's
- * (375), a tablet's (768 and 1024) and a desktop's (1920) width, has no
+ * (375), a tablet's (768 and 1024) and a desktop's (1440, 1920 and 2560)
+ * width, has no
  * horizontal page overflow, no control pushed off the screen (outside a
  * box that scrolls, such as a table-responsive), and the main navigation
  * within reach: in the bar from 768 px (Tabler's md), behind the
@@ -15,7 +16,9 @@ const WIDTHS = [
   { width: 375, height: 812 },
   { width: 768, height: 1024 },
   { width: 1024, height: 768 },
+  { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
+  { width: 2560, height: 1440 },
 ];
 
 /** Each page by its route; open, when given, is a click that reaches it from the route. */
@@ -43,6 +46,25 @@ const PAGES: { name: string; path: () => string; open?: (p: Page) => Promise<voi
     ready: (p) => p.getByRole('heading', { level: 1, name: 'New stream' }),
   },
   { name: 'config', path: () => '/config', ready: (p) => p.getByRole('textbox', { name: 'Config YAML' }) },
+  {
+    name: 'config, users',
+    path: () => '/config?tab=users',
+    ready: (p) => p.getByRole('table', { name: 'Users' }),
+  },
+  {
+    name: 'config, templates',
+    path: () => `/config?tab=templates&t=${need('OSC_E2E_CONFIG_TEMPLATE')}`,
+    ready: (p) => p.getByRole('table', { name: /Units a stream inherits/ }),
+  },
+  {
+    name: "a stream page's DVR tab",
+    path: () => `/streams/${streams.protected()}`,
+    open: async (p) => {
+      await p.getByRole('button', { name: 'Play preview (mints a 15-min token)' }).click();
+      await p.getByRole('radio', { name: 'DVR' }).click();
+    },
+    ready: (p) => p.getByRole('slider', { name: 'Recording position' }),
+  },
   { name: 'sessions', path: () => '/sessions', ready: (p) => p.getByRole('table', { name: 'Sessions' }) },
   { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
   { name: 'metrics', path: () => '/metrics', ready: (p) => p.locator('.mx-family .mx-table').first() },
@@ -194,3 +216,102 @@ test.describe('375 px dialogs', () => {
     });
   }
 });
+
+/**
+ * A stream as long as names and URLs get: a 63-character name, and seven
+ * inputs whose URLs are long. The first never answers (1 s), so it runs on
+ * its second, a backup: Degraded. Each width makes its own and deletes it.
+ */
+async function makeLong(other: OtherEditor, width: number): Promise<string> {
+  const name = `rsp${width}-${Date.now().toString(36)}-`.padEnd(63, 'long-stream-name-0123456789');
+  const never = (n: number) => ({
+    url: `http://127.0.0.1:9/a-long-path-to-a-source-that-never-answers/playlist-number-${n}/never.ts`,
+    timeout_sec: 1,
+  });
+  const made = await other.request.put(`/api/v1/streams/${name}`, {
+    data: JSON.stringify({
+      inputs: [
+        never(1),
+        { url: `${await firstMount(other)}://${VOD_FILE}` },
+        never(3),
+        never(4),
+        never(5),
+        never(6),
+        never(7),
+      ],
+      outputs: { hls: true },
+    }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  expect(made.status()).toBe(201);
+  return name;
+}
+
+/** No sideways page scroll and nothing off screen, as each page above. */
+async function fits(page: Page, what: string): Promise<void> {
+  const w = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    inner: document.documentElement.clientWidth,
+  }));
+  expect(w.scroll, `${what}: the page scrolls sideways`).toBeLessThanOrEqual(w.inner);
+  expect(await offscreen(page), `${what}: controls off screen`).toEqual([]);
+}
+
+for (const size of WIDTHS) {
+  test.describe(`${size.width} px, a long stream`, () => {
+    test.use({ viewport: size });
+    let name = '';
+
+    test.afterEach(async ({ otherEditor }) => {
+      if (name !== '') await otherEditor.request.delete(`/api/v1/streams/${name}`);
+    });
+
+    test('Degraded with a 63-character name: the list, its page, Kick and the editor review fit', async ({
+      page,
+      otherEditor,
+      media,
+    }) => {
+      test.setTimeout(120_000);
+      name = await makeLong(otherEditor, size.width);
+
+      // The list: the name wraps, the Degraded badge (and its hidden words) stay in the table's box.
+      await go(page, '/streams');
+      const row = page.getByRole('table', { name: 'Streams' }).locator(`tr[data-name="${name}"]`);
+      await expect(row.getByText('Degraded')).toBeVisible({ timeout: 60_000 });
+      await fits(page, 'the stream list');
+      if (size.width >= 1920) {
+        // A list page stops at 100rem on a wide screen.
+        const box = await page.locator('.os-page--list').boundingBox();
+        expect(box?.width ?? 0).toBeLessThanOrEqual(1600);
+      }
+
+      // Its page: seven long URLs in the Inputs card.
+      await go(page, `/streams/${name}`);
+      await expect(page.getByRole('table', { name: 'Inputs' })).toBeVisible();
+      await fits(page, 'the stream page');
+
+      // Kick on a session of it (a playlist GET, as sessions.spec): the dialog fits (Cancel; nothing is ended).
+      const playlist = `${await mediaOrigin(otherEditor)}/live/${name}/hls/index.m3u8`;
+      await expect.poll(async () => (await media.get(playlist)).status(), { timeout: 30_000 }).toBe(200);
+      await go(page, `/sessions?stream=${name}`);
+      const kick = page.getByRole('button', { name: `Kick 127.0.0.1 from ${name}` }).first();
+      await expect(kick).toBeVisible({ timeout: 30_000 });
+      await kick.click();
+      const dialog = page.getByRole('dialog', { name: 'Kick session' });
+      await expect(dialog).toBeVisible();
+      const box = await dialog.boundingBox();
+      expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= size.width).toBe(true);
+      await fits(page, 'the Kick dialog');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+      // The editor's review step: a diff of seven inputs. A phone gets one unified view.
+      await go(page, `/streams/${name}/edit?section=outputs`);
+      await page.getByRole('checkbox', { name: 'DASH' }).click();
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('heading', { name: 'Review the save' })).toBeVisible();
+      await expect(page.locator('.diff .cm-editor').first()).toBeVisible();
+      expect(await page.locator('.diff-unified').count()).toBe(size.width < 576 ? 1 : 0);
+      await fits(page, 'the editor review');
+    });
+  });
+}

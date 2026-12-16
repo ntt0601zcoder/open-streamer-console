@@ -29,7 +29,8 @@ describe('PageHeader', () => {
     expect(col?.firstElementChild).toHaveClass('page-pretitle');
     expect(col?.lastElementChild).toHaveTextContent('12 streams');
     const action = screen.getByRole('button', { name: 'New stream' });
-    expect(action.closest('.col-auto.ms-auto > .btn-list')).not.toBeNull();
+    // Below 576 px the actions take their own row under the title; from sm up they sit at its end.
+    expect(action.closest('.col-12.col-sm-auto.ms-sm-auto > .btn-list')).not.toBeNull();
   });
 
   it('with no pretitle or actions writes neither', () => {

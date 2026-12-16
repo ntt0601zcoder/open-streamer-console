@@ -73,13 +73,21 @@
   gap: 0.5rem;
 }
 
-/* The name is a block link at least 24 px tall: a touch target (WCAG 2.5.8). */
+/* A narrow screen's table scrolls in its card: the name column keeps 12rem
+   rather than squeeze a long name to a letter per line. */
+.st-name {
+  min-width: 12rem;
+}
+
+/* The name is a block link at least 24 px tall: a touch target (WCAG 2.5.8).
+   A long name (up to 63 characters) wraps within 22rem rather than widen the table. */
 .st-link {
   display: inline-block;
+  max-width: 22rem;
   min-height: 1.5rem;
   line-height: 1.5rem;
   font-weight: var(--tblr-font-weight-medium);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* The line under a cell's main value: the template, a stopped stream's last error. */
@@ -727,6 +735,11 @@
 .sd-events-list {
   max-height: 32rem;
   overflow-y: auto;
+}
+
+.sd-events-list:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 
 .sd-event {

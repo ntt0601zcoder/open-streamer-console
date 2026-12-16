@@ -46,6 +46,8 @@ describe('UsersPanel', () => {
       'grafana (go to it in the text)',
       'minter (go to it in the text)',
     ]);
+    // A phone scrolls the table inside its box, never the page.
+    expect(screen.getByRole('table', { name: 'Users' }).parentElement).toHaveClass('table-responsive', 'table-wrap');
     expect(cells.map((c) => c.slice(0, 2))).toEqual([
       ['editor', 'Any stream'],
       ['viewer', '—'],
