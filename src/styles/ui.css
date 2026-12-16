@@ -347,16 +347,26 @@ fieldset {
 }
 
 .table-wrap[data-fits] {
-  overflow: visible;
+  /* clip, not visible: a fitting table that grows is cut at the box for
+     the frame before TableScroll sees it, never widening the page. clip
+     makes no scroll container, so the header still pins to the page, and
+     scrollWidth still reports the wider table. */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
-/* Tabler's header grey is under 4.5:1 on its tint; the secondary text colour is AA. */
+/* Tabler's header grey is under 4.5:1 on its tint; the secondary text colour is AA.
+   Tabler's tint is a 2.5 % (4 % dark) wash over transparent: pinned, the rows would
+   show through, so the tint is laid over the opaque surface, and a hairline marks
+   the header's foot. */
 .table-wrap .table thead th {
   vertical-align: middle;
   position: sticky;
   top: 0;
   z-index: 1;
   color: var(--tblr-secondary-color);
+  background: linear-gradient(var(--tblr-bg-surface-tertiary), var(--tblr-bg-surface-tertiary)), var(--tblr-bg-surface);
+  box-shadow: inset 0 -1px 0 var(--tblr-border-color);
 }
 
 .table .num {

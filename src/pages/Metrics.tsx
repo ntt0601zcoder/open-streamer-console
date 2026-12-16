@@ -1,4 +1,4 @@
-import { useDeferredValue, useId, useMemo, useState } from 'react';
+import { Fragment, useDeferredValue, useId, useMemo, useState } from 'react';
 import { useMetricsText, useSession } from '../api/queries';
 import { filterByPrefix, type MetricFamily, parseMetrics } from '../features/metrics/parse';
 import { redactText } from '../lib/redact';
@@ -44,6 +44,22 @@ function valueText(v: number): string {
   return fmt.format(v);
 }
 
+/** A metric name with a <wbr> after each underscore: where a narrow card may break it. */
+function breakable(name: string) {
+  const parts = name.split('_');
+  return parts.map((p, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed name, in order.
+    <Fragment key={i}>
+      {p}
+      {i < parts.length - 1 && (
+        <>
+          _<wbr />
+        </>
+      )}
+    </Fragment>
+  ));
+}
+
 function labelsText(labels: Record<string, string>): string {
   const parts = Object.entries(labels).map(([k, v]) => `${k}="${redactText(v)}"`);
   return parts.length === 0 ? '—' : parts.join(', ');
@@ -66,7 +82,7 @@ function Family({ f }: { f: MetricFamily }) {
       <div className={`card mx-family${single ? ' h-100' : ''}`}>
         <div className="card-header mx-family-head">
           <div className="mx-family-title">
-            <h3 className="card-title mx-name mono">{f.name}</h3>
+            <h3 className="card-title mx-name mono">{breakable(f.name)}</h3>
             <p className="mx-help">
               <span className="badge">{f.type}</span> {redactText(f.help)}
             </p>

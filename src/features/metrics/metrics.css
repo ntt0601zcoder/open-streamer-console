@@ -74,18 +74,22 @@
 }
 
 .mx-family-head {
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
 }
 
+/* The name takes the line; the value goes under it when both don't fit. */
 .mx-family-title {
   display: grid;
+  flex: 1 1 14rem;
   gap: 0.25rem;
   min-width: 0;
 }
 
 /* A family of one value: the value large at the header's end, as a stat. */
 .mx-single {
+  flex: 0 0 auto;
   margin-inline-start: auto;
   font-size: 1.25rem;
   font-weight: var(--tblr-font-weight-semibold);
@@ -93,9 +97,11 @@
   white-space: nowrap;
 }
 
+/* A name breaks only after an underscore (a <wbr> there), never mid-word;
+   break-word is the last resort for a segment wider than the card. */
 .mx-family .mx-name {
   font-size: 0.875rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .mx-help {

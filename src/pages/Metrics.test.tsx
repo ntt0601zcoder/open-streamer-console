@@ -63,6 +63,9 @@ describe('Metrics', () => {
     expect(within(fam).queryByRole('table')).toBeNull();
     expect(within(fam).getByText('12.5')).toHaveClass('mx-single');
     expect(within(fam).getByText('counter')).toBeInTheDocument();
+    // A narrow card breaks the name only after an underscore: a <wbr> after each, the text unchanged.
+    expect(name.querySelectorAll('wbr')).toHaveLength(3);
+    expect(name.innerHTML).toBe('process_<wbr>cpu_<wbr>seconds_<wbr>total');
   });
 
   it('single-value families sit in a grid of cards; families with a table run full width', async () => {

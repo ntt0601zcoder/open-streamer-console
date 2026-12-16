@@ -133,8 +133,10 @@ What the server must hold, besides the variables:
   At each width a test makes its own Degraded stream with a 63-character
   name and seven long input URLs, checks the list, its page, the Kick
   dialog and the editor's review, and deletes it. With a served event feed,
-  the Events table's header stays pinned at 1440 px and the table scrolls
-  in its box at 375 px. A new page is added to the list.
+  the Events table's header stays pinned (opaque, on top) at 1440 px, a
+  fitting table that grows never widens the page even for a frame, and
+  the table scrolls in its box at 375 px. Metric names wrap only after an
+  underscore. A new page is added to the list.
 - **`noleak`** is automatic: every console message's text, every page error,
   the page URL after each navigation, every `<video>` src, and at the end
   both storages and the whole document, must hold no sentinel and no

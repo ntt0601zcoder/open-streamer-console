@@ -98,7 +98,16 @@ export async function fillSignIn(page: Page, c: Creds, opts: { address?: string 
  * top bar's user. A 429 (another worker's sign-in at the same moment, R-CN7's
  * limiter) is tried again with Playwright's own retry intervals.
  */
-export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consoleUrl()): Promise<void> {
+/**
+ * Signs page in as who at url, retrying a throttled or slow sign-in within
+ * window ms (60 s; a long test under a full parallel run may give more).
+ */
+export async function signIn(
+  page: Page,
+  who: Exclude<Who, 'none'>,
+  url = consoleUrl(),
+  window = 60_000,
+): Promise<void> {
   const c = creds(who);
   await page.goto(url);
   const slate = page.locator('.slate-username');
@@ -110,7 +119,7 @@ export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consol
       const text = (await error.textContent()) ?? '';
       throw new Error(text.includes(SIGN_IN.throttled) ? 'throttled' : `sign-in failed: ${text}`);
     }
-  }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 });
+  }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: window });
   await expect(slate).toHaveText(c.user);
 }
 

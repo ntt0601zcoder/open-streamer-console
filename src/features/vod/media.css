@@ -178,14 +178,17 @@
   background: var(--tblr-bg-surface-tertiary);
 }
 
+/* A block, so the 32ch holds (an inline span ignores max-width) and the
+   folder table fits at 1200 px. A name breaks only at its hyphens, never
+   letter by letter; one with none stays whole and a phone's table scrolls. */
 .media-used {
+  display: inline-block;
   max-width: 32ch;
 }
 
-/* Each name stays on one line (names wrap between them): on a phone the
-   table scrolls inside its card rather than break a name letter by letter. */
 .media-used a {
-  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .media-unused {

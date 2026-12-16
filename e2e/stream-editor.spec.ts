@@ -95,6 +95,9 @@ test.describe('the stream editor', () => {
     page,
     otherEditor,
   }) => {
+    // Three sign-ins after a reload: under a full parallel run each may wait out a throttle,
+    // so each gets 120 s and the test 5 min. What it asserts is unchanged.
+    test.setTimeout(300_000);
     const puts = countPuts(page);
     const vod = `${await firstMount(otherEditor)}://${VOD_FILE}`;
     name = fresh();
@@ -149,7 +152,7 @@ test.describe('the stream editor', () => {
 
     // 8: after a reload (which signs out: credentials live in memory) every control shows what was saved.
     await page.reload();
-    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`);
+    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
     await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue(DEAD);
     await expect(page.getByRole('textbox', { name: 'Start limit (s)' }).first()).toHaveValue('7');
     await expect(page.getByRole('textbox', { name: 'Language tag' })).toHaveValue('vi');
@@ -217,7 +220,7 @@ test.describe('the stream editor', () => {
 
     // 13: after a reload the secrets show as xxxxx, nowhere as typed.
     await page.reload();
-    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`);
+    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
     await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue(DEAD);
     await page.getByText('Advanced options for input 1').click();
     await expect(page.getByRole('textbox', { name: 'MPEG-TS program' }).first()).toHaveValue('1');
@@ -307,7 +310,7 @@ test.describe('the stream editor', () => {
 
     // 18: after a reload the rung's summary reads what was saved, and the server agrees.
     await page.reload();
-    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`);
+    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
     await expect(tc.locator('summary').filter({ hasText: 'sd · 480p · 1200 kbit/s' })).toBeVisible();
     await expect(wm.getByRole('textbox', { name: 'Text' })).toHaveValue('osc %H:%M');
     await expect(wm.getByRole('radio', { name: 'Bottom right' })).toBeChecked();

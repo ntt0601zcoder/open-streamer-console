@@ -37,13 +37,17 @@ const WIDTHS = [
 ];
 
 /** Each page by its route; open, when given, is a click that reaches it from the route. */
-/** fitsFrom: from this width the page's table fits its card (no sideways scroll in its box). */
+/**
+ * fitsFrom: from this width the page's table (table, else ready) fits its
+ * card (no sideways scroll in its box).
+ */
 const PAGES: {
   name: string;
   path: () => string;
   open?: (p: Page) => Promise<void>;
   ready: (p: Page) => Locator;
   fitsFrom?: number;
+  table?: (p: Page) => Locator;
 }[] = [
   { name: 'dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
   {
@@ -98,6 +102,8 @@ const PAGES: {
     path: () => '/vod',
     open: (p) => p.getByRole('table', { name: 'VOD mounts' }).getByRole('link').first().click(),
     ready: (p) => p.getByRole('navigation', { name: 'Folder' }),
+    table: (p) => p.getByRole('table', { name: /^Folder / }),
+    fitsFrom: 1200,
   },
   { name: 'the DVR list', path: () => '/dvr', ready: (p) => p.getByRole('table', { name: 'Streams that record' }) },
   {
@@ -155,7 +161,8 @@ for (const size of WIDTHS) {
         expect(widths.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(widths.inner);
         expect(await offscreen(page), 'controls off screen').toEqual([]);
         if (pg.fitsFrom !== undefined && size.width >= pg.fitsFrom) {
-          await expect(pg.ready(page).locator('xpath=..'), 'the table fits its card').toHaveAttribute('data-fits', '');
+          const table = (pg.table ?? pg.ready)(page);
+          await expect(table.locator('xpath=..'), 'the table fits its card').toHaveAttribute('data-fits', '');
         }
 
         const nav = page.getByRole('navigation', { name: 'Main' });
@@ -314,6 +321,16 @@ for (const size of WIDTHS) {
       const pageBox = await page.locator('.os-page').boundingBox();
       expect(pageBox?.width ?? 0).toBeGreaterThan(size.width - 64);
 
+      if (size.width >= 1200) {
+        // The VOD folder lists this stream under Used by: the table still fits its card.
+        await go(page, '/vod');
+        await page.getByRole('table', { name: 'VOD mounts' }).getByRole('link').first().click();
+        const folder = page.getByRole('table', { name: /^Folder / });
+        await expect(folder.getByText(name)).toBeVisible();
+        await expect(folder.locator('xpath=..')).toHaveAttribute('data-fits', '');
+        await fits(page, 'the VOD folder');
+      }
+
       // Its page: seven long URLs in the Inputs card.
       await go(page, `/streams/${name}`);
       await expect(page.getByRole('table', { name: 'Inputs' })).toBeVisible();
@@ -370,6 +387,45 @@ test.describe('a table header', () => {
     await expect.poll(async () => page.evaluate(() => window.scrollY)).toBeGreaterThan(start);
     // Scrolled past where it was, the header is at the top of the window.
     await expect.poll(async () => Math.round((await head.boundingBox())?.y ?? -1)).toBe(0);
+    // And it hides the rows under it: it is what is at its centre, on an opaque background.
+    const pinned = await head.evaluate((th) => {
+      const r = th.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const bg = getComputedStyle(th).backgroundColor;
+      // rgba(r, g, b, a), or a modern colour function's "/ a" (Tabler's tints compute to oklab).
+      const alpha = (/\/\s*([\d.]+%?)\s*\)$/.exec(bg) ?? /^rgba\([^)]*,\s*([\d.]+)\)$/.exec(bg))?.[1];
+      const a = alpha === undefined ? 1 : alpha.endsWith('%') ? Number.parseFloat(alpha) / 100 : Number(alpha);
+      return { hit: hit !== null && th.contains(hit), opaque: a === 1, bg };
+    });
+    expect(pinned.hit, 'the pinned header is on top').toBe(true);
+    expect(pinned.opaque, `the pinned header's background ${pinned.bg} is opaque`).toBe(true);
+  });
+
+  test('at 1440 px a fitting table that grows never widens the page, not for a frame', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await serveFeed(page, inputSwitches(LONG, 20));
+    await signIn(page, 'editor');
+    await go(page, '/events');
+    const table = page.getByRole('table', { name: 'Events, newest first' });
+    await expect(table.locator('tbody tr')).toHaveCount(20, { timeout: 20_000 });
+    const box = table.locator('xpath=..');
+    await expect(box).toHaveAttribute('data-fits', '');
+    // The table grows past its card, as a live row with a long value would; measured on the
+    // next frame, before TableScroll has re-rendered.
+    const widths = await table.evaluate(
+      (t) =>
+        new Promise<{ page: number; inner: number }>((done) => {
+          (t as HTMLElement).style.minWidth = '3000px';
+          requestAnimationFrame(() =>
+            done({ page: document.documentElement.scrollWidth, inner: document.documentElement.clientWidth }),
+          );
+        }),
+    );
+    expect(widths.page, 'the page grew on the next frame').toBeLessThanOrEqual(widths.inner);
+    // Then the box scrolls: a named group, with no data-fits.
+    await expect(page.getByRole('group', { name: 'Events, newest first' })).toBeVisible();
+    await expect(box).not.toHaveAttribute('data-fits');
+    await fits(page, 'the Events page once its table grew');
   });
 
   test('at 375 px a wider table scrolls in its box, never the page', async ({ page }) => {
@@ -385,3 +441,33 @@ test.describe('a table header', () => {
     await fits(page, 'the Events page at 375 px');
   });
 });
+
+/** Where a metric name wraps: only after an underscore, never mid-word. */
+for (const width of [375, 1200, 1440, 1920]) {
+  test(`${width} px: metric names wrap only after an underscore`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await go(page, '/metrics');
+    await expect(page.locator('.mx-family .mx-name').first()).toBeVisible({ timeout: 20_000 });
+    const bad = await page.locator('.mx-family .mx-name').evaluateAll((names) => {
+      const out: string[] = [];
+      for (const h of names) {
+        let prev: { ch: string; top: number } | null = null;
+        const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+          const text = n.textContent ?? '';
+          for (let i = 0; i < text.length; i++) {
+            const r = document.createRange();
+            r.setStart(n, i);
+            r.setEnd(n, i + 1);
+            const top = Math.round(r.getBoundingClientRect().top);
+            if (prev !== null && top > prev.top && prev.ch !== '_') out.push(`${h.textContent} after "${prev.ch}"`);
+            prev = { ch: text[i] ?? '', top };
+          }
+        }
+        if (h.scrollWidth > h.clientWidth + 1) out.push(`${h.textContent} overflows`);
+      }
+      return out;
+    });
+    expect(bad).toEqual([]);
+  });
+}
