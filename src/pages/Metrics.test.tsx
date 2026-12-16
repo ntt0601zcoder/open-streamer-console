@@ -79,7 +79,7 @@ describe('Metrics', () => {
     const tableCol = table.parentElement as HTMLElement;
     // Three to a row from xl; four only from 1920 px (metrics.css): at xxl a quarter is too narrow
     // for a long name beside its value.
-    expect(singleCol).toHaveClass('col-md-6', 'col-xl-4', 'mx-single');
+    expect(singleCol).toHaveClass('col-md-6', 'col-xl-4', 'mx-col-single');
     expect(singleCol).not.toHaveClass('col-xxl-3');
     // A wide screen (xxl) sets the families with series two to a row.
     expect(tableCol).toHaveClass('col-12', 'col-xxl-6');

@@ -123,7 +123,7 @@
 /* A family of one sample: three to a row from xl, four only from 1920 px.
    At xxl a quarter of the row is too narrow for a long name beside its value. */
 @media (min-width: 1920px) {
-  .row > .mx-single {
+  .row > .mx-col-single {
     width: 25%;
   }
 }
