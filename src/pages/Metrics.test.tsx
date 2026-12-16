@@ -77,8 +77,9 @@ describe('Metrics', () => {
       .closest('.mx-family') as HTMLElement;
     const singleCol = single.parentElement as HTMLElement;
     const tableCol = table.parentElement as HTMLElement;
-    expect(singleCol).toHaveClass('col-md-6', 'col-xl-4');
-    expect(tableCol).toHaveClass('col-12');
+    expect(singleCol).toHaveClass('col-md-6', 'col-xl-4', 'col-xxl-3');
+    // A wide screen (xxl) sets the families with series two to a row.
+    expect(tableCol).toHaveClass('col-12', 'col-xxl-6');
     expect(tableCol).not.toHaveClass('col-md-6');
     // One grid holds them all, in the families' order.
     expect(singleCol.parentElement).toHaveClass('row', 'row-cards');

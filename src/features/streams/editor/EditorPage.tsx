@@ -154,11 +154,11 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
       )}
       <div className="row g-3 editor-layout">
         {!reviewing && (
-          <div className="col-lg-3">
+          <div className="col-lg-3 col-xxl-2">
             <SectionNav model={model} current={current} onJump={onJump} />
           </div>
         )}
-        <div className={reviewing ? 'col-12' : 'col-lg-9'}>
+        <div className={reviewing ? 'col-12' : 'col-lg-9 col-xxl-10'}>
           <div className="editor-column">
             {reviewing ? (
               <ReviewStep model={model} titleRef={reviewTitle} />

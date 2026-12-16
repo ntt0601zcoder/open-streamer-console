@@ -89,7 +89,7 @@ export function Slate({
 
   return (
     <header className="navbar navbar-expand-md d-print-none slate">
-      <div className="container-xl">
+      <div className="container-fluid">
         <button
           type="button"
           className="navbar-toggler"
@@ -198,7 +198,7 @@ export function SlateNotices({ session, feed }: { session: Session; feed?: FeedS
   const clear = cleartext(session.server.url);
   if (!clear && notice === undefined) return null;
   return (
-    <div className="slate-notices container-xl">
+    <div className="slate-notices container-fluid">
       {clear && (
         <p className="alert alert-warning slate-notice" data-tone="warn">
           <Icon name="warn" />

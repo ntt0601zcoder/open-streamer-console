@@ -7,6 +7,7 @@ import { allowed } from '../../app/routes';
 import { redactText, redactUrl } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
+import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce } from '../../ui/Toasts';
 import './events.css';
 
@@ -298,7 +299,7 @@ export function EventTable({
         </div>
       </div>
 
-      <div className="table-responsive table-wrap">
+      <TableScroll label="Events, newest first">
         <table className="table table-vcenter card-table table-sm ev-table">
           <caption className="visually-hidden">Events, newest first</caption>
           <thead>
@@ -329,7 +330,7 @@ export function EventTable({
             )}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     </div>
   );
 }

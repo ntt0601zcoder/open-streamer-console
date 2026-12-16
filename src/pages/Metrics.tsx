@@ -8,6 +8,7 @@ import { CopyButton } from '../ui/CopyButton';
 import { ErrorBanner } from '../ui/ErrorBanner';
 import { formatCount } from '../ui/format';
 import { PageHeader } from '../ui/PageHeader';
+import { TableScroll } from '../ui/TableScroll';
 import '../features/metrics/metrics.css';
 
 /** The scrape URL of a server: its address plus /metrics, behind any path prefix. */
@@ -61,7 +62,7 @@ const singleValue = (f: MetricFamily) => f.samples.length === 1 && Object.keys(f
 function Family({ f }: { f: MetricFamily }) {
   const single = singleValue(f);
   return (
-    <div className={single ? 'col-md-6 col-xl-4' : 'col-12'}>
+    <div className={single ? 'col-md-6 col-xl-4 col-xxl-3' : 'col-12 col-xxl-6'}>
       <div className={`card mx-family${single ? ' h-100' : ''}`}>
         <div className="card-header mx-family-head">
           <div className="mx-family-title">
@@ -73,7 +74,7 @@ function Family({ f }: { f: MetricFamily }) {
           {single && <span className="mx-single">{valueText(f.samples[0]?.value ?? Number.NaN)}</span>}
         </div>
         {!single && (
-          <div className="table-responsive table-wrap">
+          <TableScroll label={`Samples of ${f.name}`}>
             <table className="table table-vcenter card-table table-sm mx-table">
               <caption className="visually-hidden">Samples of {f.name}</caption>
               <thead>
@@ -94,7 +95,7 @@ function Family({ f }: { f: MetricFamily }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
       </div>
     </div>

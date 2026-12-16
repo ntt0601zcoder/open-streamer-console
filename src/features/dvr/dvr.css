@@ -38,6 +38,16 @@
 }
 
 /* The span presets: Tabler's segmented control of toggle buttons; the chosen one is .active and aria-pressed. */
+/* The spans stay one row: on a narrow card they drop under the title instead. */
+.dvr-timeline > .card-header {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+
+.dvr-presets {
+  flex-wrap: nowrap;
+}
+
 .dvr-presets .dvr-preset {
   min-width: 3rem;
   justify-content: center;
@@ -204,11 +214,6 @@
 @media (max-width: 720px) {
   .dvr-ranges .dvr-gap-col {
     display: none;
-  }
-
-  /* A phone's table scrolls inside its box, never the page. */
-  .dvr .table-wrap {
-    overflow-x: auto;
   }
 
   .dvr-track-wrap,

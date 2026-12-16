@@ -10,6 +10,7 @@ import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { ErrorBanner, messageOf } from '../ui/ErrorBanner';
 import { formatCount, formatDateTime } from '../ui/format';
+import { TableScroll } from '../ui/TableScroll';
 import { useToast } from '../ui/Toasts';
 import '../features/webhooks/webhooks.css';
 
@@ -173,7 +174,7 @@ export function Webhooks() {
               Targets are set in the config's webhooks section.
             </EmptyState>
           ) : (
-            <div className="table-wrap">
+            <TableScroll label="Webhook targets" className="table-wrap">
               <table className="table wh-table">
                 <caption className="visually-hidden">Webhook targets</caption>
                 <thead>
@@ -242,7 +243,7 @@ export function Webhooks() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           )}
         </>
       )}

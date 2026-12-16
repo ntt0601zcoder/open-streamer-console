@@ -19,10 +19,13 @@
   min-width: 0;
 }
 
+/* At most 90rem wide: on a 2560 px screen a URL field across the whole
+   column would be 1800 px of mostly empty box. */
 .editor-column {
   display: grid;
   gap: 1rem;
   min-width: 0;
+  max-width: 90rem;
 }
 
 .editor-nav .list-group {

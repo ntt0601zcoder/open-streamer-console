@@ -5,7 +5,7 @@
    console's own parts. */
 
 /* The top bar */
-.slate .container-xl {
+.slate .container-fluid {
   gap: var(--space-2);
   flex-wrap: nowrap;
 }
@@ -402,7 +402,7 @@
     display: none;
   }
 
-  .slate .container-xl,
+  .slate .container-fluid,
   .slate-end {
     gap: 2px;
   }
@@ -418,11 +418,5 @@
 
   .slate-server {
     padding-inline-end: var(--space-2);
-  }
-}
-
-@media (max-width: 640px) {
-  .table-wrap {
-    overflow-x: auto;
   }
 }

@@ -239,16 +239,11 @@
 }
 
 /* A phone keeps the preview, the name, the size, the users and the
-   actions: Kind and Type (assets) and Modified go, and the table may
-   scroll inside its box, never the page. Columns: assets Preview, Name,
+   actions: Kind and Type (assets) and Modified go (the table scrolls
+   inside its box below xl, ui.css). Columns: assets Preview, Name,
    Kind, Type, Size, Modified, Used by; a folder Name, Size, Modified, Used
    by, Input. */
 @media (max-width: 720px) {
-  .assets .table-wrap,
-  .vod-folder .table-wrap {
-    overflow-x: auto;
-  }
-
   .assets .table :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(6)):not([colspan]),
   .vod-folder .table :is(th, td):nth-child(3):not([colspan]) {
     display: none;

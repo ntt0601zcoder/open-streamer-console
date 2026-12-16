@@ -22,6 +22,14 @@ describe('EditorPage', { timeout: 20_000 }, () => {
     expect(status()).toHaveTextContent(/^Unsaved changes in Outputs$/);
   });
 
+  it('a wide screen (xxl) gives the section nav a sixth of the row, the form the rest', async () => {
+    await openEditor();
+    const nav = screen.getByRole('navigation', { name: /sections/i });
+    const navCol = nav.closest('.editor-layout > *') as HTMLElement;
+    expect(navCol).toHaveClass('col-lg-3', 'col-xxl-2');
+    expect(navCol.nextElementSibling).toHaveClass('col-lg-9', 'col-xxl-10');
+  });
+
   it("?section=outputs focuses the Outputs card's title on mount", async () => {
     await openEditor({}, '/streams/cam1/edit?section=outputs');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Outputs' })).toHaveFocus());

@@ -136,7 +136,7 @@ function Shell({ session }: { session: Session }) {
       <div className="navbar-expand-md">
         <div className={navOpen ? 'collapse navbar-collapse show' : 'collapse navbar-collapse'} id={navId}>
           <div className="navbar os-nav">
-            <div className="container-xl">
+            <div className="container-fluid">
               <Nav role={session.role} onSettings={() => setSettingsOpen(true)} onNavigate={() => setNavOpen(false)} />
             </div>
           </div>
@@ -145,7 +145,7 @@ function Shell({ session }: { session: Session }) {
       <SlateNotices session={session} {...(session.role === 'token' ? {} : { feed: feed.state })} />
       <div className="page-wrapper">
         <main className="page-body" id="content" ref={main} tabIndex={-1}>
-          <div className="container-xl">
+          <div className="container-fluid">
             {m === null ? (
               session.role === 'token' ? (
                 <Go to={landingFor('token')} />

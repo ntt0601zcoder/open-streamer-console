@@ -72,6 +72,17 @@ export default defineConfig({
       testMatch: /a11y\.spec\.ts$/,
       use: { ...chromium, colorScheme: 'dark' },
     },
+    // The axe scan at a phone's and a tablet's width (2026-12-17), one theme each.
+    {
+      name: 'a11y-phone',
+      testMatch: /a11y\.spec\.ts$/,
+      use: { ...chromium, colorScheme: 'light', viewport: { width: 375, height: 812 } },
+    },
+    {
+      name: 'a11y-tablet',
+      testMatch: /a11y\.spec\.ts$/,
+      use: { ...chromium, colorScheme: 'dark', viewport: { width: 768, height: 1024 } },
+    },
     {
       name: 'webkit',
       testMatch: WEBKIT_SPECS,

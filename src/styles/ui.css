@@ -333,19 +333,21 @@ fieldset {
   width: 100%;
 }
 
-/* Tabler's .table-responsive scrolls sideways, which would pin the sticky
-   header to the box instead of the page; it scrolls only on a narrow screen. */
-@media (min-width: 641px) {
-  .table-wrap.table-responsive {
-    overflow-x: visible;
+/* Below Tabler's xl (1200 px) a table scrolls sideways inside its card,
+   never the page: a phone's or a tablet's table may be wider than the
+   screen. From xl up it doesn't, so its sticky header pins to the page
+   rather than to the box. Where it scrolls sideways it never scrolls down:
+   a sub-pixel row height would otherwise give the box a scrollbar of 1 px. */
+@media (max-width: 1199.98px) {
+  .table-wrap {
+    overflow-x: auto;
+    overflow-y: hidden;
   }
 }
 
-/* Where it scrolls sideways, it never scrolls down: a sub-pixel row height
-   would otherwise give the box a vertical scrollbar of 1 px. */
-@media (max-width: 640px) {
+@media (min-width: 1200px) {
   .table-wrap.table-responsive {
-    overflow-y: hidden;
+    overflow-x: visible;
   }
 }
 
@@ -481,6 +483,18 @@ fieldset {
 .os-dialog--xl,
 .os-dialog--xl > .modal-content {
   max-height: 92vh;
+}
+
+/* A phone's dialog takes the screen less a half-rem edge, with a 1rem
+   inset, so its fields keep their room. */
+@media (max-width: 575.98px) {
+  .os-dialog,
+  .os-dialog--xl {
+    --tblr-modal-padding: 1rem;
+    --tblr-modal-header-padding-x: 1rem;
+    --tblr-modal-header-padding: 0.75rem 1rem;
+    width: calc(100vw - 1rem);
+  }
 }
 
 /* The close cross is drawn at Tabler's 0.4 opacity by default, under 3:1;
@@ -720,4 +734,17 @@ fieldset {
 
 .toolbar-end {
   margin-inline-start: auto;
+}
+
+/* On a phone the primary actions, and the toggler that opens the
+   navigation, are 44 px tall: the size a thumb finds without aiming. */
+@media (max-width: 575.98px) {
+  .btn-primary:not(.btn-sm),
+  .navbar-toggler {
+    min-height: 2.75rem;
+  }
+
+  .navbar-toggler {
+    min-width: 2.75rem;
+  }
 }

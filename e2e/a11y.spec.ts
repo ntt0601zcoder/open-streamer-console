@@ -18,6 +18,12 @@ async function noSeriousViolation(page: Page, what: string): Promise<void> {
   expect(bad, `axe on ${what}`).toEqual([]);
 }
 
+/** Below Tabler's md (768 px) the main navigation folds behind the Navigation toggler: opens it when it is folded. */
+async function unfoldNav(p: Page): Promise<void> {
+  const toggler = p.getByRole('button', { name: 'Navigation' });
+  if (await toggler.isVisible()) await toggler.click();
+}
+
 type StatusDoc = Record<string, unknown> & { name: string };
 
 /** No input in use, and the only input's failure in last_error: the console marks it Exhausted. */
@@ -73,8 +79,12 @@ const PAGES: {
   {
     name: 'the stream list',
     path: () => '/streams',
-    // A row with its health cells (Task 8a): the input dots come with the first status read.
-    ready: (p) => p.getByRole('table', { name: 'Streams' }).locator('td.st-input .input-dots').first(),
+    // A row with its health cells (Task 8a): the input dots come with the first status read. Below
+    // 1200 px the input column folds away (streams.css): the state lamp, from the same read.
+    ready: (p) =>
+      (p.viewportSize()?.width ?? 1280) < 1200
+        ? p.getByRole('table', { name: 'Streams' }).locator('td.st-state .lamp').first()
+        : p.getByRole('table', { name: 'Streams' }).locator('td.st-input .input-dots').first(),
   },
   {
     // Labelled rows (Task 8a): Exhausted and Degraded badges, the failed dot and the part chip.
@@ -244,7 +254,10 @@ const PAGES: {
   {
     name: 'an open navbar group',
     path: () => '/',
-    open: (p) => p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Live' }).click(),
+    open: async (p) => {
+      await unfoldNav(p);
+      await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Live' }).click();
+    },
     ready: (p) => p.getByRole('link', { name: 'Sessions' }),
   },
   {
@@ -312,6 +325,17 @@ test.describe('signed out', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('.slate-username')).toHaveText(c.user);
 
+    // Folded (below 768 px): Tab to the Navigation toggler and open it with Enter first.
+    const toggler = page.getByRole('button', { name: 'Navigation' });
+    if (await toggler.isVisible()) {
+      await expect(async () => {
+        await page.keyboard.press('Tab');
+        expect(await focusedIs(toggler)).toBe(true);
+      }).toPass({ intervals: [0], timeout: 15_000 });
+      expect(await focusVisible()).toBe(true);
+      await page.keyboard.press('Enter');
+      await expect(toggler).toHaveAttribute('aria-expanded', 'true');
+    }
     // Tab through the shell until the main navigation's Streams link has focus, then Enter.
     const streamsLink = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Streams' });
     await expect(async () => {
@@ -321,6 +345,11 @@ test.describe('signed out', () => {
     expect(await focusVisible()).toBe(true);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Streams' })).toBeVisible();
-    await expect(streamsLink).toHaveAttribute('aria-current', 'page');
+    // Folded, the navigation closes again on the way: the link is marked all the same.
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Main', includeHidden: true })
+        .getByRole('link', { name: 'Streams', includeHidden: true }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 });

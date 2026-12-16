@@ -73,7 +73,11 @@
   gap: 0.5rem;
 }
 
+/* The name is a block link at least 24 px tall: a touch target (WCAG 2.5.8). */
 .st-link {
+  display: inline-block;
+  min-height: 1.5rem;
+  line-height: 1.5rem;
   font-weight: var(--tblr-font-weight-medium);
   white-space: nowrap;
 }
@@ -489,6 +493,14 @@
 .sc-intro {
   max-width: var(--measure);
   margin: 0 0 0.5rem;
+}
+
+/* From 1920 px the half-row section cards go three to a row: two would
+   stretch a few short values across a wide screen. */
+@media (min-width: 1920px) {
+  .sc-grid > .col-lg-6 {
+    width: 33.33333333%;
+  }
 }
 
 .sc-card {

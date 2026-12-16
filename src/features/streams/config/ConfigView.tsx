@@ -7,6 +7,7 @@ import { allowed } from '../../../app/routes';
 import type { Unit } from '../../../lib/x13';
 import { Card } from '../../../ui/Card';
 import { Icon } from '../../../ui/icons';
+import { TableScroll } from '../../../ui/TableScroll';
 import { SourceMark, unitSources } from '../DocumentView';
 import { SECTIONS, type SectionDef, type SectionId } from './sections';
 import {
@@ -96,7 +97,7 @@ export function SectionBody({
         </div>
       )}
       {view.table !== undefined && (
-        <div className="table-responsive">
+        <TableScroll label={def.title} className="table-responsive">
           <table className="table table-vcenter card-table sc-table">
             <caption className="visually-hidden">{def.title}</caption>
             <thead>
@@ -120,7 +121,7 @@ export function SectionBody({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       )}
       {((view.notes?.length ?? 0) > 0 || (view.warnings?.length ?? 0) > 0) && (
         <div className="card-footer sc-notes">
@@ -190,7 +191,7 @@ export function ConfigView({
           ? 'Values as the stream runs them.'
           : `Values as the stream runs them. Each unit says whether this stream writes it or inherits it from template ${template}.`}
       </p>
-      <div className="row row-cards">
+      <div className="row row-cards sc-grid">
         {SECTIONS.map((def) => (
           <div key={def.id} className={WIDE.has(def.id) ? 'col-12' : 'col-lg-6'} data-section={def.id}>
             <Card

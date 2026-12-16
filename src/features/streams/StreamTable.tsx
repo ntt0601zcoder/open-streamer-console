@@ -12,6 +12,7 @@ import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatCount, formatDateTime, formatSince } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { StatusLamp } from '../../ui/StatusLamp';
+import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce, useToast } from '../../ui/Toasts';
 import { useNow } from '../../ui/useNow';
 import { HealthBadge } from './HealthBadge';
@@ -360,7 +361,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
         <p className="toolbar-count toolbar-end">{count}</p>
       </div>
 
-      <div className="table-responsive table-wrap">
+      <TableScroll label="Streams">
         <table className="table table-vcenter card-table table-sm stream-table">
           <caption className="visually-hidden">Streams</caption>
           <thead>
@@ -410,7 +411,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
             )}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
 
       {deleting !== null && <DeleteDialog name={deleting} onDone={() => setDeleting(null)} />}
     </Card>

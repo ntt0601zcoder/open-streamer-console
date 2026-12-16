@@ -1,5 +1,6 @@
 import type { components } from '../../api/schema';
 import { Button } from '../../ui/Button';
+import { TableScroll } from '../../ui/TableScroll';
 
 export type ApplyResultDoc = components['schemas']['ApplyResult'];
 export type Applied = components['schemas']['Outcome']['applied'];
@@ -47,7 +48,7 @@ export function ApplyResult({
         </div>
       </div>
       {changed.length > 0 && (
-        <div className="table-responsive">
+        <TableScroll label="Streams the change reached" className="table-responsive">
           <table className="table card-table table-vcenter cfg-outcomes">
             <caption className="visually-hidden">Streams the change reached</caption>
             <thead>
@@ -71,7 +72,7 @@ export function ApplyResult({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       )}
       {(result.streams.length === 0 || unchanged.length > 0 || restart.length > 0) && (
         <div className="card-body cfg-result-body">

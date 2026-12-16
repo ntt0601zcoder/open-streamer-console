@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
 import { Icon } from '../../ui/icons';
+import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce, useToast } from '../../ui/Toasts';
 import './sessions.css';
 
@@ -546,7 +547,7 @@ export function SessionTable({
         {rows === undefined ? (
           q.error === null && <GhostTable canKick={can.write} fixed={fixed} />
         ) : (
-          <div className="table-responsive table-wrap">
+          <TableScroll label={stream === undefined ? 'Sessions' : `Sessions of ${stream}`}>
             <table className="table table-vcenter card-table table-sm sess-table">
               <caption className="visually-hidden">
                 {stream === undefined ? 'Sessions' : `Sessions of ${stream}`}
@@ -573,7 +574,7 @@ export function SessionTable({
                 )}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
 
         {kicking !== null && <KickDialog r={kicking} onDone={() => setKicking(null)} />}

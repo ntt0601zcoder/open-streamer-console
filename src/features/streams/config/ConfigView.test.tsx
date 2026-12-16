@@ -88,6 +88,8 @@ describe('ConfigView', () => {
     for (const id of ['inputs', 'transcoder', 'push'])
       expect(document.querySelector(`[data-section="${id}"]`)).toHaveClass('col-12');
     expect(document.querySelector('[data-section="dvr"]')).toHaveClass('col-lg-6');
+    // From 1920 px the half-row cards go three to a row (streams.css, .sc-grid).
+    expect(document.querySelector('[data-section="dvr"]')?.parentElement).toHaveClass('row', 'row-cards', 'sc-grid');
   });
 
   it('an editor of a configured stream gets an Edit link on each card, to that section of the editor; a viewer and a runtime stream get none', async () => {

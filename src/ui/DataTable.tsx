@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import { Icon } from './icons';
+import { TableScroll } from './TableScroll';
 
 export interface Column<T> {
   key: string;
@@ -57,7 +58,7 @@ export function DataTable<T>({
     setSort((s) => ({ key, dir: s?.key === key && s.dir === 'ascending' ? 'descending' : 'ascending' }));
 
   return (
-    <div className="table-responsive table-wrap">
+    <TableScroll label={caption}>
       <table className={dense ? 'table table-vcenter card-table table-sm' : 'table table-vcenter card-table'}>
         <caption className={showCaption ? 'table-caption' : 'visually-hidden'}>{caption}</caption>
         <thead>
@@ -103,6 +104,6 @@ export function DataTable<T>({
           )}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }

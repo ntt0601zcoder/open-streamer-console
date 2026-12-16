@@ -155,6 +155,18 @@ describe('Nav', () => {
     expect(toggler).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('the shell is full width: the top bar, the nav, the notices and the page use container-fluid', async () => {
+    await signInAs('editor');
+    history.replaceState(null, '', '/#/streams');
+    const { container } = render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    expect(container.querySelector('.container-xl, .container')).toBeNull();
+    const banner = screen.getByRole('banner');
+    expect(banner.querySelector(':scope > .container-fluid')).not.toBeNull();
+    expect(main().closest('.container-fluid')).not.toBeNull();
+    expect(screen.getByRole('main').firstElementChild).toHaveClass('container-fluid');
+  });
+
   it('no control is named Menu', async () => {
     await signInAs('editor');
     history.replaceState(null, '', '/#/streams');
