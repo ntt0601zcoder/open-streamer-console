@@ -120,6 +120,17 @@ describe('Dialog', () => {
     expect(screen.getByRole('button', { name: 'Go' }).closest('.modal-content > .modal-footer')).not.toBeNull();
   });
 
+  it('size xl widens the dialog (os-dialog--xl), still with no modal class', () => {
+    render(
+      <Dialog open title="Review" size="xl" onClose={() => {}}>
+        <p>Wide</p>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Review' });
+    expect(dialog).toHaveClass('os-dialog', 'os-dialog--xl');
+    expect(dialog.className).not.toMatch(/\bmodal/);
+  });
+
   it('renders no content while closed', () => {
     render(<Harness />);
     expect(screen.queryByText('Body text')).toBeNull();

@@ -55,19 +55,20 @@ export function UsersPanel({
   return (
     <div className="cfg-users">
       {!secure && (
-        <p className="cfg-warn" id={noteId}>
-          <Icon name="warn" size={16} /> {NO_SECURE_CONTEXT}
-        </p>
+        <div className="alert banner" data-tone="warn" id={noteId}>
+          <Icon name="warn" />
+          <p>{NO_SECURE_CONTEXT}</p>
+        </div>
       )}
       <div className="cfg-users-actions">
-        <Button icon="plus" onClick={() => setDialog({ kind: 'add' })} {...off}>
+        <Button size="sm" icon="plus" onClick={() => setDialog({ kind: 'add' })} {...off}>
           Add user
         </Button>
       </div>
       {users.length === 0 ? (
         <p className="page-note">No users in the config text.</p>
       ) : (
-        <table className="table cfg-user-table">
+        <table className="table table-sm table-vcenter cfg-user-table">
           <caption className="visually-hidden">Users</caption>
           <thead>
             <tr>
@@ -83,7 +84,7 @@ export function UsersPanel({
             {users.map((u) => (
               <tr key={`${u.label}@${u.from}`}>
                 <th scope="row">
-                  <Button variant="quiet" className="btn--compact cfg-jump" onClick={() => onJump(u.from)}>
+                  <Button size="sm" variant="quiet" className="cfg-jump" onClick={() => onJump(u.from)}>
                     <span className="mono">{u.label}</span>
                     <span className="visually-hidden"> (go to it in the text)</span>
                   </Button>
@@ -92,8 +93,8 @@ export function UsersPanel({
                 <td className="mono">{mintsFor(u)}</td>
                 <td>
                   <Button
+                    size="sm"
                     variant="quiet"
-                    className="btn--compact"
                     aria-label={`Change password of ${u.label}`}
                     onClick={() => setDialog({ kind: 'password', user: u.label })}
                     {...off}
@@ -106,7 +107,7 @@ export function UsersPanel({
           </tbody>
         </table>
       )}
-      <p className="page-note">Changes here go into the text. Review and apply them to save.</p>
+      <p className="page-note">Changes here go into the text. Save, then apply, to send them to the server.</p>
       {dialog?.kind === 'add' && (
         <AddUserDialog
           taken={users.map((u) => u.label)}
@@ -114,7 +115,7 @@ export function UsersPanel({
           onDone={(name, hash, role, streams) => {
             onChange(insertUser(text, { name, role, hash, ...(streams.length > 0 ? { streams } : {}) }));
             setDialog(null);
-            announce(`Added ${name} to the text. Review and apply to save it.`);
+            announce(`Added ${name} to the text. Save and apply to send it to the server.`);
           }}
         />
       )}
@@ -125,7 +126,7 @@ export function UsersPanel({
           onDone={(hash) => {
             onChange(replaceHash(text, dialog.user, hash));
             setDialog(null);
-            announce(`Changed the password of ${dialog.user} in the text. Review and apply to save it.`);
+            announce(`Changed the password of ${dialog.user} in the text. Save and apply to send it to the server.`);
           }}
         />
       )}

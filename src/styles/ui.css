@@ -459,6 +459,16 @@ fieldset {
   max-height: 85vh;
 }
 
+/* A wide dialog for a side-by-side comparison (the config's review). */
+.os-dialog--xl {
+  width: min(1140px, calc(100vw - 2rem));
+}
+
+.os-dialog--xl,
+.os-dialog--xl > .modal-content {
+  max-height: 92vh;
+}
+
 /* The close cross is drawn at Tabler's 0.4 opacity by default, under 3:1;
    the console's is the secondary text colour at full strength. */
 .os-dialog .btn-close {
@@ -484,6 +494,11 @@ fieldset {
   display: grid;
   gap: 1rem;
   overflow: auto;
+}
+
+/* Grid items would grow to their content: a diff's long lines scroll inside it instead. */
+.os-dialog .modal-body > * {
+  min-width: 0;
 }
 
 /* Banners: an error that blocks a view (role="alert"), or a warn or info

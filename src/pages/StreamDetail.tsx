@@ -182,7 +182,7 @@ function Head({
           <span className="sd-template">
             Template{' '}
             {role !== undefined && allowed('/config', role) ? (
-              <Link href="/config" className="font-monospace">
+              <Link href={`/config?tab=templates&t=${encodeURIComponent(template)}`} className="font-monospace">
                 {template}
               </Link>
             ) : (

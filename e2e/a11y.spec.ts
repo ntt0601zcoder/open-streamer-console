@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page, Route } from '@playwright/test';
-import { consoleUrl, creds, expect, go, menu, mode, serverAddress, streams, test } from './fixtures';
+import { consoleUrl, creds, expect, go, menu, mode, need, serverAddress, streams, test } from './fixtures';
 
 /**
  * Accessibility (R-CN16), in projects a11y-light and a11y-dark (the theme
@@ -207,6 +207,29 @@ const PAGES: {
     ready: (p) => p.getByRole('navigation', { name: 'Folder' }),
   },
   { name: 'config', path: () => '/config', ready: (p) => p.getByRole('textbox', { name: 'Config YAML' }) },
+  {
+    // A link to a template: the Templates tab, the cursor on it, each template's use count.
+    name: 'config, a template',
+    path: () => `/config?tab=templates&t=${need('OSC_E2E_CONFIG_TEMPLATE')}`,
+    ready: (p) =>
+      p
+        .getByRole('list', { name: 'Templates in this config' })
+        .getByText(/used by/)
+        .first(),
+  },
+  {
+    // Save's review after an edit: the wide dialog with the diff. Nothing is applied.
+    name: 'the config review',
+    path: () => '/config',
+    open: async (p) => {
+      const box = p.getByRole('textbox', { name: 'Config YAML' });
+      await box.click();
+      await p.keyboard.press('ControlOrMeta+End');
+      await p.keyboard.type('\n# a11y');
+      await p.getByRole('button', { name: 'Save', exact: true }).click();
+    },
+    ready: (p) => p.getByRole('dialog', { name: 'Review the save' }).locator('.cm-mergeView'),
+  },
   { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
   { name: 'webhooks', path: () => '/webhooks', ready: (p) => p.getByRole('heading', { level: 1, name: 'Webhooks' }) },
   { name: 'metrics', path: () => '/metrics', ready: (p) => p.getByRole('heading', { level: 1, name: 'Metrics' }) },

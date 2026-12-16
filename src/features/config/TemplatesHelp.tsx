@@ -1,5 +1,8 @@
+import { useId } from 'react';
 import { X13_UNITS } from '../../lib/x13';
 import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/icons';
+import type { TemplateUse } from './Editor';
 import type { OutlineItem } from './outline';
 
 /**
@@ -11,21 +14,52 @@ import type { OutlineItem } from './outline';
 /** X13_UNITS writes a unit with no off value (inputs) as 'none'; '' is read the same way. */
 const noOff = (off: string) => off === '' || off === 'none';
 
-export function TemplatesHelp({ templates, onJump }: { templates: OutlineItem[]; onJump(from: number): void }) {
+/** "used by 3 streams, 1 of them runtime", from the stored streams (GET /streams), not the text. */
+function usedBy(u: TemplateUse | undefined): string {
+  if (u === undefined || u.streams === 0) return 'used by no stream';
+  const n = u.streams === 1 ? 'used by 1 stream' : `used by ${u.streams} streams`;
+  return u.runtime === 0 ? n : `${n}, ${u.runtime} of them runtime`;
+}
+
+export function TemplatesHelp({
+  templates,
+  usage,
+  missing,
+  onJump,
+}: {
+  templates: OutlineItem[];
+  /** Streams per template name; absent until GET /streams is read. */
+  usage?: ReadonlyMap<string, TemplateUse>;
+  /** A template a link asked for (?t=) that the text does not have. */
+  missing?: string;
+  onJump(from: number): void;
+}) {
+  const titleId = useId();
   return (
     <div className="cfg-help">
-      <h3 className="cfg-side-title">Templates in this config</h3>
+      {missing !== undefined && (
+        <div className="alert banner" data-tone="warn" role="status">
+          <Icon name="warn" />
+          <p>
+            This config has no template named <span className="mono">{missing}</span>.
+          </p>
+        </div>
+      )}
+      <h3 className="cfg-side-title" id={titleId}>
+        Templates in this config
+      </h3>
       {templates.length === 0 ? (
         <p className="page-note">
           None. Add a <code className="mono">templates:</code> list to the config text.
         </p>
       ) : (
-        <ul className="cfg-jumps">
+        <ul className="cfg-jumps" aria-labelledby={titleId}>
           {templates.map((t) => (
             <li key={`${t.label}@${t.from}`}>
-              <Button variant="quiet" className="btn--compact cfg-jump" onClick={() => onJump(t.from)}>
+              <Button size="sm" variant="quiet" className="cfg-jump" onClick={() => onJump(t.from)}>
                 <span className="mono">{t.label}</span>
               </Button>
+              {usage !== undefined && <span className="cfg-used">{usedBy(usage.get(t.label))}</span>}
             </li>
           ))}
         </ul>
@@ -37,13 +71,23 @@ export function TemplatesHelp({ templates, onJump }: { templates: OutlineItem[];
         whole, unless it writes that unit itself. Write a unit's off value to turn an inherited unit off. A stream's
         page shows what it runs beside what it writes.
       </p>
-      <div className="cfg-warn" role="note">
+      <div className="alert banner" data-tone="warn" role="note">
+        <Icon name="warn" />
         <p>
           <strong>outputs is one unit.</strong> A stream that writes its own outputs replaces all of the template's: its
           switches, push targets, play_auth and srt_passphrase. Under a protected template, such a stream plays without
           a token unless it sets play_auth itself.
         </p>
       </div>
+      <h3 className="cfg-side-title">Auto-publish</h3>
+      <p>
+        A template with prefixes takes publishes: a publish to <code className="mono">prefix/name</code> makes a runtime
+        stream from the template, named after the path with <code className="mono">-</code> for each{' '}
+        <code className="mono">/</code>. Its inputs are one <code className="mono">publish://</code> input. With{' '}
+        <code className="mono">publish_auth: true</code> such a publish needs a publish token, which needs{' '}
+        <code className="mono">sessions.token_secret</code>; without it, anyone who can reach the server can publish
+        there, up to <code className="mono">max_streams</code> at once.
+      </p>
       <table className="table cfg-units">
         <caption className="visually-hidden">Units a stream inherits from its template, and their off values</caption>
         <thead>

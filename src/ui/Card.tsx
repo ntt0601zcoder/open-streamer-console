@@ -5,6 +5,7 @@ import { type ReactNode, type Ref, useId } from 'react';
  * reader can jump between a page's cards. flush leaves out .card-body, for
  * a card-table table or tabs that run to the card's edges. focusableTitle
  * lets a jump focus the title (tabIndex -1), and titleRef reaches it.
+ * footer goes in .card-footer, under the body.
  */
 export function Card({
   title,
@@ -16,6 +17,7 @@ export function Card({
   id,
   titleRef,
   focusableTitle = false,
+  footer,
   children,
 }: {
   title?: ReactNode;
@@ -27,6 +29,7 @@ export function Card({
   id?: string;
   titleRef?: Ref<HTMLHeadingElement>;
   focusableTitle?: boolean;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -52,6 +55,7 @@ export function Card({
         </div>
       )}
       {flush ? children : <div className="card-body">{children}</div>}
+      {footer !== undefined && <div className="card-footer">{footer}</div>}
     </section>
   );
 }

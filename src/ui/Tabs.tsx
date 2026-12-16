@@ -22,7 +22,7 @@ export function Tabs({
   tabs: Tab[];
   selected?: string;
   onSelect?(id: string): void;
-  /** In a card's header: Tabler's card-header-tabs. */
+  /** In a card: Tabler's card-header-tabs, inside a .card-header. */
   inCard?: boolean;
 }) {
   const base = useId();
@@ -50,38 +50,41 @@ export function Tabs({
   };
 
   const active = tabs.find((t) => t.id === current) ?? tabs[0];
+  const tablist = (
+    <div
+      className={inCard ? 'nav nav-tabs card-header-tabs tablist' : 'nav nav-tabs tablist'}
+      role="tablist"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+    >
+      {tabs.map((t) => {
+        const on = t.id === active?.id;
+        return (
+          <button
+            key={t.id}
+            ref={(el) => {
+              if (el === null) refs.current.delete(t.id);
+              else refs.current.set(t.id, el);
+            }}
+            type="button"
+            role="tab"
+            id={`${base}-tab-${t.id}`}
+            aria-selected={on}
+            // Only the selected panel exists, so only its tab points at one.
+            aria-controls={on ? `${base}-panel-${t.id}` : undefined}
+            tabIndex={on ? 0 : -1}
+            className={on ? 'nav-link active' : 'nav-link'}
+            onClick={() => choose(t.id, false)}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
   return (
     <div className="tabs">
-      <div
-        className={inCard ? 'nav nav-tabs card-header-tabs tablist' : 'nav nav-tabs tablist'}
-        role="tablist"
-        aria-label={label}
-        onKeyDown={onKeyDown}
-      >
-        {tabs.map((t) => {
-          const on = t.id === active?.id;
-          return (
-            <button
-              key={t.id}
-              ref={(el) => {
-                if (el === null) refs.current.delete(t.id);
-                else refs.current.set(t.id, el);
-              }}
-              type="button"
-              role="tab"
-              id={`${base}-tab-${t.id}`}
-              aria-selected={on}
-              // Only the selected panel exists, so only its tab points at one.
-              aria-controls={on ? `${base}-panel-${t.id}` : undefined}
-              tabIndex={on ? 0 : -1}
-              className={on ? 'nav-link active' : 'nav-link'}
-              onClick={() => choose(t.id, false)}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {inCard ? <div className="card-header">{tablist}</div> : tablist}
       {active !== undefined && (
         <div
           className="tabpanel"

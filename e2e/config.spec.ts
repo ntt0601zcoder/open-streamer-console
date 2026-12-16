@@ -78,17 +78,62 @@ test("an edit of template cfg's outputs, reviewed and applied, lists the stream'
   const next = was === 'false' ? 'true' : 'false';
   await retypeEnd(page, was.length, next);
   await expect(line).toHaveText(new RegExp(`^\\s*dash: ${next}$`));
-  await expect(page.getByText('Edits not applied')).toBeVisible();
+  await expect(page.getByText(`Unsaved changes in template ${cfg()}`)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Review changes' }).click();
+  // Save's first press only opens the review; the second, Apply, sends one PUT.
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && isConfig(r.url())) sent.push(r.url());
+  });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review the save' });
+  await expect(review).toBeVisible();
+  await expect(review).toContainText('Nothing is sent until you press Apply.');
+  await expect(review.getByText(`template ${cfg()}`, { exact: true })).toBeVisible();
+  await expect(review.locator('.cm-mergeView')).toBeVisible();
+  // The diff opens at the change, however far down the text it is.
+  await expect(review.locator('.cm-changedLine').filter({ hasText: `dash: ${next}` })).toBeInViewport();
+  expect(sent).toHaveLength(0);
   const put = page.waitForResponse((r) => r.request().method() === 'PUT' && isConfig(r.url()));
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await review.getByRole('button', { name: 'Apply', exact: true }).click();
   expect((await put).status()).toBe(200);
   const result = page.getByRole('region', { name: 'Applied' });
   await expect(result).toBeVisible({ timeout: 20_000 });
+  await expect(review).toBeHidden();
   const row = result.getByRole('row').filter({ hasText: streams.config() });
   await expect(row).toContainText('outputs');
-  await expect(page.getByText('No edits')).toBeVisible();
+  await expect(page.getByText('No unsaved changes')).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+test('Save with no edit says Nothing to save. and sends nothing', async ({ page }) => {
+  await openConfig(page);
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && isConfig(r.url())) sent.push(r.url());
+  });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing to save.' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+});
+
+test("a stream's template link opens the Templates tab on that template, with its use count", async ({ page }) => {
+  await go(page, `/streams/${streams.config()}`);
+  await page.getByRole('link', { name: cfg(), exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Config' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#/config\\?tab=templates&t=${cfg()}$`));
+  await expect(page.getByRole('tab', { name: 'Templates' })).toHaveAttribute('aria-selected', 'true');
+  // The cursor is on the template's entry.
+  await expect(activeLine(page)).toHaveText(new RegExp(`^\\s*- name: ${cfg()}$`), { timeout: 20_000 });
+  const item = page
+    .getByRole('list', { name: 'Templates in this config' })
+    .getByRole('listitem')
+    .filter({
+      has: page.getByRole('button', { name: cfg(), exact: true }),
+    });
+  await expect(item).toContainText(/used by \d+ streams?/);
+  await expect(item).not.toContainText('used by no stream');
 });
 
 test('an invalid edit is refused with the 422 errors', async ({ page }) => {
@@ -98,16 +143,20 @@ test('an invalid edit is refused with the 422 errors', async ({ page }) => {
   const line = await seek(page, /^\s*hls: true$/, 'hls: true');
   await retypeEnd(page, 'true'.length, 'maybe');
   await expect(line).toHaveText(/^\s*hls: maybe$/);
-  await page.getByRole('button', { name: 'Review changes' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review the save' });
   const put = page.waitForResponse((r) => r.request().method() === 'PUT' && isConfig(r.url()));
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await review.getByRole('button', { name: 'Apply', exact: true }).click();
   expect((await put).status()).toBe(422);
+  // Back in the editor: the errors listed, and the lines they name marked in the text.
+  await expect(review).toBeHidden();
   const refusal = page.getByRole('alert').filter({ hasText: 'Not applied:' });
   await expect(refusal).toBeVisible({ timeout: 20_000 });
   await expect(refusal.getByRole('listitem').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Back to editing' }).click();
-  await page.getByRole('button', { name: 'Undo all edits' }).click();
-  await expect(page.getByText('No edits')).toBeVisible();
+  await expect(page.locator('.cm-refusedLine').first()).toBeAttached();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByText('No unsaved changes')).toBeVisible();
+  await expect(refusal).toBeHidden();
 });
 
 test('secrets show xxxxx', async ({ page, otherEditor }) => {

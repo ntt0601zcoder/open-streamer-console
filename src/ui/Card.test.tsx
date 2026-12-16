@@ -40,6 +40,17 @@ describe('Card', () => {
     expect(card?.querySelector(':scope > table.card-table')).not.toBeNull();
   });
 
+  it('a footer goes in .card-footer, after the body', () => {
+    const { container } = render(
+      <Card title="Config" footer={<span>No unsaved changes</span>}>
+        <p>Text</p>
+      </Card>,
+    );
+    const footer = container.querySelector('.card > .card-footer');
+    expect(footer).toHaveTextContent('No unsaved changes');
+    expect(footer?.previousElementSibling).toHaveClass('card-body');
+  });
+
   it('level 3 makes an h3', () => {
     render(
       <Card title="Ingest" level={3}>

@@ -32,6 +32,11 @@ follow `vMAJOR.MINOR.PATCH`.
   only once the player gives up, not while it reconnects. The live bar names the quality hls.js picked (`Auto · 720p`); the DVR bar
   shows the time under the mouse, and a seek on a stream still recording
   never lands in the 8 s retention is about to prune.
+- **Config:** **Open a file…** loads a local YAML file into the editor
+  (nothing is sent until you save and apply). A stream's template link
+  opens the Templates tab on that template, and each template says how many
+  streams use it. The Templates tab also explains prefixes and
+  `publish_auth`.
 - **Disable/Enable** on the stream page, an uptime badge, input dots and
   track chips.
 - **Streams** and the stream page show the last error with the part it
@@ -59,6 +64,12 @@ follow `vMAJOR.MINOR.PATCH`.
 - **Streams** shows a thumbnail, the state and the protocols of each stream.
 - **The stream page** shows the whole configuration as read-only cards;
   editing moves to its own page behind **Edit**.
+- **Config** editor in Tabler cards, its colours following the theme. Save
+  works as in the stream editor: it says `Nothing to save.` when nothing
+  changed, otherwise it opens a review with what changes and a diff, and
+  nothing is sent until **Apply**. A refusal lists the server's errors and
+  marks their lines in the text. While the file on the server's disk is
+  newer, Save is off with the reason beside it.
 
 ## v2.0.0 (2026-12-14)
 

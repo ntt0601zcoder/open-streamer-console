@@ -10,6 +10,8 @@ export interface CodeEditorProps {
   readOnly?: boolean;
   /** Receives the EditorView once it exists (cursor moves, the syntax tree). */
   onView?(view: EditorView): void;
+  /** Offsets in value whose lines are marked as refused (cm-refusedLine), such as a 422's lines. */
+  marks?: readonly number[];
 }
 
 // CodeMirror loads lazily (R-CN14's budget): only a page that shows an editor fetches it.

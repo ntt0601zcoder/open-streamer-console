@@ -46,6 +46,12 @@ export default function DiffViewImpl({ a, b, aLabel, bLabel, language, onChange 
       },
     });
     merge.current = mv;
+    // Opened at the first change, so a long document's edit is in view without scrolling.
+    const first = mv.chunks[0];
+    if (first !== undefined)
+      mv.b.dispatch({
+        effects: EditorView.scrollIntoView(Math.min(first.fromB, mv.b.state.doc.length), { y: 'center' }),
+      });
     return () => {
       mv.destroy();
       merge.current = null;

@@ -11,7 +11,7 @@ import { EXAMPLE_CONFIG } from '../../test/config';
 import { type FetchCall, headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { APPLIED_TEXT, type ApplyResultDoc } from './ApplyResult';
-import { ConfigEditor } from './Editor';
+import { ConfigEditor, MAX_CONFIG_BYTES } from './Editor';
 
 // CodeMirror loads lazily (waits of up to 5 s) and a test may wait twice: more than the default 5 s.
 vi.setConfig({ testTimeout: 15_000 });
@@ -85,9 +85,13 @@ const EDITED = EXAMPLE_CONFIG.replace('rtmp: true', 'rtmp: false');
 
 async function editAndReview(user: ReturnType<typeof userEvent.setup>, text = EDITED) {
   setText(await editor(), text);
-  await user.click(screen.getByRole('button', { name: 'Review changes' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('dialog', { name: /^(Review the save|Merge with the stored config)$/ });
   await waitFor(() => expect(document.querySelector('.cm-mergeView')).not.toBeNull(), CM_TIMEOUT);
 }
+
+/** The review dialog's Apply. */
+const applyButton = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply' });
 
 beforeEach(async () => {
   await signInAs('editor');
@@ -105,8 +109,9 @@ describe('ConfigEditor', () => {
     renderUi(<ConfigEditor />);
     const v = await editor();
     expect(v.state.doc.toString()).toBe(EXAMPLE_CONFIG);
-    expect(screen.getByText('No edits')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review changes' })).toBeDisabled();
+    expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
     const outline = screen.getByRole('navigation', { name: 'Outline' });
     expect(within(outline).getByRole('button', { name: 'cam4' })).toBeInTheDocument();
     expect(within(outline).getByRole('button', { name: /minter/ })).toHaveTextContent('token');
@@ -123,7 +128,7 @@ describe('ConfigEditor', () => {
     expect(v.state.selection.main.head).toBe(EXAMPLE_CONFIG.indexOf('name: cam4'));
   });
 
-  it('Review changes shows the merge view; Apply sends PUT application/yaml with If-Match', async () => {
+  it('Save opens the review, which sends nothing; Apply sends PUT application/yaml with If-Match', async () => {
     const s = server();
     s.put = (init) => {
       s.text = String(init.body);
@@ -134,13 +139,22 @@ describe('ConfigEditor', () => {
     const user = userEvent.setup();
     renderUi(<ConfigEditor />);
     await editAndReview(user);
-    expect(screen.getByText('Edits not applied')).toBeInTheDocument();
-    expect(screen.getByText('Loaded')).toBeInTheDocument();
-    expect(screen.getByText('Yours')).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes in stream cam4')).toBeInTheDocument();
+    const review = screen.getByRole('dialog', { name: 'Review the save' });
+    expect(review).toHaveTextContent('Nothing is sent until you press Apply.');
+    expect(within(review).getByRole('heading', { name: 'What changes' }).nextElementSibling).toHaveTextContent(
+      'stream cam4',
+    );
+    expect(within(review).getByText('Loaded')).toBeInTheDocument();
+    expect(within(review).getByText('Yours')).toBeInTheDocument();
+    // The review shows what is sent: both sides read-only.
+    await waitFor(() => expect(review.querySelector('[aria-label="Yours"]')).not.toBeNull(), CM_TIMEOUT);
+    expect(review.querySelector('[aria-label="Yours"]')).toHaveAttribute('contenteditable', 'false');
     expect(puts(calls)).toHaveLength(0);
 
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
     await screen.findByRole('region', { name: 'Applied' });
+    expect(screen.queryByRole('dialog')).toBeNull();
     const [put] = puts(calls);
     expect(put?.url).toBe('http://10.0.0.5:8081/api/v1/config');
     expect(headerOf(put?.init ?? {}, 'Content-Type')).toBe('application/yaml');
@@ -153,8 +167,62 @@ describe('ConfigEditor', () => {
 
     // Back in the editor, on the text and ETag the server now has.
     expect((await editor()).state.doc.toString()).toBe(EDITED);
-    expect(screen.getByText('No edits')).toBeInTheDocument();
+    expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
     expect(await screen.findByText('Applied: 1 stream changed.')).toBeInTheDocument();
+  });
+
+  it('Save with no change says Nothing to save. and opens nothing', async () => {
+    const { calls } = serve(server());
+    const user = userEvent.setup();
+    renderUi(<ConfigEditor />);
+    await editor();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Nothing to save.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(puts(calls)).toHaveLength(0);
+    // An edit clears the notice.
+    setText(await editor(), EDITED);
+    expect(screen.queryByText('Nothing to save.')).toBeNull();
+  });
+
+  it('Back to edit closes the review and leaves the draft as it was', async () => {
+    const { calls } = serve(server());
+    const user = userEvent.setup();
+    renderUi(<ConfigEditor />);
+    await editAndReview(user);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Back to edit' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((await editor()).state.doc.toString()).toBe(EDITED);
+    expect(screen.getByText('Unsaved changes in stream cam4')).toBeInTheDocument();
+    expect(puts(calls)).toHaveLength(0);
+    // Focus is back on Save, which opened the review.
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
+  });
+
+  it('Discard changes takes the loaded text back', async () => {
+    serve(server());
+    const user = userEvent.setup();
+    renderUi(<ConfigEditor />);
+    const v = await editor();
+    setText(v, EDITED);
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(v.state.doc.toString()).toBe(EXAMPLE_CONFIG);
+    expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
+  });
+
+  it("a draft over the server's 4 MiB is not saved: the check says why, and an edit clears it", async () => {
+    const { calls } = serve(server());
+    const user = userEvent.setup();
+    renderUi(<ConfigEditor />);
+    const v = await editor();
+    setText(v, `${EXAMPLE_CONFIG}# ${'x'.repeat(MAX_CONFIG_BYTES)}\n`);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Not saved: The config is 4.0 MiB, and the server takes at most 4.0 MiB.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(puts(calls)).toHaveLength(0);
+    setText(v, EDITED);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('apply 412 keeps the edit and offers reload and merge', async () => {
@@ -175,18 +243,23 @@ describe('ConfigEditor', () => {
     const user = userEvent.setup();
     renderUi(<ConfigEditor />);
     await editAndReview(user);
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
 
     const dialog = await screen.findByRole('dialog', { name: 'Changed since you opened it' });
     expect(dialog).toHaveTextContent('your edits are kept');
     expect(within(dialog).getByRole('button', { name: 'Discard my edits and reload' })).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Merge with the stored config' }));
 
-    // The stored text on the left, mine on the right; nothing applied on its own.
-    expect(await screen.findByText('Stored now')).toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent('Anything on the left that is not on the right is undone');
+    // The stored text on the left, mine on the right and editable to merge; nothing applied on its own.
+    const merge = await screen.findByRole('dialog', { name: 'Merge with the stored config' });
+    expect(await within(merge).findByText('Stored now')).toBeInTheDocument();
+    expect(within(merge).getByRole('note')).toHaveTextContent(
+      'Anything on the left that is not on the right is undone',
+    );
+    await waitFor(() => expect(merge.querySelector('[aria-label="Yours"]')).not.toBeNull(), CM_TIMEOUT);
+    expect(merge.querySelector('[aria-label="Yours"]')).toHaveAttribute('contenteditable', 'true');
     expect(puts(calls)).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
     await screen.findByRole('region', { name: 'Applied' });
     const second = puts(calls)[1];
     expect(headerOf(second?.init ?? {}, 'If-Match')).toBe('"v2"');
@@ -204,10 +277,10 @@ describe('ConfigEditor', () => {
     const user = userEvent.setup();
     renderUi(<ConfigEditor />);
     await editAndReview(user);
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
     await user.click(await screen.findByRole('button', { name: 'Discard my edits and reload' }));
     await waitFor(async () => expect((await editor()).state.doc.toString()).toBe(s.text), CM_TIMEOUT);
-    expect(screen.getByText('No edits')).toBeInTheDocument();
+    expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
   });
 
   it('409 config_changed offers Reload from disk with a confirm', async () => {
@@ -218,7 +291,7 @@ describe('ConfigEditor', () => {
     const user = userEvent.setup();
     renderUi(<ConfigEditor />);
     await editAndReview(user);
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
 
     const dialog = await screen.findByRole('dialog', { name: 'The config file changed on disk' });
     await user.click(within(dialog).getByRole('button', { name: 'Reload from disk…' }));
@@ -246,6 +319,11 @@ describe('ConfigEditor', () => {
     expect(await screen.findByText(/The config file changed on the server's disk/)).toBeInTheDocument();
     expect(screen.getByText(/The last reload failed/)).toHaveTextContent('rtsp://xxxxx@h/s');
     expect(document.body.textContent).not.toContain('u:pw');
+    // Save is off while the server takes no edit, with the reason beside it.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' }).previousElementSibling).toHaveTextContent(
+      'Reload from disk first: the file on the server changed.',
+    );
     await user.click(screen.getByRole('button', { name: 'Reload from disk' }));
     const confirm = await screen.findByRole('dialog', { name: 'Reload from disk?' });
     expect(confirm).not.toHaveTextContent('lost');
@@ -273,9 +351,14 @@ describe('ConfigEditor', () => {
     // StrictMode, as the app runs: the editor is built twice when the review closes.
     renderUi(<ConfigEditor />, { strict: true });
     await editAndReview(user);
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
 
+    // Back in the editor: the review is closed, the errors listed, their lines marked.
     const alert = await screen.findByRole('alert');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() =>
+      expect([...document.querySelectorAll('.cm-refusedLine')].map((l) => l.textContent)).toContain('  - name: cam4'),
+    );
     expect(alert).toHaveTextContent('Not applied: the config is invalid');
     expect(alert).not.toHaveTextContent('line numbers may be off');
     const items = within(alert).getAllByRole('listitem');
@@ -314,10 +397,13 @@ describe('ConfigEditor', () => {
     const user = userEvent.setup();
     renderUi(<ConfigEditor />);
     await editAndReview(user);
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('mapping values are not allowed');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(await screen.findByText('internal error')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Any other failure stays in the review, to try again.
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(applyButton());
+    expect(await within(screen.getByRole('dialog')).findByText('internal error')).toBeInTheDocument();
   });
 
   it('the result lists eight-valued outcomes and restart_required (server.api.cors.* among them)', async () => {
@@ -335,7 +421,7 @@ describe('ConfigEditor', () => {
     const user = userEvent.setup();
     renderUi(<ConfigEditor />);
     await editAndReview(user);
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(applyButton());
 
     const region = await screen.findByRole('region', { name: 'Applied' });
     const rows = within(region).getAllByRole('row').slice(1);
@@ -489,7 +575,7 @@ describe('ConfigEditor', () => {
     ).toBeInTheDocument();
     // Kept on the text they were made on: no fresh GET, so an Apply meets the 412 and its merge.
     expect(calls.filter((c) => new URL(c.url).pathname === '/api/v1/config')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Review changes' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('a failed load shows the error with Retry', async () => {
@@ -517,10 +603,112 @@ describe('ConfigEditor', () => {
     expect(await screen.findByText(/without an ETag/)).toBeInTheDocument();
   });
 
+  it('the side tabs are card-header tabs (nav-tabs card-header-tabs) and ?tab still picks the panel', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />, { path: '/config?tab=secrets' });
+    await editor();
+    const list = screen.getByRole('tablist', { name: 'Config tools' });
+    expect(list).toHaveClass('nav', 'nav-tabs', 'card-header-tabs');
+    expect(list.parentElement).toHaveClass('card-header');
+    expect(list.closest('.card')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: 'Secrets' })).toHaveAttribute('aria-selected', 'true');
+    // The editor is a card too: its toolbar in the header, the status in the footer.
+    const card = screen.getByRole('region', { name: 'Config YAML' });
+    expect(within(card).getByRole('button', { name: 'Save' }).closest('.card-header')).not.toBeNull();
+    expect(within(card).getByText('No unsaved changes').closest('.card-footer')).not.toBeNull();
+  });
+
+  it('?tab=templates&t=cams opens Templates with the cursor on cams, leaving the focus alone', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />, { path: '/config?tab=templates&t=cams', strict: true });
+    const v = await editor();
+    expect(screen.getByRole('tab', { name: 'Templates' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(v.state.selection.main.head).toBe(EXAMPLE_CONFIG.indexOf('name: cams')));
+    expect(v.hasFocus).toBe(false);
+    expect(screen.queryByText(/has no template named/)).toBeNull();
+    // A later edit does not jump again.
+    act(() => v.dispatch({ selection: { anchor: 0 } }));
+    setText(v, EDITED);
+    expect(v.state.selection.main.head).not.toBe(EDITED.indexOf('name: cams'));
+  });
+
+  it('?t= naming no template in the text says so', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />, { path: '/config?tab=templates&t=gone' });
+    await editor();
+    expect(await screen.findByText(/This config has no template named/)).toHaveTextContent('gone');
+  });
+
+  it('Templates says how many streams use each, from GET /streams', async () => {
+    const s = server();
+    mockFetch((url, init) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/v1/streams')
+        return json(200, {
+          streams: [{ name: 'cam1', template: 'cams' }, { name: 'cam2', template: 'cams' }, { name: 'lobby' }],
+          runtime: [{ name: 'live-a', template: 'cams', since: '2026-12-07T00:00:00Z' }],
+        });
+      if (path === '/api/v1/config' && (init.method ?? 'GET') === 'GET') return yaml(s.text, s.etag);
+      if (path === '/api/v1/config/status') return json(200, s.status);
+      return json(404, { error: { code: 'not_found', message: 'not found' } });
+    });
+    renderUi(<ConfigEditor />, { path: '/config?tab=templates' });
+    await editor();
+    const list = screen.getByRole('list', { name: 'Templates in this config' });
+    expect(await within(list).findByText('used by 3 streams, 1 of them runtime')).toBeInTheDocument();
+  });
+
+  it('Open a file… puts the file in the draft, sending nothing; with edits open it asks first', async () => {
+    const { calls } = serve(server());
+    const user = userEvent.setup();
+    renderUi(<ConfigEditor />);
+    const v = await editor();
+    const input = screen.getByLabelText('Config file to open') as HTMLInputElement;
+    expect(input).toHaveAttribute('accept', '.yaml,.yml,application/yaml,text/yaml');
+    const fromFile = EXAMPLE_CONFIG.replace('level: info', 'level: debug');
+    await user.upload(input, new File([fromFile.replace(/\n/g, '\r\n')], 'config.yaml', { type: 'application/yaml' }));
+    // Line ends are the editor's own, and the draft is unsaved until Save and Apply.
+    await waitFor(() => expect(v.state.doc.toString()).toBe(fromFile));
+    expect(screen.getByText(/^Unsaved changes in/)).toBeInTheDocument();
+    expect(
+      screen.getByText('The file is in the editor. Nothing is sent until you save and apply.'),
+    ).toBeInTheDocument();
+    expect(puts(calls)).toHaveLength(0);
+
+    // With edits open, another file asks before it replaces them; Cancel keeps them.
+    setText(v, EDITED);
+    await user.upload(input, new File([EXAMPLE_CONFIG], 'other.yaml'));
+    const ask = await screen.findByRole('dialog', { name: 'Replace your edits with the file?' });
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(v.state.doc.toString()).toBe(EDITED);
+    await user.upload(input, new File([fromFile], 'other.yaml'));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Replace your edits with the file?' })).getByRole('button', {
+        name: 'Replace with the file',
+      }),
+    );
+    expect(v.state.doc.toString()).toBe(fromFile);
+    expect(calls.filter((c) => c.init.method === 'PUT')).toHaveLength(0);
+  });
+
+  it("a file over the server's 4 MiB is not opened", async () => {
+    serve(server());
+    const user = userEvent.setup();
+    renderUi(<ConfigEditor />);
+    const v = await editor();
+    const big = new File(['x'], 'big.yaml');
+    Object.defineProperty(big, 'size', { value: MAX_CONFIG_BYTES + 1 });
+    await user.upload(screen.getByLabelText('Config file to open'), big);
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved: The file is 4.0 MiB, and the server takes');
+    expect(v.state.doc.toString()).toBe(EXAMPLE_CONFIG);
+  });
+
   it('the Config page loads the editor lazily', async () => {
     serve(server());
     renderUi(<Config />);
     expect(screen.getByRole('heading', { level: 1, name: 'Config' })).toBeInTheDocument();
+    // Tabler's page header: the Admin pretitle over the title.
+    expect(screen.getByText('Admin')).toHaveClass('page-pretitle');
     expect((await editor()).state.doc.toString()).toBe(EXAMPLE_CONFIG);
   });
 });

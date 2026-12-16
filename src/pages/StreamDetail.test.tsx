@@ -129,7 +129,8 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     await signInAs('editor');
     fakeServer();
     renderUi(<StreamDetail name="cam1" />);
-    expect(await screen.findByRole('link', { name: 'cams' })).toHaveAttribute('href', '/config');
+    // It opens Config's Templates tab with the cursor on that template.
+    expect(await screen.findByRole('link', { name: 'cams' })).toHaveAttribute('href', '/config?tab=templates&t=cams');
     // The thumbnail is read because the resolved stream makes one.
     expect(await screen.findByText('No thumbnail yet.')).toBeInTheDocument();
   });

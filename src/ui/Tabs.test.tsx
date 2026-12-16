@@ -60,7 +60,12 @@ describe('Tabs', () => {
     expect(a).toHaveClass('nav-link', 'active');
     expect(b).toHaveClass('nav-link');
     expect(b).not.toHaveClass('active');
+    expect(list.closest('.card-header')).toBeNull();
     rerender(<Tabs label="Views" tabs={TABS} inCard />);
-    expect(screen.getByRole('tablist', { name: 'Views' })).toHaveClass('nav-tabs', 'card-header-tabs');
+    const inCard = screen.getByRole('tablist', { name: 'Views' });
+    expect(inCard).toHaveClass('nav-tabs', 'card-header-tabs');
+    // Tabler's card-header-tabs sit in a .card-header; the panel follows it as the card's body.
+    expect(inCard.parentElement).toHaveClass('card-header');
+    expect(inCard.parentElement?.nextElementSibling).toBe(screen.getByRole('tabpanel'));
   });
 });

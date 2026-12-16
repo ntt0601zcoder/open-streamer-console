@@ -24,6 +24,17 @@ const THREE: Stream = {
 };
 
 describe('the editor sections', { timeout: 20_000 }, () => {
+  describe('General', () => {
+    it("the template hint's Open Config goes to Config's Templates tab, which lists every template", async () => {
+      await openEditor();
+      const general = region('General');
+      expect(within(general).getByRole('link', { name: 'Open Config' })).toHaveAttribute(
+        'href',
+        '/config?tab=templates',
+      );
+    });
+  });
+
   describe('Inputs', () => {
     it('its controls show the values with the unit mark; an edit sets the draft; a 422 at its path shows on that control', async () => {
       const { srv, u } = await openEditor();

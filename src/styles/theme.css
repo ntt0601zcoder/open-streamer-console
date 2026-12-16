@@ -7,7 +7,8 @@
    The theme is data-bs-theme on <html>, which src/app/theme.ts always
    sets (and data-theme too when pinned). Contrast (WCAG 2.1 AA, R-CN16):
    the lamp colours keep R-CN15's AA values; the --code-* tokens are at
-   least 4.5:1 on the surface; --selection, --row-hover, --change and
+   least 4.5:1 on --tblr-bg-surface, the active line and the selection in
+   both themes (worked out in src/ui/CodeEditor.test.tsx); --selection, --row-hover, --change and
    --change-del are backgrounds that keep the text above 7:1. */
 
 :root {
@@ -31,6 +32,8 @@
   --code-string: #8f3b0a;
   --code-number: #2b6a2f;
   --code-atom: #6a3c9c;
+  --code-keyword: #1f55b0;
+  --code-invalid: #b3122e;
   --selection: #cfe0f7;
   --row-hover: #eef2f1;
   --change: #f6e2b5;
@@ -48,6 +51,8 @@
   --code-string: #f2a679;
   --code-number: #9ed39a;
   --code-atom: #c6a8f5;
+  --code-keyword: #8ab4f8;
+  --code-invalid: #ff97a3;
   --selection: #253d5c;
   --row-hover: #1e2830;
   --change: #4a3a14;

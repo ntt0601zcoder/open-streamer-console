@@ -36,60 +36,71 @@ export function ApplyResult({
   const unchanged = result.streams.filter((s) => s.applied === 'unchanged');
   const restart = result.restart_required;
   return (
-    <section className="cfg-result" aria-label={title}>
-      <div className="cfg-result-head">
-        <h2 className="cfg-result-title">{title}</h2>
-        <Button variant="quiet" className="btn--compact" onClick={onDismiss}>
-          Dismiss
-        </Button>
+    <section className="card cfg-result" aria-label={title}>
+      <div className="card-status-start bg-success" />
+      <div className="card-header">
+        <h2 className="card-title">{title}</h2>
+        <div className="card-actions">
+          <Button size="sm" variant="quiet" onClick={onDismiss}>
+            Dismiss
+          </Button>
+        </div>
       </div>
-      {result.streams.length === 0 && <p>No stream is configured.</p>}
       {changed.length > 0 && (
-        <table className="table cfg-outcomes">
-          <caption className="visually-hidden">Streams the change reached</caption>
-          <thead>
-            <tr>
-              <th scope="col">Stream</th>
-              <th scope="col">Applied as</th>
-              <th scope="col">What happened</th>
-            </tr>
-          </thead>
-          <tbody>
-            {changed.map((s) => (
-              <tr key={s.name}>
-                <td className="mono">{s.name}</td>
-                <td>
-                  <span className="badge" data-applied={s.applied}>
-                    {s.applied}
-                  </span>
-                </td>
-                <td>{APPLIED_TEXT[s.applied]}</td>
+        <div className="table-responsive">
+          <table className="table card-table table-vcenter cfg-outcomes">
+            <caption className="visually-hidden">Streams the change reached</caption>
+            <thead>
+              <tr>
+                <th scope="col">Stream</th>
+                <th scope="col">Applied as</th>
+                <th scope="col">What happened</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {changed.map((s) => (
+                <tr key={s.name}>
+                  <td className="mono">{s.name}</td>
+                  <td>
+                    <span className="badge" data-applied={s.applied}>
+                      {s.applied}
+                    </span>
+                  </td>
+                  <td>{APPLIED_TEXT[s.applied]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-      {unchanged.length > 0 && (
-        <details className="cfg-unchanged">
-          <summary>{unchanged.length === 1 ? '1 stream unchanged' : `${unchanged.length} streams unchanged`}</summary>
-          <p className="mono">{unchanged.map((s) => s.name).join(', ')}</p>
-        </details>
-      )}
-      {restart.length > 0 && (
-        <div className="cfg-restart" role="note">
-          <p>
-            <strong>Needs a restart.</strong> These server keys differ from the running ones and take effect when the
-            server restarts:
-          </p>
-          <ul>
-            {restart.map((k) => (
-              <li key={k} className="mono">
-                {k}
-              </li>
-            ))}
-          </ul>
-          {restart.some(isCors) && (
-            <p>Until then, browsers on other origins keep the cross-origin access the server started with.</p>
+      {(result.streams.length === 0 || unchanged.length > 0 || restart.length > 0) && (
+        <div className="card-body cfg-result-body">
+          {result.streams.length === 0 && <p>No stream is configured.</p>}
+          {unchanged.length > 0 && (
+            <details className="cfg-unchanged">
+              <summary>
+                {unchanged.length === 1 ? '1 stream unchanged' : `${unchanged.length} streams unchanged`}
+              </summary>
+              <p className="mono">{unchanged.map((s) => s.name).join(', ')}</p>
+            </details>
+          )}
+          {restart.length > 0 && (
+            <div className="cfg-restart" role="note">
+              <p>
+                <strong>Needs a restart.</strong> These server keys differ from the running ones and take effect when
+                the server restarts:
+              </p>
+              <ul>
+                {restart.map((k) => (
+                  <li key={k} className="mono">
+                    {k}
+                  </li>
+                ))}
+              </ul>
+              {restart.some(isCors) && (
+                <p>Until then, browsers on other origins keep the cross-origin access the server started with.</p>
+              )}
+            </div>
           )}
         </div>
       )}

@@ -1,20 +1,16 @@
-/* The config editor (Task 18): the text on the left, its tools on the right.
-   Loaded with the editor's chunk. Plain CSS on the tokens (R-CN14, R-CN15). */
+/* The config editor (Task 9): Tabler cards. The text's card on the left
+   (col-lg-8: its toolbar in the header, the status in the footer), the
+   tools' card on the right (col-lg-4: Outline, Users, Templates, Secrets
+   as card-header tabs). Loaded with the editor's chunk. */
 
 .cfg {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
-  grid-template-areas:
-    "notices notices"
-    "main side";
-  gap: var(--space-4) var(--space-5);
-  align-items: start;
+  gap: 1rem;
 }
 
 .cfg-notices {
-  grid-area: notices;
   display: grid;
-  gap: var(--space-2);
+  gap: 0.5rem;
 }
 
 .cfg-notices:empty {
@@ -22,116 +18,131 @@
 }
 
 .cfg-main {
-  grid-area: main;
   display: grid;
-  gap: var(--space-3);
-  min-width: 0;
+  align-content: start;
+  gap: 1rem;
 }
 
 .cfg-main > * {
   /* Grid items grow to their content: CodeMirror's long lines scroll inside the editor instead. */
   min-width: 0;
+  margin-bottom: 0;
 }
 
-.cfg-side {
-  grid-area: side;
-  min-width: 0;
-  position: sticky;
-  top: var(--space-4);
-  max-height: calc(100vh - 2 * var(--space-6));
-  overflow: auto;
+/* The text's card: CodeMirror runs to the card's edges, as tall as the window allows. */
+.cfg-card > .card-header {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
 }
 
-@media (max-width: 1100px) {
-  .cfg {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "notices"
-      "main"
-      "side";
-  }
-
-  .cfg-side {
-    position: static;
-    max-height: none;
-  }
-}
-
-.cfg-toolbar {
-  align-items: center;
-}
-
-.cfg-state .badge[data-dirty="true"] {
-  border-style: solid;
-  border-color: var(--standby);
-  color: var(--standby);
-}
-
-/* A notice about the file: a stripe on the left, as the slate's. */
-.cfg-notice {
+.cfg-card .card-actions {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  max-width: 96ch;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--rule);
-  border-left: var(--slate-stripe) solid var(--standby);
-  border-radius: var(--radius);
-  background: var(--surface);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
-.cfg-notice > .icon {
-  margin-top: 2px;
-  color: var(--standby);
+.cfg-card .editor .cm-editor {
+  height: clamp(420px, calc(100vh - 400px), 1400px);
+  max-height: none;
+  border: 0;
+  border-radius: 0;
 }
 
-.cfg-notice p {
+/* Inside the card the focus ring sits on the editor's own edge, not over the header. */
+.cfg-card .editor .cm-editor.cm-focused {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.cfg-card .editor-loading {
+  padding: 1rem 1.25rem;
+}
+
+.cfg-reason {
+  color: var(--tblr-secondary-color);
+  font-size: var(--fs-12);
+}
+
+.cfg-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  font-size: var(--fs-14);
+}
+
+.cfg-dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: var(--tblr-font-weight-medium);
+}
+
+.cfg-notice-line:empty {
+  display: none;
+}
+
+/* The tools' card: it stays in view beside a long text, and scrolls on its own. */
+@media (min-width: 992px) {
+  .cfg-side {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow: auto;
+  }
+}
+
+.cfg-side .card-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--tblr-bg-surface);
+}
+
+/* The review: what changes and what should happen side by side, the diff under them. */
+.cfg-review-lede {
   margin: 0;
+  color: var(--tblr-secondary-color);
 }
 
-.cfg-warn {
-  display: block;
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: var(--slate-stripe) solid var(--standby);
-  background: var(--surface);
-}
-
-.cfg-warn p {
-  margin: 0;
-}
-
-.cfg-warn .icon {
-  vertical-align: -3px;
-  color: var(--standby);
-}
-
-.cfg-review {
+.cfg-review-grid {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem 1.5rem;
 }
 
-.cfg-review > * {
-  min-width: 0;
+.cfg-review-title {
+  margin: 0 0 0.25rem;
+  font-size: var(--fs-14);
+  font-weight: var(--tblr-font-weight-semibold);
 }
 
-.cfg-review > p {
+.cfg-review-list {
   margin: 0;
+  padding-left: 1rem;
+  font-family: var(--tblr-font-monospace);
+  font-size: var(--fs-14);
+}
+
+.os-dialog--xl .diff .cm-mergeView {
+  max-height: 50vh;
 }
 
 /* The server's refusal: every error, each with its jump. */
 .cfg-errors {
   display: grid;
-  gap: var(--space-1);
+  gap: 0.25rem;
   margin: 0;
-  padding-left: var(--space-4);
+  padding-left: 1rem;
 }
 
 .cfg-errors li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1) var(--space-3);
+  gap: 0.25rem 0.75rem;
 }
 
 .cfg-errors .mono {
@@ -139,32 +150,9 @@
 }
 
 /* The outcome of an apply or a reload. */
-.cfg-result {
+.cfg-result-body {
   display: grid;
-  overflow-x: auto;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--rule);
-  border-left: var(--slate-stripe) solid var(--program);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.cfg-result-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.cfg-result-title {
-  margin: 0;
-  font-size: var(--fs-16);
-}
-
-.cfg-outcomes {
-  width: 100%;
-  border-collapse: collapse;
+  gap: 0.75rem;
 }
 
 .cfg-unchanged summary {
@@ -173,13 +161,13 @@
 }
 
 .cfg-unchanged p {
-  margin: var(--space-1) 0 0;
+  margin: 0.25rem 0 0;
   overflow-wrap: anywhere;
 }
 
 .cfg-restart ul {
-  margin: var(--space-1) 0;
-  padding-left: var(--space-4);
+  margin: 0.25rem 0;
+  padding-left: 1rem;
 }
 
 .cfg-restart p {
@@ -188,8 +176,9 @@
 
 /* The tools: outline, users, templates, secrets. */
 .cfg-side-title {
-  margin: var(--space-4) 0 var(--space-2);
+  margin: 1rem 0 0.5rem;
   font-size: var(--fs-14);
+  font-weight: var(--tblr-font-weight-semibold);
 }
 
 .cfg-side-title:first-child {
@@ -207,51 +196,84 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: 0.5rem;
   width: 100%;
   min-height: var(--target);
-  padding: 2px var(--space-2);
+  padding: 0.125rem 0.5rem;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--tblr-border-radius);
   background: none;
-  color: var(--ink);
+  color: var(--tblr-body-color);
+  font-size: var(--fs-14);
   text-align: left;
 }
 
 .cfg-outline-item:hover {
-  background: var(--row-hover);
+  background: var(--tblr-active-bg, var(--row-hover));
+}
+
+.cfg-outline-item:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.cfg-outline-item .page-note {
+  font-size: var(--fs-12);
 }
 
 .cfg-outline li:not([data-kind="section"]) .cfg-outline-item {
-  padding-left: var(--space-5);
+  padding-left: 1.5rem;
 }
 
 .cfg-outline li[data-kind="section"] .cfg-outline-item {
-  margin-top: var(--space-2);
-  font-weight: 700;
+  margin-top: 0.5rem;
+  color: var(--tblr-secondary-color);
+  font-size: var(--fs-12);
+  font-weight: var(--tblr-font-weight-semibold);
 }
 
 .cfg-outline li[data-kind="section"]:first-child .cfg-outline-item {
   margin-top: 0;
 }
 
+.cfg-jumps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  padding: 0.125rem 0;
+  border-bottom: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.cfg-jumps li:last-child {
+  border-bottom: 0;
+}
+
+/* A jump names a user or a template: it reads as the row's name, in the body colour and size. */
 .cfg-jump {
+  --tblr-btn-color: var(--tblr-body-color);
   justify-content: flex-start;
+  font-size: var(--fs-14);
+}
+
+.cfg-used {
+  color: var(--tblr-secondary-color);
+  font-size: var(--fs-12);
 }
 
 .cfg-users {
   display: grid;
-  gap: var(--space-3);
+  gap: 0.75rem;
 }
 
 .cfg-users-actions {
   display: flex;
-  gap: var(--space-2);
+  gap: 0.5rem;
 }
 
 .cfg-user-table {
-  width: 100%;
-  border-collapse: collapse;
+  margin: 0;
 }
 
 .cfg-user-table th[scope="row"] {
@@ -269,7 +291,7 @@
 
 .cfg-form {
   display: grid;
-  gap: var(--space-3);
+  gap: 0.75rem;
 }
 
 .cfg-form > p {
@@ -284,12 +306,12 @@
 
 .radios--stack {
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 0.25rem;
 }
 
 .cfg-help {
   display: grid;
-  gap: var(--space-3);
+  gap: 0.75rem;
   max-width: 72ch;
 }
 
@@ -300,14 +322,13 @@
 
 .cfg-help-list {
   display: grid;
-  gap: var(--space-2);
+  gap: 0.5rem;
   margin: 0;
-  padding-left: var(--space-4);
+  padding-left: 1rem;
 }
 
 .cfg-units {
-  width: 100%;
-  border-collapse: collapse;
+  margin: 0;
 }
 
 .cfg-units th[scope="row"] {
@@ -320,12 +341,22 @@
 }
 
 .cfg-unit-note {
-  margin: var(--space-1) 0 0;
-  color: var(--muted);
+  margin: 0.25rem 0 0;
+  color: var(--tblr-secondary-color);
   font-size: var(--fs-12);
 }
 
-/* Four tools in a narrow column: the tabs wrap rather than scroll. */
+/* Four tools in a narrow card: the tabs wrap rather than scroll. */
 .cfg-side .tablist {
   flex-wrap: wrap;
+}
+
+/* Banners hold one paragraph beside their icon (kept last: it is the most specific rule for p). */
+.cfg .banner > p {
+  margin: 0;
+}
+
+/* Short literals in the help text stay on one line. */
+.cfg-help p code {
+  white-space: nowrap;
 }

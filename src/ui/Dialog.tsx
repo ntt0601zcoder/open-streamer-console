@@ -18,6 +18,8 @@ export function Dialog(p: {
   children: ReactNode;
   /** The actions row, under the content. */
   footer?: ReactNode;
+  /** xl: a wide dialog, for a side-by-side comparison. */
+  size?: 'xl';
 }) {
   if (!p.open) return null;
   return <OpenDialog {...p} />;
@@ -28,11 +30,13 @@ function OpenDialog({
   title,
   children,
   footer,
+  size,
 }: {
   onClose(): void;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  size?: 'xl';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -86,7 +90,7 @@ function OpenDialog({
   return (
     <dialog
       ref={ref}
-      className="os-dialog"
+      className={size === 'xl' ? 'os-dialog os-dialog--xl' : 'os-dialog'}
       aria-labelledby={titleId}
       aria-modal="true"
       onKeyDown={(e) => {

@@ -43,7 +43,8 @@ export function GeneralSection({ model }: { model: EditorModel }) {
           hint={
             <>
               The units this stream leaves out come from it. Change it on its own: save, then edit the units it gives.
-              The list shows the templates streams use. Config lists them all. <Link href="/config">Open Config</Link>
+              The list shows the templates streams use. Config lists them all.{' '}
+              <Link href="/config?tab=templates">Open Config</Link>
             </>
           }
           error={errAt(model, 'template')}
