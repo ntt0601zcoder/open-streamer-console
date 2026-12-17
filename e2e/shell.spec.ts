@@ -78,3 +78,19 @@ test('the skip link is hidden until focused, then shown at the top', async ({ pa
   expect(after.x + after.width).toBeLessThanOrEqual(vp.width);
   expect(after.y + after.height).toBeLessThanOrEqual(vp.height);
 });
+
+test("the user menu's listener line is a sentence, not upper-cased, with mono ports", async ({ page }) => {
+  await page.getByRole('button', { name: /^User menu/ }).click();
+  const line = page.locator('.menu-listeners');
+  await expect(line).toBeVisible();
+  const looks = await line.evaluate((el) => ({
+    transform: getComputedStyle(el).textTransform,
+    spacing: getComputedStyle(el).letterSpacing,
+    mono: [...el.querySelectorAll('.mono')].map((m) => getComputedStyle(m).fontFamily),
+  }));
+  // Tabler's .dropdown-header upper-cases its text and spaces its letters.
+  expect(looks.transform).toBe('none');
+  expect(looks.spacing).toBe('normal');
+  expect(looks.mono.length).toBeGreaterThan(0);
+  for (const f of looks.mono) expect(f).toContain('JetBrains Mono');
+});

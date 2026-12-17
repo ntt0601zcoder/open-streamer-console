@@ -170,10 +170,20 @@
   margin-top: 0.0625rem;
 }
 
-.menu-listeners {
+.menu-listeners,
+.menu-newer {
   max-width: 15rem;
   margin-top: 0.25rem;
   white-space: normal;
+}
+
+/* Tabler's dropdown header upper-cases its text and spaces its letters;
+   these lines are sentences with machine literals in them. */
+.menu-mismatch,
+.menu-newer,
+.menu-listeners {
+  text-transform: none;
+  letter-spacing: normal;
 }
 
 /* The toggle's mark: the menu holds the words. */
