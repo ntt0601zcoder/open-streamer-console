@@ -151,9 +151,15 @@ describe('Slate', () => {
     });
     renderUi(<Slate session={s} page="Streams" navId="nav" navOpen={false} onNavToggle={noop} onSettings={noop} />);
     await user.click(userMenu());
-    expect(screen.getByText('Media listeners: HTTP 8080, HTTPS 8443, RTMP 1935/live, SRT 9999/live')).toHaveClass(
-      'menu-listeners',
-    );
+    const line = document.querySelector('.menu-listeners');
+    expect(line).toHaveTextContent('Media listeners: HTTP 8080, HTTPS 8443, RTMP 1935/live, SRT 9999/live');
+    // Each port/app is a machine literal, set in the mono face and never upper-cased.
+    expect([...(line?.querySelectorAll('.mono') ?? [])].map((el) => el.textContent)).toEqual([
+      '8080',
+      '8443',
+      '1935/live',
+      '9999/live',
+    ]);
   });
 
   it('with no media listener on, the menu says none', async () => {
@@ -161,7 +167,7 @@ describe('Slate', () => {
     const s = await signInAs('editor', LISTED, { endpoints: {} });
     renderUi(<Slate session={s} page="Streams" navId="nav" navOpen={false} onNavToggle={noop} onSettings={noop} />);
     await user.click(userMenu());
-    expect(screen.getByText('Media listeners: none')).toBeInTheDocument();
+    expect(document.querySelector('.menu-listeners')).toHaveTextContent('Media listeners: none');
   });
 
   it('Settings opens from the menu and focus returns to the menu button', async () => {

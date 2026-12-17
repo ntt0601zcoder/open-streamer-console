@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Fragment, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
 import { PER_TAB_FEED_WARNING, sharedFeed } from '../api/feedHub';
 import { cleartext, type Role, type ServerChoice, type Session, signOut } from '../api/session';
@@ -7,7 +7,7 @@ import { Icon } from '../ui/icons';
 import { Menu } from '../ui/Menu';
 import { requestLeave } from './leaveGuard';
 import { ThemeToggle } from './ThemeToggle';
-import { CONSOLE_VERSION, listenersText, versionsDiffer } from './version';
+import { CONSOLE_VERSION, listenerParts, versionNote } from './version';
 
 /** R-CN7's cleartext warning, judged by the server the password goes to. */
 export const CLEARTEXT_WARNING = 'Not encrypted: your password crosses the network in clear.';
@@ -125,8 +125,11 @@ export function Slate({
 function UserMenu({ session, onSettings }: { session: Session; onSettings(): void }) {
   const [, navigate] = useLocation();
   const chip = ROLE_CHIP[session.role];
-  // A server of another major version may serve an API this console doesn't know (inventory 19).
-  const differ = versionsDiffer(session.version);
+  // A server of another major version may serve an API this console doesn't know (inventory 19); a server
+  // behind the console in the same major may lack what the console calls.
+  const note = versionNote(session.version, CONSOLE_VERSION);
+  const differ = note === 'differ';
+  const listeners = listenerParts(session.endpoints);
 
   const leave = (close: () => void, reason: 'user' | 'switch') => {
     close();
@@ -173,7 +176,20 @@ function UserMenu({ session, onSettings }: { session: Session; onSettings(): voi
                 {`Console ${CONSOLE_VERSION} / Server ${session.version}: versions differ`}
               </span>
             )}
-            <span className="menu-listeners">{`Media listeners: ${listenersText(session.endpoints)}`}</span>
+            {note === 'newer' && (
+              <span className="menu-newer">This console is newer than the server: some actions may not work.</span>
+            )}
+            <span className="menu-listeners">
+              Media listeners:{' '}
+              {listeners.length === 0
+                ? 'none'
+                : listeners.map((p, i) => (
+                    <Fragment key={p.label}>
+                      {i > 0 && ', '}
+                      {p.label} <span className="mono">{p.value}</span>
+                    </Fragment>
+                  ))}
+            </span>
           </div>
           {!sharedFeed() && <p className="menu-feed">{PER_TAB_FEED_WARNING}</p>}
           <div className="dropdown-divider" />

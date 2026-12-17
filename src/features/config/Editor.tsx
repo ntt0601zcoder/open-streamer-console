@@ -803,7 +803,8 @@ function OutlinePanel({
     <div className="alert banner" data-tone="warn" role="status">
       <Icon name="warn" />
       <p>
-        This config has no <span className="mono">{missing}</span> section yet.
+        This config has no <span className="mono">{missing}</span> section yet. Add a top-level{' '}
+        <span className="mono">{missing}:</span> section here, then Apply.
       </p>
     </div>
   );

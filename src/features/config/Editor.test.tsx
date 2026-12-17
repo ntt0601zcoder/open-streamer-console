@@ -703,7 +703,9 @@ describe('ConfigEditor', () => {
     renderUi(<ConfigEditor />, { path: '/config?section=webhooks' });
     await editor();
     const note = await screen.findByText(/This config has no/);
-    expect(note.closest('[role="status"]')).toHaveTextContent('This config has no webhooks section yet.');
+    expect(note.closest('[role="status"]')).toHaveTextContent(
+      'This config has no webhooks section yet. Add a top-level webhooks: section here, then Apply.',
+    );
   });
 
   it('?t= naming no template in the text says so', async () => {

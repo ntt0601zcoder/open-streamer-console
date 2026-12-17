@@ -138,6 +138,13 @@ describe('Webhooks', () => {
       expect(lamp?.querySelector('svg')).toHaveAttribute('data-shape', shape);
       expect(lamp?.querySelector('.lamp-word')).toHaveTextContent(word);
     }
+    // A date never breaks at its hyphens: each is a nowrap <time> with its machine value.
+    const delivered = row('ops').querySelector('.wh-state time');
+    expect(delivered).toHaveClass('nowrap');
+    expect(delivered).toHaveAttribute('dateTime', '2026-12-07T08:00:00Z');
+    const failed = row('ops').querySelector('.wh-error time');
+    expect(failed).toHaveClass('nowrap');
+    expect(failed).toHaveAttribute('dateTime', '2026-12-07T09:00:00Z');
     // The bus's counters are small stat cards.
     const bus = screen.getByRole('region', { name: 'Event bus' });
     expect(within(bus).getByText('Events published').closest('.card')).not.toBeNull();

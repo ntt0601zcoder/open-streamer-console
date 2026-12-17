@@ -66,6 +66,11 @@ dialog::backdrop {
   font-size: 0.95em;
 }
 
+/* A value that must not break inside, such as a date at its hyphens. */
+.nowrap {
+  white-space: nowrap;
+}
+
 /* Figures that line up in a column. */
 .num {
   font-variant-numeric: tabular-nums;

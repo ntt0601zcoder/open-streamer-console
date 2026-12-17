@@ -271,7 +271,12 @@ export function Webhooks() {
                         <td className="wh-state">
                           <StateCell state={stateOf(t)} />
                           {t.last_delivered_at !== undefined && (
-                            <span className="wh-sub">Last delivered {formatDateTime(t.last_delivered_at)}</span>
+                            <span className="wh-sub">
+                              Last delivered{' '}
+                              <time className="nowrap" dateTime={t.last_delivered_at}>
+                                {formatDateTime(t.last_delivered_at)}
+                              </time>
+                            </span>
                           )}
                         </td>
                         <td className="num">{formatCount(t.queued)}</td>
@@ -285,7 +290,11 @@ export function Webhooks() {
                             <>
                               {redactText(t.last_error)}
                               {t.last_error_at !== undefined && (
-                                <span className="wh-sub">{formatDateTime(t.last_error_at)}</span>
+                                <span className="wh-sub">
+                                  <time className="nowrap" dateTime={t.last_error_at}>
+                                    {formatDateTime(t.last_error_at)}
+                                  </time>
+                                </span>
                               )}
                             </>
                           )}
