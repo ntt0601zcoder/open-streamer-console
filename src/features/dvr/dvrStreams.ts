@@ -1,5 +1,5 @@
 import type { Status, StreamList } from '../../api/queries';
-import type { MetricFamily } from '../metrics/parse';
+import { type MetricFamily, parseMetrics } from '../metrics/parse';
 import { nameOrder } from '../streams/rows';
 
 /** One series per open recording, labelled stream (server internal/dvr/collect.go). */
@@ -36,6 +36,22 @@ export function recordingNow(families: MetricFamily[] | null): Set<string> {
   const out = new Set<string>();
   for (const [name, v] of byStream(families, DVR_RECORDING_FAMILY)) if (v === 1) out.add(name);
   return out;
+}
+
+/**
+ * recordingNow of a whole /metrics text, parsing only DVR_RECORDING_FAMILY's
+ * sample lines: the Streams page reads /metrics each minute for REC alone,
+ * so the rest of the exposition is skipped, not parsed.
+ */
+export function recordingFromText(text: string): Set<string> {
+  const mine: string[] = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line.startsWith(DVR_RECORDING_FAMILY)) continue;
+    const next = line.charAt(DVR_RECORDING_FAMILY.length);
+    if (next === '{' || next === ' ' || next === '\t') mine.push(line);
+  }
+  return mine.length === 0 ? new Set() : recordingNow(parseMetrics(mine.join('\n')));
 }
 
 /**

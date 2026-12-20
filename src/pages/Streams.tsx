@@ -2,8 +2,7 @@ import { type JSX, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'wouter';
 import { useMetricsText, useStatuses, useStreams } from '../api/queries';
 import { useCan } from '../app/useCan';
-import { recordingNow } from '../features/dvr/dvrStreams';
-import { parseMetrics } from '../features/metrics/parse';
+import { recordingFromText } from '../features/dvr/dvrStreams';
 import { useInputMemos } from '../features/streams/health';
 import { buildRows, needsAttention, type StreamRow } from '../features/streams/rows';
 import { type StreamsView, StreamTable } from '../features/streams/StreamTable';
@@ -59,7 +58,7 @@ export function Streams() {
     [setParams],
   );
   const recording = useMemo(
-    () => (typeof metrics.data === 'string' ? recordingNow(parseMetrics(metrics.data)) : NONE),
+    () => (typeof metrics.data === 'string' ? recordingFromText(metrics.data) : NONE),
     [metrics.data],
   );
   // Each read is noted in the input memory the stream page shares (health.ts), with its time,

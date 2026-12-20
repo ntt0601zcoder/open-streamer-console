@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { status, streamList } from '../../test/streams';
 import { parseMetrics } from '../metrics/parse';
-import { DVR_FAMILY, DVR_RECORDING_FAMILY, dvrRows, recordingNow } from './dvrStreams';
+import { DVR_FAMILY, DVR_RECORDING_FAMILY, dvrRows, recordingFromText, recordingNow } from './dvrStreams';
 
 /** An exposition with one open recording per name: bytes always, the recording gauge when given. */
 function recordings(open: Record<string, 0 | 1 | undefined>) {
@@ -104,5 +104,27 @@ describe('recordingNow', () => {
     );
     expect([...recordingNow(families)]).toEqual(['cam1']);
     expect(recordingNow(null).size).toBe(0);
+  });
+});
+
+describe('recordingFromText', () => {
+  it("reads only the recording family's lines of a whole exposition", () => {
+    const text = [
+      '# HELP openstreamer_dvr_bytes Bytes on disk.',
+      '# TYPE openstreamer_dvr_bytes gauge',
+      'openstreamer_dvr_bytes{stream="cam1"} 1024',
+      '# HELP openstreamer_dvr_recording Recording now.',
+      '# TYPE openstreamer_dvr_recording gauge',
+      'openstreamer_dvr_recording{stream="cam1"} 1',
+      'openstreamer_dvr_recording{stream="cam2"} 0',
+      '  openstreamer_dvr_recording{stream="cam3"} 1',
+      // A longer name that starts the same is another family.
+      'openstreamer_dvr_recording_seconds{stream="cam4"} 1',
+      'openstreamer_dvr_recording_seconds_total{stream="cam5"} 1',
+      'process_cpu_seconds_total 12',
+      '',
+    ].join('\r\n');
+    expect([...recordingFromText(text)].sort()).toEqual(['cam1', 'cam3']);
+    expect(recordingFromText('').size).toBe(0);
   });
 });

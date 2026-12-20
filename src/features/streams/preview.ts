@@ -26,7 +26,7 @@ export function previewMode(o: { autoplay: boolean; canHover: boolean; reducedMo
 
 /** Whether the stream's outputs need a play token (its status's play_auth). */
 export function isProtected(r: StreamRow): boolean {
-  return (r.status?.outputs as { play_auth?: boolean } | undefined)?.play_auth === true;
+  return r.status?.outputs.play_auth === true;
 }
 
 /**

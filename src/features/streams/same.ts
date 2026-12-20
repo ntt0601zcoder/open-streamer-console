@@ -1,4 +1,5 @@
 import type { Status } from '../../api/queries';
+import { isProtected } from './preview';
 import type { StreamRow } from './rows';
 
 /**
@@ -38,7 +39,6 @@ function sameStatus(a: Status | undefined, b: Status | undefined): boolean {
 
 type StatusTrack = Status['tracks'][number];
 const sameTrack = (a: StatusTrack, b: StatusTrack) => a.track === b.track && a.kind === b.kind && a.codec === b.codec;
-const playAuth = (r: StreamRow) => (r.status?.outputs as { play_auth?: boolean } | undefined)?.play_auth === true;
 
 /** Whether two rows draw the same, in the list and in the grid (whose cards also show tracks and play_auth). */
 export function sameRow(a: StreamRow, b: StreamRow): boolean {
@@ -58,7 +58,7 @@ export function sameRow(a: StreamRow, b: StreamRow): boolean {
       a.outputs.every((o, i) => o === b.outputs[i]) &&
       sameStatus(a.status, b.status) &&
       sameList(a.status?.tracks, b.status?.tracks, sameTrack) &&
-      playAuth(a) === playAuth(b) &&
+      isProtected(a) === isProtected(b) &&
       sameList(a.failed, b.failed) &&
       a.health?.label === b.health?.label &&
       a.recording === b.recording &&
