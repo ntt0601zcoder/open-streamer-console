@@ -94,3 +94,18 @@ test("the user menu's listener line is a sentence, not upper-cased, with mono po
   expect(looks.mono.length).toBeGreaterThan(0);
   for (const f of looks.mono) expect(f).toContain('JetBrains Mono');
 });
+
+test("the user menu's version lines keep the versions as written, not upper-cased", async ({ page }) => {
+  await page.getByRole('button', { name: /^User menu/ }).click();
+  const lines = page.locator('.menu-version');
+  await expect(lines).toHaveCount(2);
+  for (const el of await lines.all()) {
+    await expect(el).toBeVisible();
+    const looks = await el.evaluate((e) => ({
+      transform: getComputedStyle(e).textTransform,
+      spacing: getComputedStyle(e).letterSpacing,
+    }));
+    expect(looks.transform).toBe('none');
+    expect(looks.spacing).toBe('normal');
+  }
+});

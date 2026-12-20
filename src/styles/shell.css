@@ -178,7 +178,8 @@
 }
 
 /* Tabler's dropdown header upper-cases its text and spaces its letters;
-   these lines are sentences with machine literals in them. */
+   these lines are versions as written, and sentences with machine literals in them. */
+.menu-version,
 .menu-mismatch,
 .menu-newer,
 .menu-listeners {
