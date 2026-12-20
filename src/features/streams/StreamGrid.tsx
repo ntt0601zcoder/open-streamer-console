@@ -1,10 +1,22 @@
-import { type FocusEvent, type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FocusEvent,
+  type JSX,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { Link } from 'wouter';
 import { useSession } from '../../api/queries';
 import { useCan } from '../../app/useCan';
-import { readPrefs } from '../../lib/prefs';
+import { readPrefs, subscribePrefs } from '../../lib/prefs';
+import { formatCount } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { StatusLamp } from '../../ui/StatusLamp';
+import { useAnnounce } from '../../ui/Toasts';
 import { useMediaQuery } from '../../ui/useMediaQuery';
 import { useNow } from '../../ui/useNow';
 import type { PlayType } from '../play/choose';
@@ -22,6 +34,16 @@ import { sameRow } from './same';
 
 /** How long the pointer rests on a card before it plays: a pass across the grid starts nothing. */
 export const HOVER_MS = 250;
+/**
+ * How long keyboard focus rests on one element of a card before it plays.
+ * Each move of focus restarts the wait, so a Tab pass across the grid
+ * opens no viewer session (an HLS or DASH one would last until the
+ * server's idle timeout).
+ */
+export const FOCUS_MS = 600;
+
+/** Watches el on the grid's one IntersectionObserver; returns the unwatch. */
+type Observe = (el: Element, onScreen: (on: boolean) => void) => () => void;
 
 type Source = { type: PlayType; url: string } | null;
 
@@ -30,11 +52,14 @@ interface CardProps {
   src: Source;
   mode: PreviewMode;
   active: boolean;
+  /** Whether the tab is visible: a hidden tab plays nothing, and a card still pointed at plays again on return. */
+  visible: boolean;
   canEdit: boolean;
   /** A minute tick: the card redraws its relative times then. */
   now: number;
   onStart(name: string): void;
   onStop(name: string): void;
+  observe: Observe;
 }
 
 const sameSrc = (a: Source, b: Source) => a === b || (a !== null && b !== null && a.type === b.type && a.url === b.url);
@@ -46,11 +71,14 @@ const sameSrc = (a: Source, b: Source) => a === b || (a !== null && b !== null &
  * with the same values keeps its elements (sameRow).
  */
 const StreamCard = memo(
-  function StreamCard({ r, src, mode, active, canEdit, onStart, onStop }: CardProps) {
+  function StreamCard({ r, src, mode, active, visible, canEdit, onStart, onStop, observe }: CardProps) {
     const at = new Date();
     const ref = useRef<HTMLLIElement | null>(null);
+    const announce = useAnnounce();
     const [hover, setHover] = useState(false);
     const [focus, setFocus] = useState(false);
+    // Counts focus moves into and within the card: each one restarts FOCUS_MS.
+    const [moves, setMoves] = useState(0);
     const [onScreen, setOnScreen] = useState(true);
     const playable = src !== null;
     const name = r.name;
@@ -58,17 +86,16 @@ const StreamCard = memo(
 
     useEffect(() => {
       const el = ref.current;
-      if (el === null || typeof IntersectionObserver === 'undefined') return;
-      const io = new IntersectionObserver((entries) => {
-        for (const e of entries) if (e.target === el) setOnScreen(e.isIntersecting);
-      });
-      io.observe(el);
-      return () => io.disconnect();
-    }, []);
+      if (el === null) return;
+      return observe(el, setOnScreen);
+    }, [observe]);
 
-    // Hover mode: the card plays while pointed at (after HOVER_MS) or focused, on screen.
-    const want = mode === 'hover' && playable && onScreen && (hover || focus);
-    const delay = focus ? 0 : HOVER_MS;
+    // Hover mode: the card plays while pointed at (after HOVER_MS) or while focus rests in it
+    // (FOCUS_MS on one element), on screen, in a visible tab.
+    const want = mode === 'hover' && playable && onScreen && visible && (hover || focus);
+    const delay = hover ? HOVER_MS : FOCUS_MS;
+    const restart = hover ? 0 : moves;
+    // biome-ignore lint/correctness/useExhaustiveDependencies: restart is a dependency on purpose, so each focus move restarts the wait.
     useEffect(() => {
       if (mode !== 'hover') return;
       if (!want) {
@@ -77,7 +104,7 @@ const StreamCard = memo(
       }
       const t = setTimeout(() => onStart(name), delay);
       return () => clearTimeout(t);
-    }, [mode, want, delay, name, onStart, onStop]);
+    }, [mode, want, delay, restart, name, onStart, onStop]);
 
     // Either mode: a card scrolled away, or no longer playable (stopped, now protected), stops.
     useEffect(() => {
@@ -87,6 +114,7 @@ const StreamCard = memo(
     const onBlur = (e: FocusEvent<HTMLLIElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false);
     };
+    const onFail = useCallback(() => announce(`Couldn't play the preview of ${name}`), [announce, name]);
     const tracks = r.status?.tracks ?? [];
     const locked = isProtected(r);
 
@@ -97,13 +125,20 @@ const StreamCard = memo(
         data-name={name}
         data-previewing={active && playable ? '' : undefined}
         onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        onFocus={() => setFocus(true)}
+        // The pointer leaving stops the card even with focus still in it (a click left it there).
+        onMouseLeave={() => {
+          setHover(false);
+          setFocus(false);
+        }}
+        onFocus={() => {
+          setFocus(true);
+          setMoves((n) => n + 1);
+        }}
         onBlur={onBlur}
       >
         <div className="stream-card-media">
           <RowThumb name={name} size="card" />
-          {active && src !== null && <CardPreview src={src} label={`Live preview of ${name}`} />}
+          {active && src !== null && <CardPreview src={src} label={`Live preview of ${name}`} onFail={onFail} />}
         </div>
         <div className="card-body stream-card-body">
           <div className="stream-card-title">
@@ -113,9 +148,15 @@ const StreamCard = memo(
             {r.kind === 'runtime' && <span className="badge">Runtime</span>}
           </div>
           {r.template !== undefined && <div className="st-sub text-secondary mono">{r.template}</div>}
-          <div className="st-lamps stream-card-state">
-            <StatusLamp state={r.state} />
-            {r.health !== undefined && <HealthBadge health={r.health} />}
+          <div className="stream-card-state">
+            <span className="st-lamps">
+              <StatusLamp state={r.state} />
+              {r.health !== undefined && <HealthBadge health={r.health} />}
+            </span>
+            <span className="stream-card-viewers text-secondary">
+              <Icon name="users" size={14} />
+              {`${formatCount(r.viewers)} ${r.viewers === 1 ? 'viewer' : 'viewers'}`}
+            </span>
           </div>
           {r.status !== undefined && <LastError status={r.status} now={at} compact />}
           {(r.outputs.length > 0 || r.recording === true || locked || tracks.length > 0) && (
@@ -170,7 +211,9 @@ const StreamCard = memo(
     a.now === b.now &&
     a.mode === b.mode &&
     a.active === b.active &&
+    a.visible === b.visible &&
     a.canEdit === b.canEdit &&
+    a.observe === b.observe &&
     a.onStart === b.onStart &&
     a.onStop === b.onStop &&
     sameSrc(a.src, b.src) &&
@@ -183,31 +226,63 @@ const StreamCard = memo(
  * screen gains columns rather than stretching cards.
  *
  * An open stream that is running plays live, muted, in its card (at most
- * one card at a time): while pointed at or focused when Autoplay previews
- * is on, the pointer hovers and no reduced motion is asked for (hover
+ * one card at a time): while pointed at (HOVER_MS) or while keyboard focus
+ * rests in it (FOCUS_MS) when Autoplay previews is on (read live from the
+ * prefs), the pointer hovers and no reduced motion is asked for (hover
  * mode); else only after its Preview button is pressed, which is how a
  * touch screen previews: a tap on Preview, never on the card, so a tap on
  * the name still opens the stream. A protected stream never plays here
  * and never mints a token. A preview stops when the pointer or focus
- * leaves, the card scrolls out of view, or the tab is hidden.
+ * leaves, the card scrolls out of view (one IntersectionObserver for the
+ * grid), or the tab is hidden; a card still pointed at plays again when the
+ * tab is shown. A failed preview is said through the polite region.
  */
 export function StreamGrid({ rows }: { rows: StreamRow[] }): JSX.Element {
   const can = useCan();
   const session = useSession();
   const canHover = useMediaQuery(CAN_HOVER);
   const reducedMotion = useMediaQuery(REDUCED_MOTION);
-  const mode = previewMode({ autoplay: readPrefs().autoplay, canHover, reducedMotion });
+  // Settings' switch applies at once, as does one in another tab.
+  const autoplay = useSyncExternalStore(subscribePrefs, () => readPrefs().autoplay);
+  const mode = previewMode({ autoplay, canHover, reducedMotion });
   const support = useMemo(detectSupport, []);
   const now = useNow(60_000);
   const [previewing, setPreviewing] = useState<string | null>(null);
+  const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
 
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState !== 'visible') setPreviewing(null);
+      const v = document.visibilityState === 'visible';
+      setVisible(v);
+      if (!v) setPreviewing(null);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
+
+  // One IntersectionObserver for every card, made on the first card's watch.
+  const io = useRef<IntersectionObserver | null>(null);
+  const watchers = useRef(new Map<Element, (on: boolean) => void>());
+  const observe = useCallback<Observe>((el, cb) => {
+    if (typeof IntersectionObserver === 'undefined') return () => {};
+    if (io.current === null)
+      io.current = new IntersectionObserver((entries) => {
+        for (const e of entries) watchers.current.get(e.target)?.(e.isIntersecting);
+      });
+    watchers.current.set(el, cb);
+    io.current.observe(el);
+    return () => {
+      watchers.current.delete(el);
+      io.current?.unobserve(el);
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      io.current?.disconnect();
+      io.current = null;
+    },
+    [],
+  );
 
   const onStart = useCallback((name: string) => setPreviewing(name), []);
   const onStop = useCallback((name: string) => setPreviewing((p) => (p === name ? null : p)), []);
@@ -230,10 +305,12 @@ export function StreamGrid({ rows }: { rows: StreamRow[] }): JSX.Element {
           src={where === null ? null : previewSource(r, where)}
           mode={mode}
           active={previewing === r.name}
+          visible={visible}
           canEdit={can.write}
           now={now}
           onStart={onStart}
           onStop={onStop}
+          observe={observe}
         />
       ))}
     </ul>

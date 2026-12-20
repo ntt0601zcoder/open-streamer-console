@@ -4,7 +4,8 @@ import { expect, go, streams, test } from './fixtures';
 /**
  * The Streams grid (2026-12-20; v1 inventory item 4): a List / Grid switch
  * kept in the URL, a card per stream, and an open stream that plays live,
- * muted, in its card while pointed at or focused. A protected stream never
+ * muted, in its card while pointed at or while focus rests in it (a Tab
+ * pass opens no media). A protected stream never
  * plays there and no token is asked for. With reduced motion, or on a
  * touch screen, only the card's Preview button plays it.
  *
@@ -44,6 +45,7 @@ test('List / Grid: the grid is kept in the URL, a card per stream, the counts in
   const open = card(page, streams.open());
   await expect(open.getByRole('link', { name: streams.open(), exact: true })).toBeVisible();
   await expect(open.getByRole('link', { name: `Edit ${streams.open()}` })).toBeVisible();
+  await expect(open.locator('.stream-card-viewers')).toHaveText(/^\d+ viewers?$/);
   const counts = page.getByRole('list', { name: 'Stream counts' });
   await expect(counts.getByRole('listitem')).toHaveCount(3);
   await expect(counts).toContainText('running');
@@ -74,6 +76,43 @@ test('keyboard focus in the open card plays it; focus leaving the card stops it'
   await previewPlays(c, name);
   await page.getByRole('searchbox', { name: 'Filter streams' }).focus();
   await expect(c.locator('video')).toHaveCount(0);
+});
+
+test('a Tab pass across the cards opens no media: focus has to rest in a card first', async ({ page }) => {
+  const c = await runningCard(page, streams.open());
+  // A session exists only once media is asked for: no /live/ request, no session.
+  let media = 0;
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname.startsWith('/live/')) media++;
+  });
+  await page.getByRole('searchbox', { name: 'Filter streams' }).focus();
+  // State, Kind and the View switch, then every link of every card, a key every 150 ms.
+  const stops = 3 + (await page.locator('.stream-card a').count());
+  for (let i = 0; i < stops; i++) {
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(150);
+  }
+  await page.getByRole('searchbox', { name: 'Filter streams' }).focus();
+  await page.waitForTimeout(1_500);
+  await expect(page.locator('.stream-card video')).toHaveCount(0);
+  await expect(c).not.toHaveAttribute('data-previewing', '');
+  expect(media).toBe(0);
+});
+
+test('switching the view keeps the focus on the View switch, by arrow keys and by click', async ({ page }) => {
+  await go(page, '/streams?view=list');
+  const view = page.getByRole('radiogroup', { name: 'View' });
+  await expect(page.getByRole('table', { name: 'Streams' })).toBeVisible();
+  await view.getByRole('radio', { name: 'List' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('list', { name: 'Streams' })).toBeVisible();
+  await expect(view.getByRole('radio', { name: 'Grid' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('table', { name: 'Streams' })).toBeVisible();
+  await expect(view.getByRole('radio', { name: 'List' })).toBeFocused();
+  await view.getByRole('radio', { name: 'Grid' }).click();
+  await expect(page.getByRole('list', { name: 'Streams' })).toBeVisible();
+  await expect(view.getByRole('radio', { name: 'Grid' })).toBeFocused();
 });
 
 test('the protected stream never plays in the grid, and no token is asked for', async ({ page }) => {

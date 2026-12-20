@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useEffect, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import { chooseEngine, detectSupport, type PlayType } from '../play/choose';
 import { type Fail, type Handle, startDash, startHls, startHttpTs } from '../play/engines';
 
@@ -12,12 +12,23 @@ const none = () => null;
  * card's thumbnail, shown once its picture plays. It reuses the player's
  * engines (engines.ts), which load hls.js, dash.js or mpegts.js only now,
  * and only ever gets an open stream's URL (previewSource): no token. It
- * does not retry: a failure says so and the thumbnail stays. Unmounting
+ * does not retry: a failure says so (and onFail is called) and the thumbnail stays. Unmounting
  * stops the engine, so no MediaSource or fetch outlives the hover.
  */
-export function CardPreview({ src, label }: { src: { type: PlayType; url: string }; label: string }): JSX.Element {
+export function CardPreview({
+  src,
+  label,
+  onFail,
+}: {
+  src: { type: PlayType; url: string };
+  label: string;
+  /** Called once a preview gives up, to say so (the card's polite announcement). */
+  onFail?(): void;
+}): JSX.Element {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [phase, setPhase] = useState<Phase>('connecting');
+  const failed = useRef(onFail);
+  failed.current = onFail;
 
   // Muted as a property before any engine attaches, so the first play() is allowed.
   const ref = useCallback((v: HTMLVideoElement | null) => {
@@ -35,10 +46,13 @@ export function CardPreview({ src, label }: { src: { type: PlayType; url: string
     setPhase('connecting');
     const ac = new AbortController();
     let handle: Handle | null = null;
+    let gaveUp = false;
     const fail: Fail = () => {
-      if (ac.signal.aborted) return;
+      if (ac.signal.aborted || gaveUp) return;
+      gaveUp = true;
       handle?.stop();
       setPhase('failed');
+      failed.current?.();
     };
     const onPlaying = () => {
       if (!ac.signal.aborted) setPhase('playing');

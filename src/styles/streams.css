@@ -365,10 +365,12 @@
   color: color-mix(in srgb, var(--os-standby) 85%, #fff);
 }
 
-/* ---- The Streams grid: the filter bar's card, then a card per stream. ---- */
+/* ---- The Streams views: the filter bar's card (with the table in the list), then the grid of cards. ---- */
 
-.streams-grid-view {
+.streams-view {
   display: grid;
+  /* One track that never grows past the page: a wide table scrolls inside its card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--tblr-page-padding, 1rem);
 }
 
@@ -482,8 +484,26 @@
   max-width: 100%;
 }
 
+/* The lamp (with Exhausted or Degraded) at the start, the viewers at the end. */
 .stream-card-state {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+
+.stream-card-state .st-lamps {
+  flex-wrap: wrap;
+}
+
+.stream-card-viewers {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .stream-card .last-error--compact .last-error-text {

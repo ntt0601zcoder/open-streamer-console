@@ -66,13 +66,33 @@ export function readPrefs(): Prefs {
   }
 }
 
-/** Stores the known fields of p; a browser that refuses storage keeps nothing. */
+const listeners = new Set<() => void>();
+
+/** Stores the known fields of p; a browser that refuses storage keeps nothing. Tells subscribePrefs' listeners. */
 export function writePrefs(p: Prefs): void {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(clean(p)));
   } catch {
     // Storage is off or full: the prefs are a convenience.
   }
+  for (const l of [...listeners]) l();
+}
+
+/**
+ * Calls cb after each change of the prefs: a writePrefs in this page, or a
+ * write in another tab of this browser (its storage event). Returns the
+ * unsubscribe. For useSyncExternalStore, with readPrefs for the snapshot.
+ */
+export function subscribePrefs(cb: () => void): () => void {
+  listeners.add(cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === PREFS_KEY || e.key === null) cb();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(cb);
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 /** p with url first among the recent addresses, once, at most MAX_RECENT. */

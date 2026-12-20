@@ -11,7 +11,7 @@ import { status } from '../../test/streams';
 import { CAN_HOVER, REDUCED_MOTION } from './preview';
 import type { StreamRow } from './rows';
 import { buildRows } from './rows';
-import { StreamGrid } from './StreamGrid';
+import { FOCUS_MS, StreamGrid } from './StreamGrid';
 
 vi.mock('hls.js', async () => (await import('../../test/players')).hlsModule);
 vi.mock('hls.js/dist/hls.worker.js?url', () => ({ default: '/assets/hls.worker.js' }));
@@ -201,7 +201,7 @@ describe('StreamGrid', () => {
     expect(engines).toHaveLength(0);
   });
 
-  it('keyboard focus in a card plays it too, and focus leaving the card stops it', async () => {
+  it('keyboard focus that rests in a card plays it, after FOCUS_MS; focus leaving the card stops it', async () => {
     pointer();
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
     mockFetch(() => json(404, {}));
@@ -214,12 +214,105 @@ describe('StreamGrid', () => {
     const user = userEvent.setup();
     await user.tab();
     expect(within(card('cam1')).getByRole('link', { name: 'cam1' })).toHaveFocus();
-    await waitFor(() => expect(running()).toHaveLength(1));
+    // Not at once: focus has to rest first.
+    await new Promise((r) => setTimeout(r, FOCUS_MS / 2));
+    expect(engines).toHaveLength(0);
+    await waitFor(() => expect(running()).toHaveLength(1), { timeout: FOCUS_MS * 3 });
     // Within the card (to Open) it keeps playing.
     await user.tab();
     expect(running()).toHaveLength(1);
     screen.getByRole('button', { name: 'elsewhere' }).focus();
     await waitFor(() => expect(running()).toHaveLength(0));
+  });
+
+  it('a Tab pass across the cards starts nothing: each move within a card restarts the wait', async () => {
+    pointer();
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(
+      <>
+        <StreamGrid rows={rows(open('cam1'), open('cam2'), open('cam3'))} />
+        <button type="button">elsewhere</button>
+      </>,
+    );
+    // Name, Open and Edit in each card, a stop every FOCUS_MS / 2: no card holds focus still for FOCUS_MS.
+    const stops = Array.from(document.querySelectorAll<HTMLElement>('.stream-card a'));
+    expect(stops).toHaveLength(9);
+    for (const el of stops) {
+      act(() => el.focus());
+      await new Promise((r) => setTimeout(r, FOCUS_MS / 2));
+    }
+    act(() => screen.getByRole('button', { name: 'elsewhere' }).focus());
+    await new Promise((r) => setTimeout(r, FOCUS_MS * 1.5));
+    expect(engines).toHaveLength(0);
+  });
+
+  it('the pointer leaving a card stops it even with focus still in it (a click left it there)', async () => {
+    pointer();
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+    const user = userEvent.setup();
+    await user.hover(card('cam1'));
+    act(() => within(card('cam1')).getByRole('link', { name: 'cam1' }).focus());
+    await waitFor(() => expect(running()).toHaveLength(1));
+    await user.unhover(card('cam1'));
+    await waitFor(() => expect(running()).toHaveLength(0));
+    await new Promise((r) => setTimeout(r, FOCUS_MS * 1.5));
+    expect(running()).toHaveLength(0);
+  });
+
+  it('with the pointer still resting on a card, it plays again when the tab is shown again', async () => {
+    pointer();
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+    await userEvent.setup().hover(card('cam1'));
+    await waitFor(() => expect(running()).toHaveLength(1));
+    setVisibility('hidden');
+    await waitFor(() => expect(running()).toHaveLength(0));
+    expect(video('cam1')).toBeNull();
+    setVisibility('visible');
+    await waitFor(() => expect(running()).toHaveLength(1));
+  });
+
+  it('one IntersectionObserver for the whole grid', async () => {
+    pointer();
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(<StreamGrid rows={rows(open('cam1'), open('cam2'), open('cam3'))} />);
+    const mine = FakeObserver.all.filter((o) => o.targets.some((t) => t.matches('.stream-card')));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]?.targets).toHaveLength(3);
+  });
+
+  it('a card shows its viewers', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(
+      <StreamGrid
+        rows={rows(
+          open('cam1', { sessions: { hls: 10, httpts: 2 } }),
+          open('cam2', { sessions: { hls: 1 } }),
+          open('cam3'),
+        )}
+      />,
+    );
+    expect(within(card('cam1')).getByText('12 viewers')).toBeInTheDocument();
+    expect(within(card('cam2')).getByText('1 viewer')).toBeInTheDocument();
+    expect(within(card('cam3')).getByText('0 viewers')).toBeInTheDocument();
+  });
+
+  it('turning Autoplay previews off in Settings switches the grid to Preview buttons at once', async () => {
+    pointer();
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+    expect(screen.queryByRole('button', { name: 'Preview cam1' })).toBeNull();
+    act(() => writePrefs({ recent: [], idleMinutes: 0, autoplay: false }));
+    expect(screen.getByRole('button', { name: 'Preview cam1' })).toBeInTheDocument();
+    act(() => writePrefs({ recent: [], idleMinutes: 0, autoplay: true }));
+    expect(screen.queryByRole('button', { name: 'Preview cam1' })).toBeNull();
   });
 
   it('a protected stream never plays and never asks for a token', async () => {
@@ -326,5 +419,11 @@ describe('StreamGrid', () => {
     act(() => engines[0]?.failNetwork());
     expect(await within(card('cam1')).findByText("Couldn't play the preview")).toBeInTheDocument();
     expect(card('cam1').querySelector('.row-thumb')).not.toBeNull();
+    // Said through the console's polite region too.
+    await waitFor(() =>
+      expect(document.querySelector('[role="status"][aria-live="polite"]')).toHaveTextContent(
+        "Couldn't play the preview of cam1",
+      ),
+    );
   });
 });

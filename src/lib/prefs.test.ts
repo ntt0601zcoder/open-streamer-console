@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_RECENT, PREFS_KEY, type Prefs, readPrefs, withRecent, writePrefs } from './prefs';
+import { MAX_RECENT, PREFS_KEY, type Prefs, readPrefs, subscribePrefs, withRecent, writePrefs } from './prefs';
 
 afterEach(() => {
   localStorage.clear();
@@ -106,5 +106,21 @@ describe('prefs', () => {
     expect(readPrefs().recent).toEqual(['http://ok:1', 'https://[::1]:8443']);
     writePrefs({ recent: ['http://u:p@h:1', 'http://ok:2'], idleMinutes: 0, autoplay: true });
     expect(readPrefs().recent).toEqual(['http://ok:2']);
+  });
+
+  it('subscribePrefs tells a listener of each write here and in another tab, until unsubscribed', () => {
+    const cb = vi.fn();
+    const off = subscribePrefs(cb);
+    writePrefs({ recent: [], idleMinutes: 0, autoplay: false });
+    expect(cb).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    expect(cb).toHaveBeenCalledTimes(2);
+    // Another key of this origin is not the prefs.
+    window.dispatchEvent(new StorageEvent('storage', { key: 'other' }));
+    expect(cb).toHaveBeenCalledTimes(2);
+    off();
+    writePrefs({ recent: [], idleMinutes: 0, autoplay: true });
+    window.dispatchEvent(new StorageEvent('storage', { key: PREFS_KEY }));
+    expect(cb).toHaveBeenCalledTimes(2);
   });
 });

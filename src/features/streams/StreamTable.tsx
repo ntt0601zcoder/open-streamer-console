@@ -348,64 +348,60 @@ export function StreamTable({
     </div>
   );
 
-  if (view === 'grid')
-    return (
-      <div className="streams-grid-view">
-        <Card flush className="streams">
-          {toolbar}
-          {shown.length === 0 && <div className="card-body border-top table-empty">{empty}</div>}
-        </Card>
-        {shown.length > 0 && <StreamGrid rows={shown} />}
-      </div>
-    );
-
+  // One tree for both views: the wrapper, the card and its toolbar stay the same elements
+  // when the view changes, so focus stays on the View switch (by arrow keys or a click).
   return (
-    <Card flush className="streams">
-      {toolbar}
-
-      <TableScroll label="Streams">
-        <table className="table table-vcenter card-table table-sm stream-table">
-          <caption className="visually-hidden">Streams</caption>
-          <thead>
-            <tr>
-              <th scope="col" className="st-thumb">
-                <span className="visually-hidden">Thumbnail</span>
-              </th>
-              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
-              <SortHeader k="state" label="State" sort={sort} onSort={onSort} />
-              <th scope="col" className="st-protocols">
-                Protocols
-              </th>
-              <SortHeader k="viewers" label="Viewers" sort={sort} onSort={onSort} numeric />
-              <th scope="col" className="st-input">
-                Input
-              </th>
-              <th scope="col" className="st-health">
-                Health<span className="visually-hidden">: last error, restarts and pushes</span>
-              </th>
-              {can.write && (
-                <th scope="col" className="st-actions">
-                  <span className="visually-hidden">Actions</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.length === 0 ? (
-              <tr>
-                <td colSpan={cols} className="table-empty">
-                  {empty}
-                </td>
-              </tr>
-            ) : (
-              shown.map((r) => <Row key={r.name} r={r} now={now} canDelete={can.write} onDelete={onDelete} />)
-            )}
-          </tbody>
-        </table>
-      </TableScroll>
-
-      {deleting !== null && <DeleteDialog name={deleting} onDone={() => setDeleting(null)} />}
-    </Card>
+    <div className="streams-view" data-view={view}>
+      <Card flush className="streams">
+        {toolbar}
+        {view === 'list' ? (
+          <TableScroll label="Streams">
+            <table className="table table-vcenter card-table table-sm stream-table">
+              <caption className="visually-hidden">Streams</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="st-thumb">
+                    <span className="visually-hidden">Thumbnail</span>
+                  </th>
+                  <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
+                  <SortHeader k="state" label="State" sort={sort} onSort={onSort} />
+                  <th scope="col" className="st-protocols">
+                    Protocols
+                  </th>
+                  <SortHeader k="viewers" label="Viewers" sort={sort} onSort={onSort} numeric />
+                  <th scope="col" className="st-input">
+                    Input
+                  </th>
+                  <th scope="col" className="st-health">
+                    Health<span className="visually-hidden">: last error, restarts and pushes</span>
+                  </th>
+                  {can.write && (
+                    <th scope="col" className="st-actions">
+                      <span className="visually-hidden">Actions</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.length === 0 ? (
+                  <tr>
+                    <td colSpan={cols} className="table-empty">
+                      {empty}
+                    </td>
+                  </tr>
+                ) : (
+                  shown.map((r) => <Row key={r.name} r={r} now={now} canDelete={can.write} onDelete={onDelete} />)
+                )}
+              </tbody>
+            </table>
+          </TableScroll>
+        ) : (
+          shown.length === 0 && <div className="card-body border-top table-empty">{empty}</div>
+        )}
+        {deleting !== null && <DeleteDialog name={deleting} onDone={() => setDeleting(null)} />}
+      </Card>
+      {view === 'grid' && shown.length > 0 && <StreamGrid rows={shown} />}
+    </div>
   );
 }
 

@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { headerOf, json, mockFetch } from '../../test/http';
@@ -8,7 +9,7 @@ import { status } from '../../test/streams';
 import { formatDateTime } from '../../ui/format';
 import { InputDots } from './InputDots';
 import type { StreamRow } from './rows';
-import { StreamTable } from './StreamTable';
+import { type StreamsView, StreamTable } from './StreamTable';
 
 // The real InputDots, watched: a row's renders are counted through it.
 vi.mock('./InputDots', async (actual) => {
@@ -51,6 +52,12 @@ const names = () =>
     .getAllByRole('row')
     .slice(1)
     .map((tr) => tr.getAttribute('data-name'));
+
+/** The table with its view held as Streams holds it, so a switch re-renders it. */
+function Switching() {
+  const [view, setView] = useState<StreamsView>('list');
+  return <StreamTable rows={ROWS} view={view} onView={setView} />;
+}
 
 describe('StreamTable', () => {
   // Its own timeout: jsdom's cost for 1000 rows grows under the parallel suite's load. The
@@ -288,6 +295,33 @@ describe('StreamTable', () => {
     expect(onView).toHaveBeenCalledWith('grid');
     rerender(<StreamTable rows={ROWS} />);
     expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
+  });
+
+  it('switching the view keeps the focus on the View switch, by arrow keys and by click', async () => {
+    await signInAs('viewer');
+    mockFetch(() => json(404, {}));
+    const user = userEvent.setup();
+    renderUi(<Switching />);
+    const radio = (name: string) =>
+      within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name });
+    const filter = screen.getByRole('searchbox', { name: 'Filter streams' });
+
+    radio('List').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('list', { name: 'Streams' })).toBeInTheDocument();
+    expect(radio('Grid')).toHaveFocus();
+    // The same toolbar, not a new one: the filter field is the element it was.
+    expect(screen.getByRole('searchbox', { name: 'Filter streams' })).toBe(filter);
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('table', { name: 'Streams' })).toBeInTheDocument();
+    expect(radio('List')).toHaveFocus();
+
+    await user.click(radio('Grid'));
+    expect(screen.getByRole('list', { name: 'Streams' })).toBeInTheDocument();
+    expect(radio('Grid')).toHaveFocus();
+    await user.click(radio('List'));
+    expect(radio('List')).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Filter streams' })).toBe(filter);
   });
 
   it('the thumbnail column fetches nothing without IntersectionObserver', async () => {
