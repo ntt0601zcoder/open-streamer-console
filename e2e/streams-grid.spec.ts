@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, go, streams, test } from './fixtures';
+import { expect, go, soleCard, streams, test } from './fixtures';
 
 /**
  * The Streams grid (2026-12-20; v1 inventory item 4): a List / Grid switch
@@ -15,10 +15,14 @@ import { expect, go, streams, test } from './fixtures';
 
 const card = (page: Page, name: string): Locator => page.locator(`.stream-card[data-name="${name}"]`);
 
-/** The card of name once its first status read shows it running. */
+/**
+ * The card of name, in the grid filtered to it alone (soleCard: no other
+ * spec's stream can move it from under the pointer or off screen), once
+ * its first status read shows it running.
+ */
 async function runningCard(page: Page, name: string): Promise<Locator> {
   await go(page, '/streams?view=grid');
-  const c = card(page, name);
+  const c = await soleCard(page, name);
   await expect(c.locator('.lamp')).toContainText('running', { timeout: 30_000 });
   return c;
 }
@@ -79,7 +83,10 @@ test('keyboard focus in the open card plays it; focus leaving the card stops it'
 });
 
 test('a Tab pass across the cards opens no media: focus has to rest in a card first', async ({ page }) => {
-  const c = await runningCard(page, streams.open());
+  // The whole grid, unfiltered: the pass crosses every card. Nothing here points at a card.
+  await go(page, '/streams?view=grid');
+  const c = card(page, streams.open());
+  await expect(c.locator('.lamp')).toContainText('running', { timeout: 30_000 });
   // A session exists only once media is asked for: no /live/ request, no session.
   let media = 0;
   page.on('request', (r) => {
@@ -125,7 +132,8 @@ test('the protected stream never plays in the grid, and no token is asked for', 
     if (u.pathname.startsWith('/live/') || u.searchParams.has('token')) media++;
   });
   await go(page, '/streams?view=grid');
-  const c = card(page, name);
+  // Filtered to it: in the whole grid a stream made or deleted meanwhile could put the open card under the pointer.
+  const c = await soleCard(page, name);
   await expect(c.getByText('Needs a token')).toBeVisible({ timeout: 30_000 });
   await c.locator('.stream-card-media').hover();
   await page.waitForTimeout(1_000);
