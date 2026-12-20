@@ -126,8 +126,8 @@ const StreamCard = memo(
         data-previewing={active && playable ? '' : undefined}
         onMouseEnter={() => setHover(true)}
         // And any move over it: a card that slid under a resting pointer (the card there before
-        // was filtered out or deleted) gets no mouseenter, as the removed element gets no
-        // mouseout; a move within the card is what says it is pointed at.
+        // was filtered out or deleted) may get no mouseenter, depending on how the browser
+        // reports the next move; a move within the card is what says it is pointed at.
         onMouseOver={() => setHover(true)}
         // The pointer leaving stops the card even with focus still in it (a click left it there).
         onMouseLeave={() => {

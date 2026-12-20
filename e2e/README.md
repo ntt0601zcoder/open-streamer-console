@@ -120,9 +120,9 @@ What the server must hold, besides the variables:
   stream or template. `streams.spec`'s three edit-stream tests are one serial
   describe; `config.spec` runs alone in project `config`, after `main`.
 - **A grid card under the pointer is filtered to alone** (`soleCard`).
-  Specs make and delete streams in parallel (`osc-ed-…`, `osc-st-…`, …),
-  which sort before the fixtures, so in the whole Streams grid the cards
-  move by a slot meanwhile; the browser recomputes hover after a layout
+  Specs make and delete streams in parallel (`osc-ed-…`, `osc-st-…`, …);
+  each one that sorts before a fixture moves the cards after it by a slot
+  in the whole Streams grid; the browser recomputes hover after a layout
   change, so a pointer held still is then over a neighbour. A test that
   points at a card, or waits for one to preview, first filters the grid to
   that stream.

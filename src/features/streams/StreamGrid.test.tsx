@@ -264,7 +264,7 @@ describe('StreamGrid', () => {
 
   it('a card that slid under a resting pointer plays once the pointer moves in it', async () => {
     // The pointer rests on cam0; cam0 goes (a filter, or a delete), and cam1 takes its place under
-    // the pointer. The browser sends cam0's removed element no mouseout, so React never says the
+    // the pointer. Depending on how the browser reports the next move, React may never say the
     // pointer entered cam1. A move inside cam1, from its name to its picture, is all it sees.
     pointer();
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
