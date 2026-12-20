@@ -1154,6 +1154,34 @@ describe('Player', () => {
     expect(level()).toBeNull();
   });
 
+  it('the DVR bar has a Full screen button', async () => {
+    withMse(true);
+    // jsdom has no Fullscreen API: the stage's requestFullscreen is stubbed.
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    const full = vi.fn(() => Promise.resolve());
+    Object.defineProperty(HTMLDivElement.prototype, 'requestFullscreen', { configurable: true, value: full });
+    try {
+      render(
+        <Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="dvr">
+          <span data-testid="dvr-child" />
+        </Player>,
+      );
+      await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+      const button = await screen.findByRole('button', { name: 'Full screen' });
+      expect(button).toHaveAttribute('title', 'Full screen');
+      const bar = button.closest('.player-bar') as HTMLElement;
+      const child = screen.getByTestId('dvr-child');
+      expect(bar).toContainElement(child);
+      // After the children: the DVR bar's slider, then full screen.
+      expect(child.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(button);
+      expect(full).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (HTMLDivElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
+      delete (document as { fullscreenEnabled?: unknown }).fullscreenEnabled;
+    }
+  });
+
   it("the bar's icon buttons carry a visible title as well as their name", async () => {
     withMse(true);
     render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);

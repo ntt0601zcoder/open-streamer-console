@@ -96,11 +96,11 @@ function dvr(over: Partial<DvrInfo> = {}): DvrInfo {
 const OPEN: Stream = { name: 'cam1', outputs: { hls: true, dash: true } };
 const PROTECTED: Stream = { name: 'cam1', outputs: { hls: true, play_auth: true } };
 
-function serve(info: DvrInfo | (() => Response), resolved: Stream = OPEN) {
+function serve(info: DvrInfo | (() => Response), resolved: Stream = OPEN, lifeMs = 900_000) {
   return mockFetch((url, init) => {
     const path = new URL(url).pathname;
     if (path === '/api/v1/streams/cam1/token' && init.method === 'POST')
-      return json(200, { token: TOKEN, expires_at: new Date(NOW + 900_000).toISOString() });
+      return json(200, { token: TOKEN, expires_at: new Date(Date.now() + lifeMs).toISOString() });
     if (path === '/api/v1/streams/cam1/resolved') return json(200, resolved);
     if (path === '/api/v1/streams/cam1/dvr') return typeof info === 'function' ? info() : json(200, info);
     return json(404, { error: { code: 'not_found', message: 'no such route' } });
@@ -110,6 +110,8 @@ function serve(info: DvrInfo | (() => Response), resolved: Stream = OPEN) {
 const dvrReads = (calls: FetchCall[]) =>
   calls.filter((c) => new URL(c.url).pathname === '/api/v1/streams/cam1/dvr').map((c) => new URL(c.url).search);
 const lastPlayer = () => players.props[players.props.length - 1];
+const mintCount = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/api/v1/streams/cam1/token')).length;
+const PLAY_PREVIEW = 'Play preview (mints a 15-min token)';
 
 beforeEach(() => {
   players.props.length = 0;
@@ -290,6 +292,7 @@ describe('Timeline', () => {
     const { unmount } = renderUi(<Timeline name="cam1" />);
     const plays = await screen.findAllByRole('button', { name: /Play from start/ });
     await user.click(plays[0] as HTMLElement);
+    await user.click(await screen.findByRole('button', { name: PLAY_PREVIEW }));
     await screen.findByTestId('player');
     const mint = calls.find((c) => c.url.endsWith('/api/v1/streams/cam1/token')) as FetchCall;
     expect(JSON.parse(String(mint.init.body))).toEqual({ ttl_sec: 900, id: 'console' });
@@ -313,6 +316,79 @@ describe('Timeline', () => {
     expect(viewer.calls.some((c) => c.url.endsWith('/token'))).toBe(false);
   });
 
+  it('a protected selection shows Play preview and mints nothing before the click', async () => {
+    await signInAs('editor');
+    const { calls } = serve(dvr(), PROTECTED);
+    const user = userEvent.setup();
+    renderUi(<Timeline name="cam1" />);
+    const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+    await user.click(plays[0] as HTMLElement);
+    expect(await screen.findByRole('button', { name: PLAY_PREVIEW })).toBeInTheDocument();
+    // Give a mint on mount every chance to happen.
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(mintCount(calls)).toBe(0);
+    expect(screen.queryByTestId('player')).not.toBeInTheDocument();
+  });
+
+  it('one mint per visit: a second selection reuses the token', async () => {
+    await signInAs('editor');
+    const { calls } = serve(dvr(), PROTECTED);
+    const user = userEvent.setup();
+    renderUi(<Timeline name="cam1" />);
+    const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+    await user.click(plays[0] as HTMLElement);
+    await user.click(await screen.findByRole('button', { name: PLAY_PREVIEW }));
+    await screen.findByTestId('player');
+    const first = new URL(lastPlayer()?.src.url ?? '');
+    expect(first.searchParams.get('token')).toBe(TOKEN);
+    await user.click(plays[1] as HTMLElement);
+    await waitFor(() => expect(lastPlayer()?.src.url).not.toBe(first.href));
+    const second = new URL(lastPlayer()?.src.url ?? '');
+    expect(second.searchParams.get('from')).not.toBe(first.searchParams.get('from'));
+    expect(second.searchParams.get('token')).toBe(TOKEN);
+    expect(screen.queryByRole('button', { name: PLAY_PREVIEW })).not.toBeInTheDocument();
+    expect(mintCount(calls)).toBe(1);
+  });
+
+  it('after expiry, Play again mints once', async () => {
+    await signInAs('editor');
+    const { calls } = serve(dvr(), PROTECTED, 2000);
+    const user = userEvent.setup();
+    renderUi(<Timeline name="cam1" />);
+    const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+    await user.click(plays[0] as HTMLElement);
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+    vi.setSystemTime(NOW);
+    await user.click(await screen.findByRole('button', { name: PLAY_PREVIEW }));
+    await screen.findByTestId('player');
+    expect(mintCount(calls)).toBe(1);
+    act(() => {
+      vi.advanceTimersByTime(2500);
+    });
+    expect(await screen.findByText('Preview ended: its token expired. Play again.')).toBeInTheDocument();
+    expect(screen.queryByTestId('player')).not.toBeInTheDocument();
+    expect(mintCount(calls)).toBe(1);
+    await user.click(screen.getByRole('button', { name: 'Play again' }));
+    await screen.findByTestId('player');
+    expect(mintCount(calls)).toBe(2);
+    expect(new URL(lastPlayer()?.src.url ?? '').searchParams.get('token')).toBe(TOKEN);
+  });
+
+  it("a viewer sees why a protected selection can't play", async () => {
+    await signInAs('viewer');
+    const { calls } = serve(dvr(), PROTECTED);
+    renderUi(<Timeline name="cam1" />);
+    const stage = (await screen.findByText(NEEDS_TOKEN)).closest('.dvr-stage') as HTMLElement;
+    expect(stage).not.toBeNull();
+    expect(NEEDS_TOKEN).toBe('This stream needs a play token. An editor or a token user can mint one.');
+    expect(within(stage).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: PLAY_PREVIEW })).not.toBeInTheDocument();
+    expect(mintCount(calls)).toBe(0);
+  });
+
   it('a selection on the DVR page resumes where it was after a hidden spell', async () => {
     players.real = true;
     let visibility: DocumentVisibilityState = 'visible';
@@ -331,6 +407,7 @@ describe('Timeline', () => {
     renderUi(<Timeline name="cam1" />);
     const plays = await screen.findAllByRole('button', { name: /Play from start/ });
     await user.click(plays[0] as HTMLElement);
+    await user.click(await screen.findByRole('button', { name: PLAY_PREVIEW }));
     await waitFor(() => expect(players.hls).toHaveLength(1));
     expect(lastPlayer()?.recorded).toBe(true);
     const url = players.hls[0]?.url ?? '';

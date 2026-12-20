@@ -3,7 +3,8 @@ import { Link } from 'wouter';
 import { type DvrInfo, type DvrRange, useDvr } from '../../api/queries';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/icons';
-import { DVR_LIMIT, MAX_DUR_SEC, type Selection, selectionOf } from '../dvr/limits';
+import { useNow } from '../../ui/useNow';
+import { ANCHOR_MS, DVR_LIMIT, MAX_DUR_SEC, type Selection, selectionOf } from '../dvr/limits';
 import { DvrBar } from './DvrBar';
 import {
   afterEnd,
@@ -18,22 +19,11 @@ import {
 import { Player } from './Player';
 import { dvrUrl, type Endpoints } from './urls';
 
-/** The read's bounds move once a minute (a key per minute), as the DVR page's do. */
-const ANCHOR_MS = 60_000;
 /** The bar's clock: how often the window's end follows now while recording. */
 const NOW_MS = 5_000;
 
 export const CAUGHT_UP = 'Caught up with the recording.';
 export const END_OF_RECORDING = 'End of the recording.';
-
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
 
 /**
  * The DVR tab's stage (issue open-streamer#61): the last 6 h of the

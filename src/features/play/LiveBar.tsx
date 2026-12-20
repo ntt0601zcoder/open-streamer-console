@@ -47,6 +47,31 @@ export function PlayControls(p: {
 }
 
 /**
+ * The bar's Full screen button, for the live and DVR bars alike: it puts
+ * the stage (the video and its bar) in full screen, or takes it out. Null
+ * where the browser has no Fullscreen API for it.
+ */
+export function FullScreenButton({ stage }: { stage: HTMLDivElement | null }): JSX.Element | null {
+  if (stage === null || typeof stage.requestFullscreen !== 'function' || document.fullscreenEnabled !== true)
+    return null;
+  const toggle = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void stage.requestFullscreen().catch(() => {});
+  };
+  return (
+    <button
+      type="button"
+      className="btn btn-icon player-btn"
+      aria-label="Full screen"
+      title="Full screen"
+      onClick={toggle}
+    >
+      <Icon name="maximize" />
+    </button>
+  );
+}
+
+/**
  * The live bar (issue open-streamer#61): play/pause, mute, a Live badge
  * (not while the player reconnects or has given up: onAir false),
  * Go live while the player has drifted more than LIVE_DRIFT_SEC behind the
@@ -56,7 +81,7 @@ export function PlayControls(p: {
  */
 export function LiveBar(p: {
   video: HTMLVideoElement | null;
-  stage: HTMLElement | null;
+  stage: HTMLDivElement | null;
   level?: number | null;
   onAir?: boolean;
   playing: boolean;
@@ -87,13 +112,6 @@ export function LiveBar(p: {
     setBehind(false);
   };
 
-  const el = stage;
-  const canFull = el !== null && typeof el.requestFullscreen === 'function' && document.fullscreenEnabled === true;
-  const toggleFull = () => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void el?.requestFullscreen().catch(() => {});
-  };
-
   return (
     <>
       <PlayControls {...p} />
@@ -110,17 +128,7 @@ export function LiveBar(p: {
         </button>
       )}
       <span className="player-bar-fill" />
-      {canFull && (
-        <button
-          type="button"
-          className="btn btn-icon player-btn"
-          aria-label="Full screen"
-          title="Full screen"
-          onClick={toggleFull}
-        >
-          <Icon name="maximize" />
-        </button>
-      )}
+      <FullScreenButton stage={stage} />
     </>
   );
 }

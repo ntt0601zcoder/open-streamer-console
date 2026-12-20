@@ -3,7 +3,7 @@ import { redactText } from '../../lib/redact';
 import { Icon } from '../../ui/icons';
 import { chooseEngine, detectSupport, noEngineText, type PlayType } from './choose';
 import { type Fail, type Handle, startDash, startHls, startHttpTs } from './engines';
-import { LiveBar, PlayControls } from './LiveBar';
+import { FullScreenButton, LiveBar, PlayControls } from './LiveBar';
 import { retryDelay } from './live';
 import { useActiveWhileVisible } from './useVisibility';
 import './play.css';
@@ -469,6 +469,7 @@ export function Player(p: {
           <div className="player-bar">
             <PlayControls {...controls} />
             {p.children}
+            <FullScreenButton stage={stage} />
           </div>
         )}
       </div>

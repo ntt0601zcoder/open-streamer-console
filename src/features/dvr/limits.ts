@@ -7,6 +7,8 @@
 export const MAX_DUR_SEC = 21_600;
 /** At most this many ranges per read (the route's default); truncated says when more matched. */
 export const DVR_LIMIT = 1000;
+/** The /dvr read's bounds move once a minute: a key per minute. */
+export const ANCHOR_MS = 60_000;
 
 export const TEXT = {
   noMedia: 'No media is arriving',

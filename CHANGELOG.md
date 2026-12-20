@@ -166,6 +166,12 @@ follow `vMAJOR.MINOR.PATCH`.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
   16.4, for Tabler's stylesheet (`color-mix()`, relative colours and
   `:has()`).
+- **The DVR page mints on Play preview.** A protected stream's span no
+  longer mints a token when it starts: an editor presses **Play preview
+  (mints a 15-min token)** once, every span of the visit reuses that token,
+  and **Play again** mints anew only after it expired. The DVR tab's bar
+  has **Full screen**, as the live bar has, and turning **Autoplay
+  previews** off in Settings reaches an open stream page at once.
 
 ## v2.0.0 (2026-12-14)
 

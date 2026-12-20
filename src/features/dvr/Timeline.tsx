@@ -8,11 +8,13 @@ import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { useAnnounce } from '../../ui/Toasts';
+import { useNow } from '../../ui/useNow';
 import { chooseEngine, detectSupport, noEngineText, type Support } from '../play/choose';
 import { Player } from '../play/Player';
 import { dvrUrl, type Endpoints, mediaHost, playUrls } from '../play/urls';
-import { NEEDS_TOKEN, PREVIEW_ENDED, usePreviewToken } from '../play/usePreviewToken';
-import { DVR_LIMIT, MAX_DUR_SEC, type Selection, selectionOf, TEXT } from './limits';
+import { type PlayToken, usePlayToken } from '../play/usePlayToken';
+import { NEEDS_TOKEN, PLAY_PREVIEW, PREVIEW_ENDED } from '../play/usePreviewToken';
+import { ANCHOR_MS, DVR_LIMIT, MAX_DUR_SEC, type Selection, selectionOf, TEXT } from './limits';
 import { type DvrRangeDoc, RangeTable } from './RangeTable';
 import { scale } from './scale';
 import '../play/play.css';
@@ -28,21 +30,11 @@ const PRESETS: readonly { id: Preset; label: string; sec?: number }[] = [
   { id: 'all', label: 'All' },
 ];
 
-/** The query's bounds move once a minute: a key per minute, and a live read every 5 s within it. */
-const ANCHOR_MS = 60_000;
+/** The clock of the view: a live read every 5 s within the minute's key (ANCHOR_MS). */
 const NOW_MS = 5_000;
 const DEFAULT_WIDTH = 960;
 /** A press that moves less than this is a click, not a drag. */
 const CLICK_PX = 4;
-
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
 
 /** The track's width in pixels, for the tick density; a fixed width where nothing measures (tests). */
 function useWidth(el: HTMLElement | null): number {
@@ -338,40 +330,56 @@ function blockedOf(o: {
 }
 
 /**
- * One playback of a selection. A protected stream gets its own 15-minute
- * preview token (usePreviewToken), held by this component and its Player
- * only; the page shows the URL redacted.
+ * One playback of a selection. A protected stream plays on the page's one
+ * preview token (usePlayToken, held by Timeline): it is minted only by an
+ * editor's Play preview, then reused by every selection of the visit, and
+ * Play again mints anew once it has expired. The page shows the URL
+ * redacted.
  */
 function DvrPreview(p: {
   name: string;
   sel: Selection;
   needsToken: boolean;
+  token: PlayToken;
   host: string;
   endpoints: Endpoints;
   pageHttps: boolean;
   onReplay(): void;
 }) {
-  const t = usePreviewToken(p.name, p.needsToken);
+  const t = p.token;
   const [failed, setFailed] = useState(false);
-  if (p.needsToken && t.error !== undefined) {
+  if (t.state === 'forbidden' || t.state === 'error') {
     return (
-      <p className="player-error" role="alert">
-        <Icon name="warn" />
-        <span>{t.error}</span>
-      </p>
+      <div className="play-ended">
+        <p className="player-error" role="alert">
+          <Icon name="warn" />
+          <span>{t.error}</span>
+        </p>
+        {t.state === 'error' && <Button onClick={t.mint}>Try again</Button>}
+      </div>
     );
   }
-  if (p.needsToken && t.expired) {
+  if (t.state === 'expired') {
     return (
       <div className="play-ended" role="status">
         <p>{PREVIEW_ENDED}</p>
-        <Button variant="primary" onClick={p.onReplay}>
+        <Button variant="primary" onClick={t.mint}>
           Play again
         </Button>
       </div>
     );
   }
-  if (p.needsToken && t.token === undefined) {
+  if (t.state === 'idle') {
+    return (
+      <div className="play-ended">
+        <Button variant="primary" icon="play" onClick={t.mint}>
+          {PLAY_PREVIEW}
+        </Button>
+        <p className="field-hint">The token lasts 15 minutes, is shown nowhere, and serves every span on this page.</p>
+      </div>
+    );
+  }
+  if (t.state === 'minting') {
     return (
       <p className="page-note" role="status">
         Minting a preview token…
@@ -491,8 +499,11 @@ export function Timeline({ name }: { name: string }) {
   );
   const dvr = useDvr(name, range, { live: true });
   const resolved = useResolved(name);
+  const needsToken = resolved.data?.outputs?.play_auth === true;
+  // One token for the visit: every selection and Play again reuse it, and only Play preview mints.
+  const token = usePlayToken(name, needsToken);
   const [selection, setSelection] = useState<Selection | null>(null);
-  // 0 while stopped; each Play takes the next number, so Play again remounts (and mints anew).
+  // 0 while stopped; each Play takes the next number, so Play again remounts the player (on the same token).
   const [run, setRun] = useState(0);
   const support = useMemo(detectSupport, []);
 
@@ -636,7 +647,8 @@ export function Timeline({ name }: { name: string }) {
               <Stage
                 name={name}
                 blocked={blocked}
-                needsToken={resolved.data?.outputs?.play_auth === true}
+                needsToken={needsToken}
+                token={token}
                 host={host}
                 endpoints={session.endpoints}
                 pageHttps={pageHttps}
@@ -661,6 +673,7 @@ function Stage(p: {
   name: string;
   blocked: string | null;
   needsToken: boolean;
+  token: PlayToken;
   host: string;
   endpoints: Endpoints;
   pageHttps: boolean;
@@ -703,6 +716,7 @@ function Stage(p: {
           name={p.name}
           sel={sel}
           needsToken={needsToken}
+          token={p.token}
           host={p.host}
           endpoints={p.endpoints}
           pageHttps={p.pageHttps}

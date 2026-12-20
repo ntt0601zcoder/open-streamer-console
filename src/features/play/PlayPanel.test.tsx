@@ -365,6 +365,29 @@ describe('PlayPanel', () => {
     expect(document.querySelector('.player-overlay')).toBeNull();
   });
 
+  it('turning Autoplay previews off reaches an open stream page with no new status read', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(() => json(500, {}));
+    const statusReads = () => calls.filter((c) => new URL(c.url).pathname.endsWith('/status')).length;
+    const user = userEvent.setup();
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, dash: true })} status={status()} />);
+    await waitFor(() => expect(engines).toHaveLength(1));
+    expect(document.querySelector('.player-overlay')).toBeNull();
+    const reads = statusReads();
+    act(() => {
+      writePrefs({ ...readPrefs(), autoplay: false });
+    });
+    // The page hears the change at once: the open preview now waits for Play.
+    expect(document.querySelector('.player-overlay')).toHaveAccessibleName('Play');
+    expect(running()).toHaveLength(0);
+    await user.click(screen.getByRole('radio', { name: 'DASH' }));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    // The new Player gets autoStart false: no engine, its Play overlay shows.
+    expect(engines).toHaveLength(1);
+    expect(document.querySelector('.player-overlay')).toHaveAccessibleName('Play');
+    expect(statusReads()).toBe(reads);
+  });
+
   it('Autoplay previews off: a protected preview still starts on its one Play preview click', async () => {
     writePrefs({ ...readPrefs(), autoplay: false });
     await signInAs('editor', undefined, { endpoints: ENDPOINTS });
