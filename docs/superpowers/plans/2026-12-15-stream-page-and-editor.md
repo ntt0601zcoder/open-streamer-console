@@ -55,6 +55,8 @@ The list's other ADOPT items stay deferred, to a separate amendment of Task 8's 
 - item 16, the skeleton rows;
 - the refresh spinner.
 
+_Status, 2026-12-20:_ items 4, 15 and 16 shipped with the Streams grid (commit 4aa2143, with live previews on hover or focus, the user's addition). The refresh spinner stays deferred: Streams has no Refresh button to spin, since it reads every 5 s on its own while the tab is visible.
+
 **What moves out of Task 8**
 
 - **The tabs.** The page has no tabs and no `Tabs` import, and Overview is no longer a panel.

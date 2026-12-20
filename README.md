@@ -352,7 +352,7 @@ streams as cards, and the choice is kept in the address (`?view=grid` or
 `?view=list`) and in this browser. A card has the stream's thumbnail (read
 only while the card is on screen, again every minute), its name, state with
 Exhausted or Degraded, last error, protocol, REC and track chips, and **Open**
-(and **Edit** for an editor). The grid has one column on a phone and gains
+(and **Edit** for an editor), and its viewers. The grid has one column on a phone and gains
 columns as the window widens, so cards never stretch on a wide screen. While
 the first reads run, both views show placeholder rows or cards. The header
 counts the running streams, those that need attention (Exhausted, Degraded,
@@ -363,7 +363,8 @@ backoff or no input) and all of them. REC comes from `/metrics`
 right. It holds the theme, the idle sign-out and **Autoplay previews** (on by
 default: an open stream's page starts its preview muted, and so does a card
 of the Streams grid while you point at or focus it; a stream that needs a
-token never starts on its own). The theme follows the
+token never starts on its own; each preview is a viewer session, see
+[Playing streams](#playing-streams)). The theme follows the
 system until you pick one there or with the light/dark switch in the top bar;
 Settings' **System** follows the system again.
 
@@ -491,12 +492,18 @@ it (below it on a narrow screen).
 - **Below the player**, the URL playing now, and **All play URLs**, folded.
 - **In the Streams grid**, an open stream that is running plays live, muted
   and without controls, in its card while you point at it (after a quarter of
-  a second) or while focus is in the card, one card at a time; it stops when
+  a second) or while keyboard focus rests in the card (0.6 s on one element,
+  so tabbing across the grid plays nothing), one card at a time; it stops when
   the pointer or focus leaves, the card scrolls out of view or the tab is
-  hidden. It tries HTTP-TS first (it starts at the live edge), then HLS
-  (fMP4), HLS (TS) and DASH. With **Autoplay previews** off, with reduced
-  motion asked for, or on a touch screen (which has no hover), nothing plays
-  on its own: the card's **Preview** button plays and stops it. A touch
+  hidden, and plays again when you come back with the pointer still on it.
+  It tries HTTP-TS first (it starts at the live edge), then HLS (fMP4), HLS
+  (TS) and DASH. **A preview is a viewer session** like any other: it shows
+  in Sessions and in the viewer counts. An HTTP-TS session ends when the
+  preview stops; an HLS or DASH one (a stream with no HTTP-TS) stays until
+  the server's `sessions.idle_timeout_sec` (30 s by default) has passed.
+  With **Autoplay previews** off, with reduced motion asked for, or on a
+  touch screen (which has no hover), nothing plays on its own: the card's
+  **Preview** button plays and stops it. A touch
   screen gets the button rather than a tap on the card, so a tap on the name
   still opens the stream. A protected stream never plays in the grid and the
   grid never mints a token: its card says **Needs a token**.

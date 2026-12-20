@@ -415,8 +415,9 @@ for (const size of WIDTHS) {
       const pageBox = await page.locator('.os-page').boundingBox();
       expect(pageBox?.width ?? 0).toBeGreaterThan(size.width - 64);
 
-      // The grid: its card wraps the name and shows Degraded within it. One column on a phone,
-      // more as the window widens; a wide screen gains columns, never cards wider than 30rem.
+      // The grid: its card wraps the name and shows Degraded within it. One column below about
+      // 590 px (that card takes the row's width), then more as the window widens: a wide screen
+      // gains columns, not wider cards. At the sizes checked here no card is wider than 30rem.
       await go(page, '/streams?view=grid');
       const card = page.locator(`.stream-card[data-name="${name}"]`);
       await expect(card.getByText('Degraded')).toBeVisible({ timeout: 60_000 });

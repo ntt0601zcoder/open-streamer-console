@@ -96,7 +96,8 @@ export function Settings({ open, onClose }: { open: boolean; onClose(): void }) 
           </label>
           <p className="field-hint" id={autoplayHint}>
             Open streams start playing, muted, when you open their page, and in the Streams grid when you point at or
-            focus their card. Streams that need a token never start on their own.
+            focus their card. Streams that need a token never start on their own. Each preview counts as a viewer
+            session; an HLS or DASH one lasts until the server's idle timeout.
           </p>
         </div>
         <p className="settings-note">These settings apply at once and are kept in this browser only.</p>
