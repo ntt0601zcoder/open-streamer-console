@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chooseEngine, detectSupport } from './choose';
+import { chooseEngine, detectSupport, EXTERNAL_ONLY, noEngineText } from './choose';
 
 const base = { mse: false, managedMse: false, nativeHls: false, needsToken: false };
 
@@ -29,6 +29,21 @@ describe('chooseEngine (R-CN20)', () => {
   it('dash without MSE → none', () => {
     expect(chooseEngine({ ...base, type: 'dash', nativeHls: true })).toBe('none');
     expect(chooseEngine({ ...base, type: 'dash', mse: true })).toBe('dash.js');
+  });
+
+  it('httpts plays with mpegts.js wherever MediaSource or ManagedMediaSource exists', () => {
+    expect(chooseEngine({ ...base, type: 'httpts', mse: true })).toBe('mpegts.js');
+    expect(chooseEngine({ ...base, type: 'httpts', managedMse: true })).toBe('mpegts.js');
+    expect(chooseEngine({ ...base, type: 'httpts', mse: true, needsToken: true, nativeHls: true })).toBe('mpegts.js');
+  });
+
+  it('httpts without MSE has no engine, and its text names HTTP-TS', () => {
+    expect(chooseEngine({ ...base, type: 'httpts' })).toBe('none');
+    expect(chooseEngine({ ...base, type: 'httpts', nativeHls: true })).toBe('none');
+    expect(noEngineText('httpts', false)).toBe(
+      "This browser can't play HTTP-TS in the page: use HLS, or an external player.",
+    );
+    expect(noEngineText('httpts', true)).toBe(EXTERNAL_ONLY);
   });
 });
 

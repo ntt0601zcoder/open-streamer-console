@@ -1,0 +1,229 @@
+import { screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Stream } from '../../../api/queries';
+import { signOut } from '../../../api/session';
+import { renderUi, signInAs } from '../../../test/render';
+import { status } from '../../../test/streams';
+import { ConfigView } from './ConfigView';
+import { FIELD_PATHS, SECTIONS } from './sections';
+import { INPUT_COLUMNS, type LiveFacts, type ViewColumn } from './values';
+
+afterEach(() => signOut('user'));
+
+/** A stream that sets every field, so that every section shows each of its paths. */
+const FULL: Stream = {
+  name: 'cam1',
+  template: 'cams',
+  disabled: false,
+  inputs: [
+    { url: 'rtsp://cam.example/1', timeout_sec: 5, program: 1, pids: [256], headers: { Authorization: 'xxxxx' } },
+    { url: 'rtmp://u:xxxxx@backup.example/live/1' },
+  ],
+  layout: ['video', 'audio'],
+  audio_language: 'en',
+  outputs: {
+    hls: true,
+    dash: true,
+    httpts: false,
+    rtmp: true,
+    rtsp: false,
+    srt: true,
+    play_auth: true,
+    srt_passphrase: 'xxxxx',
+    push: [{ url: 'rtmp://yt.example/live/xxxxx' }],
+  },
+  transcode: {
+    renditions: [
+      {
+        label: 'hd',
+        copy: false,
+        height: 720,
+        bitrate_kbps: 2500,
+        max_bitrate_kbps: 3000,
+        encoder: 'x264',
+        preset: 'fast',
+        b_frames: 2,
+        no_fallback: false,
+      },
+    ],
+    audio: { copy: false, bitrate_kbps: 96, channels: 2, sample_rate: 44100 },
+    watermark: {
+      text: 'Cam',
+      image: 'logo',
+      font: 'font1',
+      position: 'br',
+      opacity_pct: 80,
+      size_pct: 10,
+      time_zone: 'Asia/Ho_Chi_Minh',
+    },
+  },
+  dvr: { retention_hours: 24, max_size_mb: 1000 },
+  thumbnail: { interval_sec: 10, height: 240, quality: 70 },
+};
+
+/** cam1 as stored: it writes its inputs and outputs, and inherits everything else from cams. */
+const RAW: Stream = { name: 'cam1', template: 'cams', inputs: FULL.inputs, outputs: FULL.outputs };
+
+const LIVE: LiveFacts = { status: status('cam1', { active_input: 1, sessions: { hls: 2 } }), failed: [] };
+
+/** The path a data-path names, with its list indexes written []. */
+const norm = (p: string) => p.replace(/\.\d+(?=\.|$)/g, '[]');
+
+describe('ConfigView', () => {
+  it('every section is a region named by its title, in order, under the Configuration h2 (cards are h3)', async () => {
+    await signInAs('editor');
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const h2 = screen.getByRole('heading', { level: 2, name: 'Configuration' });
+    const h3s = screen.getAllByRole('heading', { level: 3 });
+    expect(h3s.map((h) => h.textContent)).toEqual(SECTIONS.map((s) => s.title));
+    for (const s of SECTIONS) {
+      const region = screen.getByRole('region', { name: s.title });
+      expect(h2.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(region.closest(`[data-section="${s.id}"]`)).not.toBeNull();
+    }
+    expect(screen.getByText(/Values as the stream runs them\. Each unit says/)).toHaveTextContent(
+      'or inherits it from template cams.',
+    );
+    // Inputs, Transcoder and Push destinations take the whole row.
+    for (const id of ['inputs', 'transcoder', 'push'])
+      expect(document.querySelector(`[data-section="${id}"]`)).toHaveClass('col-12');
+    expect(document.querySelector('[data-section="dvr"]')).toHaveClass('col-lg-6');
+    // From 1920 px the half-row cards go three to a row (streams.css, .sc-grid).
+    expect(document.querySelector('[data-section="dvr"]')?.parentElement).toHaveClass('row', 'row-cards', 'sc-grid');
+  });
+
+  it('an editor of a configured stream gets an Edit link on each card, to that section of the editor; a viewer and a runtime stream get none', async () => {
+    await signInAs('editor');
+    const r = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    for (const s of SECTIONS)
+      expect(
+        within(screen.getByRole('region', { name: s.title })).getByRole('link', { name: `Edit ${s.title}` }),
+      ).toHaveAttribute('href', `/streams/cam1/edit?section=${s.id}`);
+    r.unmount();
+    const rt = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime />);
+    expect(screen.queryByRole('link', { name: /^Edit / })).toBeNull();
+    rt.unmount();
+    await signInAs('viewer');
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    expect(screen.queryByRole('link', { name: /^Edit / })).toBeNull();
+  });
+
+  it('every FIELD_PATHS entry has a row or a column', async () => {
+    await signInAs('editor');
+    const { container } = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const shown = new Set(
+      [...container.querySelectorAll('.datagrid-item[data-path], th[data-path]')].map((e) =>
+        norm(e.getAttribute('data-path') ?? ''),
+      ),
+    );
+    for (const p of FIELD_PATHS) expect(shown, p).toContain(p);
+  });
+
+  it('a column appended to INPUT_COLUMNS renders as one more th and one more cell per row', async () => {
+    await signInAs('editor');
+    const extra: ViewColumn<NonNullable<Stream['inputs']>[number]> = {
+      id: 'health',
+      header: 'Health',
+      cell: (_, i) => ({ text: `ok ${i + 1}` }),
+    };
+    renderUi(
+      <ConfigView
+        name="cam1"
+        raw={RAW}
+        resolved={FULL}
+        live={LIVE}
+        runtime={false}
+        columns={[...INPUT_COLUMNS, extra]}
+      />,
+    );
+    const table = within(screen.getByRole('region', { name: 'Inputs' })).getByRole('table');
+    const heads = within(table).getAllByRole('columnheader');
+    expect(heads).toHaveLength(INPUT_COLUMNS.length + 1);
+    expect(heads.at(-1)).toHaveTextContent('Health');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.lastElementChild?.textContent)).toEqual(['ok 1', 'ok 2']);
+    expect(within(table).getByText('In use')).toBeInTheDocument();
+  });
+
+  it('an inherited unit says "inherited from <t>"; an own one "own"', async () => {
+    await signInAs('editor');
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    expect(within(screen.getByRole('region', { name: 'Inputs' })).getByText('own')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Recording (DVR)' })).getByText('inherited from cams'),
+    ).toBeInTheDocument();
+    const prot = screen.getByRole('region', { name: 'Play protection' });
+    expect(prot).toHaveTextContent('Part of outputs:');
+    // Two units in one card: each mark names its unit.
+    const tracks = screen.getByRole('region', { name: 'Tracks and language' });
+    expect(tracks).toHaveTextContent('layout');
+    expect(tracks).toHaveTextContent('audio_language');
+  });
+
+  it('a runtime stream marks every unit inherited', async () => {
+    await signInAs('viewer');
+    renderUi(<ConfigView name="cam1" raw={{ name: 'cam1', template: 'cams' }} resolved={FULL} live={LIVE} runtime />);
+    const marks = [...document.querySelectorAll('.src-mark')];
+    expect(marks.length).toBeGreaterThan(5);
+    for (const m of marks) expect(m).toHaveAttribute('data-src', 'inherited');
+  });
+
+  it('no secret in the DOM', async () => {
+    await signInAs('editor');
+    const { container } = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const all = (el: Element) => {
+      const out: string[] = [];
+      const walk = (n: Node) => {
+        if (n.nodeType === Node.TEXT_NODE) out.push(n.textContent ?? '');
+        if (n instanceof Element) for (const a of n.attributes) out.push(a.value);
+        for (const c of n.childNodes) walk(c);
+      };
+      walk(el);
+      return out.join('\n');
+    };
+    expect(all(screen.getByRole('region', { name: 'Play protection' }))).not.toContain('xxxxx');
+    const inputs = screen.getByRole('region', { name: 'Inputs' });
+    // Each header is named; its value is never shown, nor its mask, in any cell but a URL's.
+    const headersCells = [...inputs.querySelectorAll('td')].filter((td) => td.textContent?.includes('Authorization'));
+    expect(headersCells).toHaveLength(1);
+    expect(all(headersCells[0] as Element)).not.toContain('xxxxx');
+    expect(all(container)).not.toMatch(/hunter|secret/);
+  });
+
+  it('an input in live.failed reads Failed with the warn icon in the Inputs table', async () => {
+    await signInAs('viewer');
+    const live: LiveFacts = {
+      status: status('cam1', { state: 'no_input', active_input: -1, inputs: ['a', 'b'], last_error: 'input 1: eof' }),
+      failed: [1],
+    };
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={live} runtime={false} />);
+    const table = within(screen.getByRole('region', { name: 'Inputs' })).getByRole('table');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('Standby');
+    const failed = within(rows[1] as HTMLElement).getByText('Failed');
+    expect(failed.querySelector('svg')).not.toBeNull();
+    expect(failed).toHaveAttribute('title', 'eof');
+  });
+
+  it('a missing listener shows its warning beside the output', async () => {
+    // ME's endpoints have http and rtmp only: SRT, which is on, has no listener.
+    await signInAs('editor');
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const outputs = screen.getByRole('region', { name: 'Outputs' });
+    const warn = within(outputs).getByText(/No SRT listener on this server \(server\.srt\.listen\)/);
+    expect(warn).toHaveClass('sc-warn');
+    expect(warn.querySelector('svg')).not.toBeNull();
+    expect(outputs).not.toHaveTextContent('No RTMP or RTMPS listener');
+    expect(within(outputs).getByText(/On · 2 viewers/)).toBeInTheDocument();
+  });
+
+  it('the DVR card links to the DVR page; a stream without a template has a shorter intro', async () => {
+    await signInAs('viewer');
+    const own = { ...FULL, template: undefined };
+    renderUi(<ConfigView name="cam1" raw={own} resolved={own} live={LIVE} runtime={false} />);
+    expect(
+      within(screen.getByRole('region', { name: 'Recording (DVR)' })).getByRole('link', { name: 'Open the DVR page' }),
+    ).toHaveAttribute('href', '/dvr/cam1');
+    expect(screen.getByText('Values as the stream runs them.')).toBeInTheDocument();
+  });
+});

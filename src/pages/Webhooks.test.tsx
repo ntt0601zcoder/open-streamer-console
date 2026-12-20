@@ -113,6 +113,47 @@ describe('Webhooks', () => {
     await waitFor(() => expect(calls.filter((c) => new URL(c.url).pathname === '/api/v1/webhooks')).toHaveLength(2));
   });
 
+  it('Admin › Webhooks: bus stat cards, a flush card table with state badges, and Edit in Config', async () => {
+    await signInAs('editor');
+    serve();
+    renderUi(<Webhooks />);
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Webhooks' });
+    expect(h1.closest('.page-header')?.querySelector('.page-pretitle')).toHaveTextContent('Admin');
+    const table = await screen.findByRole('table', { name: 'Webhook targets' });
+    // A flush card: the table runs to the card's edges, under the card's header.
+    expect(table).toHaveClass('card-table');
+    const card = screen.getByRole('region', { name: 'Targets' });
+    expect(card).toHaveClass('card');
+    expect(card.querySelector('.card-body')).toBeNull();
+    expect(within(card).getByText('3 targets')).toBeInTheDocument();
+    // Each state is a badge: shape, colour and word, never colour alone.
+    const states = [
+      ['ops', 'tally', 'ring-cross', 'Failing'],
+      ['archive', 'program', 'filled-circle', 'Delivering'],
+      ['old', 'muted', 'dash', 'Disabled'],
+    ] as const;
+    for (const [name, tone, shape, word] of states) {
+      const lamp = row(name).querySelector('.lamp.badge');
+      expect(lamp).toHaveAttribute('data-tone', tone);
+      expect(lamp?.querySelector('svg')).toHaveAttribute('data-shape', shape);
+      expect(lamp?.querySelector('.lamp-word')).toHaveTextContent(word);
+    }
+    // A date never breaks at its hyphens: each is a nowrap <time> with its machine value.
+    const delivered = row('ops').querySelector('.wh-state time');
+    expect(delivered).toHaveClass('nowrap');
+    expect(delivered).toHaveAttribute('dateTime', '2026-12-07T08:00:00Z');
+    const failed = row('ops').querySelector('.wh-error time');
+    expect(failed).toHaveClass('nowrap');
+    expect(failed).toHaveAttribute('dateTime', '2026-12-07T09:00:00Z');
+    // The bus's counters are small stat cards.
+    const bus = screen.getByRole('region', { name: 'Event bus' });
+    expect(within(bus).getByText('Events published').closest('.card')).not.toBeNull();
+    // Targets are edited in the config: the header's action opens it at the webhooks section.
+    const edit = screen.getByRole('link', { name: 'Edit in Config' });
+    expect(edit.getAttribute('href')).toMatch(/\/config\?section=webhooks$/);
+    expect(edit.closest('.page-header')).not.toBeNull();
+  });
+
   it('a viewer sees no Send test', async () => {
     await signInAs('viewer');
     serve();
@@ -120,6 +161,7 @@ describe('Webhooks', () => {
     expect(await screen.findByRole('rowheader', { name: 'ops' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Send test/ })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit in Config' })).toBeNull();
   });
 
   it('a full queue or a gone target says so', async () => {
@@ -170,7 +212,11 @@ describe('Webhooks', () => {
     mockFetch(() => json(200, { events: { published: 0, dropped: 0 }, targets: [] }));
     renderUi(<Webhooks />);
     expect(await screen.findByText('No webhook targets.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Config' })).toHaveAttribute('href', '/config');
+    expect(screen.getByRole('link', { name: 'Open Config' }).getAttribute('href')).toMatch(
+      /\/config\?section=webhooks$/,
+    );
+    // The empty state carries the one way there: no second link in the header.
+    expect(screen.queryByRole('link', { name: 'Edit in Config' })).toBeNull();
   });
 
   it('state of a target', () => {

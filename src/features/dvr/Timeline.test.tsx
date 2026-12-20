@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DvrInfo, Stream } from '../../api/queries';
@@ -7,17 +7,62 @@ import { type FetchCall, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { MAX_DUR_SEC, NEEDS_TOKEN, selectionOf, TEXT, Timeline } from './Timeline';
 
-type PlayerProps = { src: { type: 'hls' | 'dash'; url: string }; needsToken: boolean; label: string };
-const players = vi.hoisted(() => ({ props: [] as PlayerProps[] }));
+type PlayerProps = {
+  src: { type: 'hls' | 'dash'; url: string };
+  needsToken: boolean;
+  label: string;
+  recorded?: boolean;
+};
+const players = vi.hoisted(() => ({
+  props: [] as PlayerProps[],
+  /** Render the real Player (on the fake hls.js below) instead of the stand-in. */
+  real: false,
+  hls: [] as { url: string; destroyed: boolean; emit(event: string, data: unknown): void }[],
+}));
 
 // The real Player is tested on its own; this one records what it was given
-// and puts nothing of the URL in the DOM.
-vi.mock('../play/Player', () => ({
-  Player: (p: PlayerProps) => {
-    players.props.push(p);
-    return <div data-testid="player" />;
+// and puts nothing of the URL in the DOM. The hidden-resume test asks for
+// the real one, which plays through the fake hls.js.
+vi.mock('../play/Player', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../play/Player')>();
+  return {
+    Player: (p: PlayerProps) => {
+      players.props.push(p);
+      return players.real ? <real.Player {...p} /> : <div data-testid="player" />;
+    },
+  };
+});
+vi.mock('hls.js', () => ({
+  default: class {
+    static Events = { ERROR: 'hlsError' };
+    static ErrorTypes = { MEDIA_ERROR: 'mediaError' };
+    handlers: ((event: string, data: unknown) => void)[] = [];
+    entry = {
+      url: '',
+      destroyed: false,
+      emit: (event: string, data: unknown) => {
+        for (const h of this.handlers) h(event, data);
+      },
+    };
+    playingDate = null;
+    constructor() {
+      players.hls.push(this.entry);
+    }
+    on(_event: string, h: (event: string, data: unknown) => void) {
+      this.handlers.push(h);
+    }
+    loadSource(url: string) {
+      this.entry.url = url;
+    }
+    attachMedia(media: HTMLMediaElement) {
+      media.src = 'blob:http://localhost/5d1e';
+    }
+    destroy() {
+      this.entry.destroyed = true;
+    }
   },
 }));
+vi.mock('hls.js/dist/hls.worker.js?url', () => ({ default: '/assets/hls.worker-abc.js' }));
 
 const TOKEN = '1796120100.console.SECRETSIGNATUREvalue';
 const NOW = Date.UTC(2026, 11, 7, 12, 0, 30);
@@ -68,6 +113,8 @@ const lastPlayer = () => players.props[players.props.length - 1];
 
 beforeEach(() => {
   players.props.length = 0;
+  players.real = false;
+  players.hls.length = 0;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   // A browser with MSE, as the pinned Chromium (Task 0's P1); jsdom has none.
@@ -78,6 +125,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   signOut('user');
+  delete (document as { visibilityState?: unknown }).visibilityState;
 });
 
 describe('selectionOf', () => {
@@ -101,8 +149,9 @@ describe('Timeline', () => {
     expect(track.querySelector('[data-kind="tail"]')).toBeNull();
     expect(screen.getByText(/only the newest 1000 are shown/)).toBeInTheDocument();
     expect(screen.getByText('2 ranges, 1 gap')).toBeInTheDocument();
-    expect(screen.getByText('Recording')).toBeInTheDocument();
-    expect(screen.getByText('3.0 GiB of 20.0 GiB')).toBeInTheDocument();
+    expect(screen.getByText('Recording', { selector: '.lamp-word' })).toBeInTheDocument();
+    // The cap is quieter than the size, in a span of its own.
+    expect([...document.querySelectorAll('.dvr-fact')].some((f) => f.textContent === '3.0 GiB of 20.0 GiB')).toBe(true);
     // The 6 h view: 06:01 to 12:01 UTC; the first bar starts at 10:00, two thirds in.
     const first = track.querySelector('[data-kind="range"]') as HTMLElement;
     expect(Number.parseFloat(first.style.left)).toBeCloseTo((3540 / 21600) * 100 + 50, 1);
@@ -262,6 +311,100 @@ describe('Timeline', () => {
     expect(screen.queryByRole('button', { name: /Play from start/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId('player')).not.toBeInTheDocument();
     expect(viewer.calls.some((c) => c.url.endsWith('/token'))).toBe(false);
+  });
+
+  it('a selection on the DVR page resumes where it was after a hidden spell', async () => {
+    players.real = true;
+    let visibility: DocumentVisibilityState = 'visible';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    const show = (v: DocumentVisibilityState) => {
+      visibility = v;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    await signInAs('editor');
+    const { calls } = serve(dvr(), PROTECTED);
+    const mints = () => calls.filter((c) => c.url.endsWith('/api/v1/streams/cam1/token')).length;
+    const user = userEvent.setup();
+    renderUi(<Timeline name="cam1" />);
+    const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+    await user.click(plays[0] as HTMLElement);
+    await waitFor(() => expect(players.hls).toHaveLength(1));
+    expect(lastPlayer()?.recorded).toBe(true);
+    const url = players.hls[0]?.url ?? '';
+    expect(url).toMatch(/\/dvr\/cam1\/index\.m3u8\?from=\d+&dur=\d+&token=/);
+    expect(mints()).toBe(1);
+    const video = document.querySelector('video') as HTMLVideoElement;
+    Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 30 });
+
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+    vi.setSystemTime(NOW);
+    show('hidden');
+    act(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(players.hls[0]?.destroyed).toBe(true);
+    video.currentTime = 0;
+    show('visible');
+    await waitFor(() => expect(players.hls).toHaveLength(2));
+    expect(players.hls[1]?.url).toBe(url);
+    fireEvent(video, new Event('loadedmetadata'));
+    expect(video.currentTime).toBe(30);
+    expect(mints()).toBe(1);
+  });
+
+  it('a reconnect keeps "Playing"; only giving up says Stopped with Play again, and playing again clears it', async () => {
+    players.real = true;
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(() => {}));
+    await signInAs('viewer');
+    serve(dvr());
+    const user = userEvent.setup();
+    renderUi(<Timeline name="cam1" />);
+    const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+    await user.click(plays[0] as HTMLElement);
+    await waitFor(() => expect(players.hls).toHaveLength(1));
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+    vi.setSystemTime(NOW);
+    const now = () => document.querySelector('.play-now') as HTMLElement;
+    act(() => {
+      players.hls[0]?.emit('hlsError', { fatal: true, type: 'networkError', details: 'fragLoadError' });
+    });
+    expect(await screen.findByText(/Reconnecting…/)).toBeInTheDocument();
+    expect(now()).toHaveTextContent(/^Playing/);
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    await waitFor(() => expect(players.hls).toHaveLength(2));
+    fireEvent(document.querySelector('video') as HTMLVideoElement, new Event('playing'));
+    expect(now()).toHaveTextContent(/^Playing/);
+
+    // A refusal is the end: Stopped, with Play again.
+    act(() => {
+      players.hls[1]?.emit('hlsError', {
+        fatal: true,
+        type: 'networkError',
+        details: 'manifestLoadError',
+        response: { code: 403 },
+      });
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't play");
+    expect(now()).toHaveTextContent(/^Stopped:/);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument();
+    // The player's own Retry gets it playing: Stopped and Play again go.
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(players.hls).toHaveLength(3));
+    fireEvent(document.querySelector('video') as HTMLVideoElement, new Event('playing'));
+    expect(now()).toHaveTextContent(/^Playing/);
+    expect(screen.queryByRole('button', { name: 'Play again' })).toBeNull();
   });
 
   it('no delete control', async () => {

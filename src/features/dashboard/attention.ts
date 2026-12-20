@@ -6,7 +6,7 @@ export type WebhooksStatus = Webhooks;
 type StatusPush = components['schemas']['StatusPush'];
 
 /**
- * One line of the rundown's "Needs attention" (R-CN15). text says what is
+ * One line of the dashboard's "Needs attention" (R-CN15). text says what is
  * wrong on its own; href is the page that shows more; since is when it
  * began, when the server says. A stream line also carries its state, for
  * its tally lamp.

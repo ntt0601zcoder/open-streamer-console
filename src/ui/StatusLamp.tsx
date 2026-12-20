@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 
 /**
  * A tally lamp (R-CN15): every state is a shape, a colour and a word,
- * never colour alone. Lamps never blink.
+ * never colour alone. Lamps never blink. Drawn as a Tabler badge: the
+ * tone's colour on a 12 % tint of itself.
  */
 export const LAMP_STATES = ['running', 'starting', 'backoff', 'no_input', 'stopped', 'disabled'] as const;
 export type LampState = (typeof LAMP_STATES)[number];
@@ -61,7 +62,7 @@ const LAMPS: Record<LampState, { shape: string; tone: string; word: string; draw
 export function StatusLamp({ state }: { state: LampState }) {
   const l = LAMPS[state];
   return (
-    <span className="lamp" data-tone={l.tone}>
+    <span className="lamp badge" data-tone={l.tone}>
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false" data-shape={l.shape}>
         {l.draw}
       </svg>

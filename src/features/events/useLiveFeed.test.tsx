@@ -5,7 +5,7 @@ import type { FeedState } from '../../api/feedHub';
 import { feedState } from '../../api/freshness';
 import { POLL_MS, SAFETY_POLL_MS, useSession, useSessions, useStreams, useWebhooks } from '../../api/queries';
 import { type Session, signOut } from '../../api/session';
-import { Slate } from '../../app/Slate';
+import { SlateNotices } from '../../app/Slate';
 import { useCan } from '../../app/useCan';
 import { type Conn, FakeChannels, FakeLocks, frame, makeTab, RESET, settle, streamResponse } from '../../test/feed';
 import { json, mockFetch } from '../../test/http';
@@ -212,12 +212,12 @@ describe('LiveFeed', () => {
   });
 });
 
-/** The app's use: the slate's notice, and two live reads. */
+/** The app's use: the notices under the top bar, and two live reads. */
 function Harness({ s }: { s: Session }) {
   const feed = useLiveFeed();
   useStreams({ live: true });
   useSessions({}, { live: true });
-  return <Slate session={s} page="Streams" feed={feed.state} />;
+  return <SlateNotices session={s} feed={feed.state} />;
 }
 
 /** A write control that only an editor sees, and the role. */

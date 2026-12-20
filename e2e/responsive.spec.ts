@@ -1,0 +1,584 @@
+import type { Locator, Page } from '@playwright/test';
+import {
+  expect,
+  firstMount,
+  go,
+  inputSwitches,
+  mediaOrigin,
+  menu,
+  need,
+  type OtherEditor,
+  serveFeed,
+  serveWebhooks,
+  signIn,
+  streams,
+  test,
+  VOD_FILE,
+} from './fixtures';
+
+/**
+ * The console is responsive (2026-12-17): every main page, at a phone's
+ * (375), a tablet's (768 and 1024) and a desktop's (1200, 1440, 1920 and
+ * 2560) width, has no
+ * horizontal page overflow, no control pushed off the screen (outside a
+ * box that scrolls, such as a table-responsive), and the main navigation
+ * within reach: in the bar from 768 px (Tabler's md), behind the
+ * Navigation toggler below it. Tasks 12+ add their pages here.
+ */
+test.describe.configure({ mode: 'parallel' });
+
+const WIDTHS = [
+  { width: 375, height: 812 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1200, height: 800 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+  { width: 2560, height: 1440 },
+];
+
+/** From this width the Webhooks table, with a long target and error, fits its card. */
+const FITS_WEBHOOKS = 1200;
+
+/** Each page by its route; open, when given, is a click that reaches it from the route. */
+/**
+ * fitsFrom: from this width the page's table (table, else ready) fits its
+ * card (no sideways scroll in its box).
+ */
+const PAGES: {
+  name: string;
+  path: () => string;
+  /** Routes set up before the page is opened. */
+  before?: (p: Page) => Promise<void>;
+  open?: (p: Page) => Promise<void>;
+  ready: (p: Page) => Locator;
+  fitsFrom?: number;
+  table?: (p: Page) => Locator;
+}[] = [
+  { name: 'dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
+  {
+    name: 'streams',
+    path: () => '/streams',
+    // The input dots' column folds away on narrow screens: the first row's name.
+    ready: (p) => p.getByRole('table', { name: 'Streams' }).locator('tbody tr td').first(),
+  },
+  {
+    name: 'streams, grid',
+    path: () => '/streams?view=grid',
+    ready: (p) => p.getByRole('list', { name: 'Streams' }).locator('.stream-card .lamp').first(),
+  },
+  {
+    name: 'a stream page',
+    path: () => `/streams/${streams.open()}`,
+    ready: (p) => p.getByRole('table', { name: `Sessions of ${streams.open()}` }),
+  },
+  {
+    name: 'the editor',
+    path: () => `/streams/${streams.edit()}/edit`,
+    ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
+  },
+  {
+    name: 'new stream',
+    path: () => '/new-stream',
+    ready: (p) => p.getByRole('heading', { level: 1, name: 'New stream' }),
+  },
+  { name: 'config', path: () => '/config', ready: (p) => p.getByRole('textbox', { name: 'Config YAML' }) },
+  {
+    name: 'config, users',
+    path: () => '/config?tab=users',
+    ready: (p) => p.getByRole('table', { name: 'Users' }),
+    fitsFrom: 1200,
+  },
+  {
+    name: 'config, templates',
+    path: () => `/config?tab=templates&t=${need('OSC_E2E_CONFIG_TEMPLATE')}`,
+    ready: (p) => p.getByRole('table', { name: /Units a stream inherits/ }),
+    fitsFrom: 1200,
+  },
+  {
+    name: "a stream page's DVR tab",
+    path: () => `/streams/${streams.protected()}`,
+    open: async (p) => {
+      await p.getByRole('button', { name: 'Play preview (mints a 15-min token)' }).click();
+      await p.getByRole('radio', { name: 'DVR' }).click();
+    },
+    ready: (p) => p.getByRole('slider', { name: 'Recording position' }),
+  },
+  { name: 'sessions', path: () => '/sessions', ready: (p) => p.getByRole('table', { name: 'Sessions' }) },
+  { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
+  { name: 'metrics', path: () => '/metrics', ready: (p) => p.locator('.mx-family .mx-table').first() },
+  { name: 'VOD', path: () => '/vod', ready: (p) => p.getByRole('table', { name: 'VOD mounts' }) },
+  {
+    name: 'a VOD folder',
+    path: () => '/vod',
+    open: (p) => p.getByRole('table', { name: 'VOD mounts' }).getByRole('link').first().click(),
+    ready: (p) => p.getByRole('navigation', { name: 'Folder' }),
+    table: (p) => p.getByRole('table', { name: /^Folder / }),
+    fitsFrom: 1200,
+  },
+  { name: 'the DVR list', path: () => '/dvr', ready: (p) => p.getByRole('table', { name: 'Streams that record' }) },
+  {
+    name: 'a DVR',
+    path: () => `/dvr/${streams.protected()}`,
+    ready: (p) => p.getByRole('table', { name: 'Recorded ranges, newest first' }),
+  },
+  { name: 'assets', path: () => '/assets', ready: (p) => p.getByRole('table', { name: 'Assets' }) },
+  { name: 'tokens', path: () => '/tokens', ready: (p) => p.getByRole('heading', { level: 2, name: 'Mint a token' }) },
+  {
+    name: 'webhooks, none',
+    path: () => '/webhooks',
+    ready: (p) => p.getByRole('heading', { level: 2, name: 'No webhook targets.' }),
+  },
+  {
+    // Four targets, in each state, with a long target and a long error (served: the harness has none).
+    name: 'webhooks',
+    path: () => '/webhooks',
+    before: serveWebhooks,
+    ready: (p) => p.getByRole('table', { name: 'Webhook targets' }),
+    fitsFrom: FITS_WEBHOOKS,
+  },
+  {
+    name: 'the 404 page',
+    path: () => '/no-such-page',
+    ready: (p) => p.getByRole('heading', { level: 1, name: 'No page here' }),
+  },
+];
+
+/**
+ * The visible focusable controls inside a fitting table's box (data-fits,
+ * which clips sideways) that sit less than a focus ring (2 px wide, 2 px
+ * off) from its left or right edge: their ring would be cut.
+ */
+function ringClipped(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const box of document.querySelectorAll('[data-fits]')) {
+      const b = box.getBoundingClientRect();
+      for (const el of box.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || (el as HTMLElement).tabIndex < 0) continue;
+        if (r.left - b.left < 4 - 0.5 || b.right - r.right < 4 - 0.5) {
+          const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30);
+          out.push(
+            `${el.tagName.toLowerCase()} "${name}" ${Math.round(r.left - b.left)}/${Math.round(b.right - r.right)} px`,
+          );
+        }
+      }
+    }
+    return out;
+  });
+}
+
+/**
+ * The visible controls of the page whose box leaves the viewport sideways
+ * with no ancestor that scrolls sideways: what a person could not reach.
+ */
+function offscreen(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const scrolls = (el: Element | null): boolean => {
+      for (let a = el?.parentElement ?? null; a !== null && a !== document.body; a = a.parentElement) {
+        const o = getComputedStyle(a).overflowX;
+        if (o === 'auto' || o === 'scroll') return true;
+      }
+      return false;
+    };
+    const w = document.documentElement.clientWidth;
+    const out: string[] = [];
+    for (const el of document.querySelectorAll('a[href], button, input, select, textarea, [role="slider"]')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if ((r.right > w + 1 || r.left < -1) && !scrolls(el)) {
+        const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30);
+        out.push(`${el.tagName.toLowerCase()} "${name}" at ${Math.round(r.left)}..${Math.round(r.right)}`);
+      }
+    }
+    return out;
+  });
+}
+
+for (const size of WIDTHS) {
+  test.describe(`${size.width} px`, () => {
+    test.use({ viewport: size });
+
+    for (const pg of PAGES) {
+      test(`${pg.name}: no sideways overflow, nothing off screen, the nav within reach`, async ({ page }) => {
+        await pg.before?.(page);
+        await go(page, pg.path());
+        await pg.open?.(page);
+        await expect(pg.ready(page)).toBeVisible({ timeout: 20_000 });
+
+        // clientWidth: the viewport less a classic scrollbar, where the browser draws one.
+        const widths = await page.evaluate(() => ({
+          scroll: document.documentElement.scrollWidth,
+          inner: document.documentElement.clientWidth,
+        }));
+        expect(widths.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(widths.inner);
+        expect(await offscreen(page), 'controls off screen').toEqual([]);
+        expect(await ringClipped(page), 'focus rings cut by a fitting box').toEqual([]);
+        if (pg.fitsFrom !== undefined && size.width >= pg.fitsFrom) {
+          const table = (pg.table ?? pg.ready)(page);
+          await expect(table.locator('xpath=..'), 'the table fits its card').toHaveAttribute('data-fits', '');
+        }
+
+        const nav = page.getByRole('navigation', { name: 'Main' });
+        const toggler = page.getByRole('button', { name: 'Navigation' });
+        if (size.width < 768) {
+          await expect(nav).toBeHidden();
+          await toggler.click();
+          await expect(toggler).toHaveAttribute('aria-expanded', 'true');
+        } else {
+          await expect(toggler).toBeHidden();
+        }
+        if (size.width < 576) {
+          // A thumb's size for the toggler and the page's primary actions.
+          const short = await page.evaluate(() =>
+            [...document.querySelectorAll('.navbar-toggler, main .btn-primary:not(.btn-sm)')]
+              .map((e) => e.getBoundingClientRect())
+              .filter((r) => r.width > 0 && r.height < 44)
+              .map((r) => Math.round(r.height)),
+          );
+          expect(short, 'phone targets under 44 px').toEqual([]);
+        }
+        await expect(nav.getByRole('link', { name: 'Streams' })).toBeVisible();
+        await expect(nav.getByRole('button', { name: 'Library' })).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(widths.inner);
+      });
+    }
+  });
+}
+
+/** The dialogs a phone opens: each fits the screen, and nothing in it scrolls sideways but a diff or a table. */
+const DIALOGS: { name: string; path: () => string; open: (p: Page) => Promise<void>; dialog: string | RegExp }[] = [
+  {
+    name: 'Settings',
+    path: () => '/',
+    open: (p) => menu(p, 'Settings'),
+    dialog: 'Settings',
+  },
+  {
+    name: 'Upload a video',
+    path: () => '/vod',
+    open: async (p) => {
+      await p.getByRole('table', { name: 'VOD mounts' }).getByRole('link').first().click();
+      await p.getByRole('button', { name: 'Upload a video' }).click();
+    },
+    dialog: /^Upload a video to /,
+  },
+  {
+    name: 'Upload an asset',
+    path: () => '/assets',
+    open: (p) => p.getByRole('button', { name: 'Upload an asset', exact: true }).click(),
+    dialog: 'Upload an asset',
+  },
+  {
+    name: "the config's review",
+    path: () => '/config',
+    open: async (p) => {
+      const box = p.getByRole('textbox', { name: 'Config YAML' });
+      await box.click();
+      await p.keyboard.press('ControlOrMeta+End');
+      await p.keyboard.type('\n# responsive');
+      await p.getByRole('button', { name: 'Save', exact: true }).click();
+    },
+    dialog: 'Review the save',
+  },
+];
+
+test.describe('375 px dialogs', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  for (const d of DIALOGS) {
+    test(`${d.name} fits the screen`, async ({ page }) => {
+      await go(page, d.path());
+      await d.open(page);
+      const dialog = page.getByRole('dialog', { name: d.dialog });
+      await expect(dialog).toBeVisible();
+      const box = await dialog.boundingBox();
+      expect(box).not.toBeNull();
+      if (box === null) return;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(375);
+      expect(box.height).toBeLessThanOrEqual(812);
+      expect(await offscreen(page), 'controls off screen').toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    });
+  }
+});
+
+/**
+ * The mint result in its dialog (the stream page's Mint a play token): it
+ * fits a phone with the token and its URL table, and nothing is pushed off
+ * screen. The token is noleak's one allowed value while it shows.
+ */
+test.describe('375 px, the mint result', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('the minted token and its URLs fit the screen', async ({ page, noleak }) => {
+    await go(page, `/streams/${streams.protected()}`);
+    await page.getByRole('radio', { name: 'SRT' }).click();
+    await page.getByRole('button', { name: 'Mint a play token' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Mint a token' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Mint', exact: true }).click();
+    const shown = dialog.locator('.mint-token-text');
+    await expect(shown).toBeVisible();
+    const end = noleak.allowToken((await shown.textContent()) ?? '');
+    await expect(dialog.getByRole('table', { name: 'Play URLs' })).toBeVisible();
+    const box = await dialog.boundingBox();
+    expect(box).not.toBeNull();
+    if (box !== null) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(375);
+    }
+    // The token wraps inside the dialog rather than widening it.
+    const token = await shown.boundingBox();
+    expect((token?.x ?? -1) >= 0 && (token?.x ?? 0) + (token?.width ?? 0) <= 375).toBe(true);
+    await fits(page, 'the mint result');
+    // A thumb's size for its primary action.
+    expect(
+      (await dialog.getByRole('button', { name: 'Done', exact: true }).boundingBox())?.height ?? 0,
+    ).toBeGreaterThanOrEqual(44);
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(shown).toHaveCount(0);
+    end();
+  });
+});
+
+/**
+ * A stream as long as names and URLs get: a 63-character name, and seven
+ * inputs whose URLs are long. The first never answers (1 s), so it runs on
+ * its second, a backup: Degraded. Each width makes its own and deletes it.
+ */
+async function makeLong(other: OtherEditor, width: number): Promise<string> {
+  const name = `rsp${width}-${Date.now().toString(36)}-`.padEnd(63, 'long-stream-name-0123456789');
+  const never = (n: number) => ({
+    url: `http://127.0.0.1:9/a-long-path-to-a-source-that-never-answers/playlist-number-${n}/never.ts`,
+    timeout_sec: 1,
+  });
+  const made = await other.request.put(`/api/v1/streams/${name}`, {
+    data: JSON.stringify({
+      inputs: [
+        never(1),
+        { url: `${await firstMount(other)}://${VOD_FILE}` },
+        never(3),
+        never(4),
+        never(5),
+        never(6),
+        never(7),
+      ],
+      outputs: { hls: true },
+    }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  expect(made.status()).toBe(201);
+  return name;
+}
+
+/** No sideways page scroll and nothing off screen, as each page above. */
+async function fits(page: Page, what: string): Promise<void> {
+  const w = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    inner: document.documentElement.clientWidth,
+  }));
+  expect(w.scroll, `${what}: the page scrolls sideways`).toBeLessThanOrEqual(w.inner);
+  expect(await offscreen(page), `${what}: controls off screen`).toEqual([]);
+}
+
+for (const size of WIDTHS) {
+  test.describe(`${size.width} px, a long stream`, () => {
+    test.use({ viewport: size });
+    let name = '';
+
+    test.afterEach(async ({ otherEditor }) => {
+      if (name !== '') await otherEditor.request.delete(`/api/v1/streams/${name}`);
+    });
+
+    test('Degraded with a 63-character name: the list, the grid, its page, Kick and the editor review fit', async ({
+      page,
+      otherEditor,
+      media,
+    }) => {
+      test.setTimeout(120_000);
+      name = await makeLong(otherEditor, size.width);
+
+      // The list: the name wraps, the Degraded badge (and its hidden words) stay in the table's box.
+      await go(page, '/streams');
+      const row = page.getByRole('table', { name: 'Streams' }).locator(`tr[data-name="${name}"]`);
+      await expect(row.getByText('Degraded')).toBeVisible({ timeout: 60_000 });
+      await fits(page, 'the stream list');
+      if (size.width >= 1200) {
+        // From xl the list fits its card even with this stream (no sideways scroll in its box).
+        await expect(page.locator('.table-wrap:has(> table.stream-table)')).toHaveAttribute('data-fits', '');
+      }
+      // Full width at every size (the user's rule): the page is the window less the shell's gutters.
+      const pageBox = await page.locator('.os-page').boundingBox();
+      expect(pageBox?.width ?? 0).toBeGreaterThan(size.width - 64);
+
+      // The grid: its card wraps the name and shows Degraded within it. One column below about
+      // 590 px (that card takes the row's width), then more as the window widens: a wide screen
+      // gains columns, not wider cards. At the sizes checked here no card is wider than 30rem.
+      await go(page, '/streams?view=grid');
+      const card = page.locator(`.stream-card[data-name="${name}"]`);
+      await expect(card.getByText('Degraded')).toBeVisible({ timeout: 60_000 });
+      await fits(page, 'the stream grid');
+      expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), 'the card scrolls sideways').toBe(0);
+      const cols = await page
+        .locator('.stream-grid')
+        .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+      if (size.width < 576) expect(cols).toBe(1);
+      else expect(cols).toBeGreaterThanOrEqual(2);
+      if (size.width >= 1440) expect(cols).toBeGreaterThanOrEqual(4);
+      if (size.width >= 2560) expect(cols).toBeGreaterThanOrEqual(7);
+      expect((await card.boundingBox())?.width ?? 0).toBeLessThanOrEqual(480);
+
+      if (size.width >= 1200) {
+        // The VOD folder lists this stream under Used by: the table still fits its card.
+        await go(page, '/vod');
+        await page.getByRole('table', { name: 'VOD mounts' }).getByRole('link').first().click();
+        const folder = page.getByRole('table', { name: /^Folder / });
+        await expect(folder.getByText(name)).toBeVisible();
+        await expect(folder.locator('xpath=..')).toHaveAttribute('data-fits', '');
+        await fits(page, 'the VOD folder');
+      }
+
+      // Its page: seven long URLs in the Inputs card.
+      await go(page, `/streams/${name}`);
+      await expect(page.getByRole('table', { name: 'Inputs' })).toBeVisible();
+      await fits(page, 'the stream page');
+
+      // Kick on a session of it (a playlist GET, as sessions.spec): the dialog fits (Cancel; nothing is ended).
+      const playlist = `${await mediaOrigin(otherEditor)}/live/${name}/hls/index.m3u8`;
+      await expect.poll(async () => (await media.get(playlist)).status(), { timeout: 30_000 }).toBe(200);
+      await go(page, `/sessions?stream=${name}`);
+      const kick = page.getByRole('button', { name: `Kick 127.0.0.1 from ${name}` }).first();
+      await expect(kick).toBeVisible({ timeout: 30_000 });
+      await kick.click();
+      const dialog = page.getByRole('dialog', { name: 'Kick session' });
+      await expect(dialog).toBeVisible();
+      const box = await dialog.boundingBox();
+      expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= size.width).toBe(true);
+      await fits(page, 'the Kick dialog');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+      // The editor's review step: a diff of seven inputs. A phone gets one unified view.
+      await go(page, `/streams/${name}/edit?section=outputs`);
+      await page.getByRole('checkbox', { name: 'DASH' }).click();
+      await page.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('heading', { name: 'Review the save' })).toBeVisible();
+      await expect(page.locator('.diff .cm-editor').first()).toBeVisible();
+      expect(await page.locator('.diff-unified').count()).toBe(size.width < 576 ? 1 : 0);
+      await fits(page, 'the editor review');
+    });
+  });
+}
+
+/**
+ * A table's header: while the table fits its card the box does not clip
+ * (data-fits) and the header sticks to the page as it scrolls; when it is
+ * wider (a phone) the box scrolls sideways and the page does not. The
+ * Events page, with 60 events served in place of the live feed.
+ */
+test.describe('a table header', () => {
+  test.use({ who: 'none' });
+  const LONG = 'a-stream-name-of-sixty-three-characters-for-the-events-table-01';
+
+  test('at 1440 px a fitting table keeps its header pinned to the page', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await serveFeed(page, inputSwitches(LONG, 60));
+    await signIn(page, 'editor');
+    await go(page, '/events');
+    const table = page.getByRole('table', { name: 'Events, newest first' });
+    await expect(table.locator('tbody tr')).toHaveCount(60, { timeout: 20_000 });
+    await expect(table.locator('xpath=..')).toHaveAttribute('data-fits', '');
+    const head = table.locator('thead th').first();
+    const start = (await head.boundingBox())?.y ?? 0;
+    expect(start).toBeGreaterThan(0);
+    await page.mouse.wheel(0, 1200);
+    await expect.poll(async () => page.evaluate(() => window.scrollY)).toBeGreaterThan(start);
+    // Scrolled past where it was, the header is at the top of the window.
+    await expect.poll(async () => Math.round((await head.boundingBox())?.y ?? -1)).toBe(0);
+    // And it hides the rows under it: it is what is at its centre, on an opaque background.
+    const pinned = await head.evaluate((th) => {
+      const r = th.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const bg = getComputedStyle(th).backgroundColor;
+      // rgba(r, g, b, a), or a modern colour function's "/ a" (Tabler's tints compute to oklab).
+      const alpha = (/\/\s*([\d.]+%?)\s*\)$/.exec(bg) ?? /^rgba\([^)]*,\s*([\d.]+)\)$/.exec(bg))?.[1];
+      const a = alpha === undefined ? 1 : alpha.endsWith('%') ? Number.parseFloat(alpha) / 100 : Number(alpha);
+      return { hit: hit !== null && th.contains(hit), opaque: a === 1, bg };
+    });
+    expect(pinned.hit, 'the pinned header is on top').toBe(true);
+    expect(pinned.opaque, `the pinned header's background ${pinned.bg} is opaque`).toBe(true);
+  });
+
+  test('at 1440 px a fitting table that grows never widens the page, not for a frame', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await serveFeed(page, inputSwitches(LONG, 20));
+    await signIn(page, 'editor');
+    await go(page, '/events');
+    const table = page.getByRole('table', { name: 'Events, newest first' });
+    await expect(table.locator('tbody tr')).toHaveCount(20, { timeout: 20_000 });
+    const box = table.locator('xpath=..');
+    await expect(box).toHaveAttribute('data-fits', '');
+    // The table grows past its card, as a live row with a long value would; measured on the
+    // next frame, before TableScroll has re-rendered.
+    const widths = await table.evaluate(
+      (t) =>
+        new Promise<{ page: number; inner: number }>((done) => {
+          (t as HTMLElement).style.minWidth = '3000px';
+          requestAnimationFrame(() =>
+            done({ page: document.documentElement.scrollWidth, inner: document.documentElement.clientWidth }),
+          );
+        }),
+    );
+    expect(widths.page, 'the page grew on the next frame').toBeLessThanOrEqual(widths.inner);
+    // Then the box scrolls: a named group, with no data-fits.
+    await expect(page.getByRole('group', { name: 'Events, newest first' })).toBeVisible();
+    await expect(box).not.toHaveAttribute('data-fits');
+    await fits(page, 'the Events page once its table grew');
+  });
+
+  test('at 375 px a wider table scrolls in its box, never the page', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await serveFeed(page, inputSwitches(LONG, 60));
+    await signIn(page, 'editor');
+    await go(page, '/events');
+    const table = page.getByRole('table', { name: 'Events, newest first' });
+    await expect(table.locator('tbody tr')).toHaveCount(60, { timeout: 20_000 });
+    const box = page.getByRole('group', { name: 'Events, newest first' });
+    await expect(box).not.toHaveAttribute('data-fits');
+    expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await fits(page, 'the Events page at 375 px');
+  });
+});
+
+/** Where a metric name wraps: only after an underscore, never mid-word. */
+for (const width of [375, 1200, 1440, 1920]) {
+  test(`${width} px: metric names wrap only after an underscore`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await go(page, '/metrics');
+    await expect(page.locator('.mx-family .mx-name').first()).toBeVisible({ timeout: 20_000 });
+    const bad = await page.locator('.mx-family .mx-name').evaluateAll((names) => {
+      const out: string[] = [];
+      for (const h of names) {
+        let prev: { ch: string; top: number } | null = null;
+        const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+          const text = n.textContent ?? '';
+          for (let i = 0; i < text.length; i++) {
+            const r = document.createRange();
+            r.setStart(n, i);
+            r.setEnd(n, i + 1);
+            const top = Math.round(r.getBoundingClientRect().top);
+            if (prev !== null && top > prev.top && prev.ch !== '_') out.push(`${h.textContent} after "${prev.ch}"`);
+            prev = { ch: text[i] ?? '', top };
+          }
+        }
+        if (h.scrollWidth > h.clientWidth + 1) out.push(`${h.textContent} overflows`);
+      }
+      return out;
+    });
+    expect(bad).toEqual([]);
+  });
+}

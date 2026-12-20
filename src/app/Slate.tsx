@@ -1,12 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { useLocation } from 'wouter';
+import { Fragment, useEffect } from 'react';
+import { Link, useLocation } from 'wouter';
 import { PER_TAB_FEED_WARNING, sharedFeed } from '../api/feedHub';
 import { cleartext, type Role, type ServerChoice, type Session, signOut } from '../api/session';
 import type { FeedState } from '../api/sse';
 import { Icon } from '../ui/icons';
+import { Menu } from '../ui/Menu';
 import { requestLeave } from './leaveGuard';
-import { Settings } from './Settings';
-import { CONSOLE_VERSION } from './version';
+import { ThemeToggle } from './ThemeToggle';
+import { CONSOLE_VERSION, listenerParts, versionNote } from './version';
 
 /** R-CN7's cleartext warning, judged by the server the password goes to. */
 export const CLEARTEXT_WARNING = 'Not encrypted: your password crosses the network in clear.';
@@ -30,27 +31,54 @@ const ROLE_CHIP: Record<Role, string> = {
   token: 'token',
 };
 
-/** An address as the slate writes it: http is the default scheme, so only https:// is shown. */
+/** An address as the top bar writes it: http is the default scheme, so only https:// is shown. */
 export function addressOf(url: string): string {
   return url.replace(/^http:\/\//, '');
 }
 
-/** The server's name in the title and the slate: its listed name, else its address. */
+/** The server's name in the title and the top bar: its listed name, else its address. */
 export function serverLabel(server: ServerChoice): string {
   if (server.kind === 'this') return location.host;
   if (server.kind === 'listed' && server.name !== null) return server.name;
   return addressOf(server.url);
 }
 
+/** The brand's mark: a play triangle sending out a signal, in the primary colour (the top bar and sign-in). */
+export function Mark() {
+  return (
+    <svg className="slate-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <rect width="32" height="32" rx="7" fill="var(--tblr-primary)" />
+      <path d="M9.5 9.5v13l10-6.5z" fill="#fff" />
+      <path d="M22.5 11.5a6.5 6.5 0 0 1 0 9" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /**
- * The slate (R-CN15): a ruled header like a clapperboard's fields. The
- * server block carries a 4 px stripe for the mode (signal blue for "This
- * server", ink for a listed server, standby amber for a typed address),
- * then the user and role chip, then the menu with Settings, Switch server,
- * Sign out and the versions (R-CN18). Under it, the notices that apply:
- * the cleartext warning (R-CN7) and the live feed's state.
+ * The top bar (R-CN15 as amended 2026-12-14), the page's one banner, in
+ * Tabler's horizontal layout: the Navigation toggler (below 768 px), the
+ * brand, then at the right the current server, the theme switch and the
+ * user menu. The server block keeps its 4 px stripe for the mode (primary
+ * blue for "This server", ink for a listed server, standby amber for a
+ * typed address). The user menu holds the versions (R-CN18), Settings,
+ * Switch server and Sign out. The server and the user stay visible at
+ * every width; a long name is cut with its full text in a title.
  */
-export function Slate({ session, page, feed }: { session: Session; page: string; feed?: FeedState }) {
+export function Slate({
+  session,
+  page,
+  onSettings,
+  navId,
+  navOpen,
+  onNavToggle,
+}: {
+  session: Session;
+  page: string;
+  onSettings(): void;
+  navId: string;
+  navOpen: boolean;
+  onNavToggle(): void;
+}) {
   const { server } = session;
   const label = serverLabel(server);
   const twoLines = server.kind === 'listed' && server.name !== null;
@@ -59,80 +87,52 @@ export function Slate({ session, page, feed }: { session: Session; page: string;
     document.title = `${page} · ${label}`;
   }, [page, label]);
 
-  const notice = feed === undefined ? undefined : FEED_NOTICE[feed];
-  const clear = cleartext(server.url);
-
   return (
-    <header className="slate">
-      <div className="slate-bar">
-        <div className="slate-server" data-stripe={STRIPE[server.kind]}>
-          <span className="slate-name">{label}</span>
-          {twoLines && <span className="slate-address">{addressOf(server.url)}</span>}
+    <header className="navbar navbar-expand-md d-print-none slate">
+      <div className="container-fluid">
+        <button
+          type="button"
+          className="navbar-toggler"
+          aria-expanded={navOpen}
+          aria-controls={navId}
+          onClick={onNavToggle}
+        >
+          <span className="navbar-toggler-icon" aria-hidden="true" />
+          <span className="visually-hidden">Navigation</span>
+        </button>
+        <Link href="/" className="navbar-brand slate-brand">
+          <Mark />
+          <span className="navbar-brand-text">Open Streamer</span>
+        </Link>
+        <div className="navbar-nav flex-row order-md-last ms-auto slate-end">
+          <div className="nav-item slate-server" data-stripe={STRIPE[server.kind]}>
+            <span className="slate-name text-truncate" title={label}>
+              {label}
+            </span>
+            {twoLines && <span className="slate-address">{addressOf(server.url)}</span>}
+          </div>
+          <div className="nav-item">
+            <ThemeToggle />
+          </div>
+          <UserMenu session={session} onSettings={onSettings} />
         </div>
-        <div className="slate-user">
-          <span className="slate-username">{session.user}</span>
-          <span className="role-chip" data-role={session.role}>
-            {ROLE_CHIP[session.role]}
-          </span>
-        </div>
-        <SlateMenu session={session} />
       </div>
-      {(clear || notice !== undefined) && (
-        <div className="slate-notices">
-          {clear && (
-            <p className="slate-notice" data-tone="warn">
-              <Icon name="warn" />
-              {CLEARTEXT_WARNING}
-            </p>
-          )}
-          {notice !== undefined && (
-            <p className="slate-notice" data-tone="info">
-              <Icon name="info" />
-              {notice}
-            </p>
-          )}
-          {feed === 'paused-full' && !sharedFeed() && (
-            <p className="slate-notice" data-tone="info">
-              <Icon name="info" />
-              {PER_TAB_FEED_WARNING}
-            </p>
-          )}
-        </div>
-      )}
     </header>
   );
 }
 
-/**
- * The slate's menu: a disclosure (P-10: no popover attribute), so Tab
- * walks through it in order. Esc or a click outside closes it, and Esc
- * returns focus to its button.
- */
-function SlateMenu({ session }: { session: Session }) {
-  const [open, setOpen] = useState(false);
-  const [settings, setSettings] = useState(false);
+/** The user menu: a disclosure whose toggle shows the user's initial, name and role. */
+function UserMenu({ session, onSettings }: { session: Session; onSettings(): void }) {
   const [, navigate] = useLocation();
-  const button = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const panelId = useId();
+  const chip = ROLE_CHIP[session.role];
+  // A server of another major version may serve an API this console doesn't know (inventory 19); a server
+  // behind the console in the same major may lack what the console calls.
+  const note = versionNote(session.version, CONSOLE_VERSION);
+  const differ = note === 'differ';
+  const listeners = listenerParts(session.endpoints);
 
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: PointerEvent) => {
-      if (e.target instanceof Node && box.current?.contains(e.target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [open]);
-
-  const closeToButton = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
-
-  const leave = (reason: 'user' | 'switch') => {
-    setOpen(false);
+  const leave = (close: () => void, reason: 'user' | 'switch') => {
+    close();
     // An editor with unsaved edits asks first (the leave guard).
     requestLeave(() => {
       // Navigate first, so the protected page never re-renders signed out and keeps no route.
@@ -142,73 +142,111 @@ function SlateMenu({ session }: { session: Session }) {
   };
 
   return (
-    <>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the box only closes its own disclosure on Esc or when focus leaves it; its button and items are the controls. */}
-      <div
-        className="slate-menu"
-        ref={box}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && open) {
-            e.preventDefault();
-            closeToButton();
-          }
-        }}
-        onBlur={(e) => {
-          if (open && !(e.relatedTarget instanceof Node && box.current?.contains(e.relatedTarget))) {
-            // Focus left the menu (Tab past the end); a click outside is handled above.
-            if (e.relatedTarget !== null) setOpen(false);
-          }
-        }}
-      >
-        <button
-          ref={button}
-          type="button"
-          className="btn btn--quiet slate-menu-button"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen((o) => !o)}
-        >
-          <Icon name="menu" />
-          <span className="slate-menu-label">Menu</span>
-        </button>
-        {open && (
-          <div className="slate-menu-panel" id={panelId}>
-            <div className="menu-about">
-              <p className="menu-version">Console {CONSOLE_VERSION}</p>
-              <p className="menu-version">Server {session.version}</p>
-              {!sharedFeed() && <p className="menu-feed">{PER_TAB_FEED_WARNING}</p>}
-            </div>
-            <ul className="menu-actions">
-              <li>
-                <button
-                  type="button"
-                  className="btn btn--quiet menu-item"
-                  onClick={() => {
-                    closeToButton();
-                    setSettings(true);
-                  }}
-                >
-                  <Icon name="settings" />
-                  Settings
-                </button>
-              </li>
-              <li>
-                <button type="button" className="btn btn--quiet menu-item" onClick={() => leave('switch')}>
-                  <Icon name="switch" />
-                  Switch server
-                </button>
-              </li>
-              <li>
-                <button type="button" className="btn btn--quiet menu-item" onClick={() => leave('user')}>
-                  <Icon name="signout" />
-                  Sign out
-                </button>
-              </li>
-            </ul>
+    <Menu
+      className="nav-item slate-user"
+      toggleClassName="nav-link slate-user-toggle"
+      align="end"
+      ariaLabel={`User menu: ${session.user}, ${chip}${differ ? ', versions differ' : ''}`}
+      label={
+        <>
+          {/* The initial is drawn by CSS from data-initial, not text, and a space parts the name from the role: the name above holds the visible words in order. */}
+          <span className="avatar avatar-sm" data-initial={session.user.slice(0, 1).toUpperCase()} aria-hidden="true" />
+          <span className="slate-username text-truncate" title={session.user}>
+            {session.user}
+          </span>{' '}
+          <span className="role-chip" data-role={session.role}>
+            {chip}
+          </span>
+          {differ && (
+            <span className="slate-mismatch" title="The console's and the server's versions differ">
+              <Icon name="warn" />
+            </span>
+          )}
+        </>
+      }
+    >
+      {(close) => (
+        <>
+          <div className="dropdown-header menu-about">
+            <span className="menu-version">Console {CONSOLE_VERSION}</span>
+            <span className="menu-version">Server {session.version}</span>
+            {differ && (
+              <span className="menu-mismatch">
+                <Icon name="warn" size={14} />
+                {`Console ${CONSOLE_VERSION} / Server ${session.version}: versions differ`}
+              </span>
+            )}
+            {note === 'newer' && (
+              <span className="menu-newer">This console is newer than the server: some actions may not work.</span>
+            )}
+            <span className="menu-listeners">
+              Media listeners:{' '}
+              {listeners.length === 0
+                ? 'none'
+                : listeners.map((p, i) => (
+                    <Fragment key={p.label}>
+                      {i > 0 && ', '}
+                      {p.label} <span className="mono">{p.value}</span>
+                    </Fragment>
+                  ))}
+            </span>
           </div>
-        )}
-      </div>
-      <Settings open={settings} onClose={() => setSettings(false)} />
-    </>
+          {!sharedFeed() && <p className="menu-feed">{PER_TAB_FEED_WARNING}</p>}
+          <div className="dropdown-divider" />
+          <button
+            type="button"
+            className="dropdown-item"
+            onClick={() => {
+              close(true);
+              onSettings();
+            }}
+          >
+            <Icon name="settings" />
+            Settings
+          </button>
+          <button type="button" className="dropdown-item" onClick={() => leave(close, 'switch')}>
+            <Icon name="switch" />
+            Switch server
+          </button>
+          <button type="button" className="dropdown-item" onClick={() => leave(close, 'user')}>
+            <Icon name="signout" />
+            Sign out
+          </button>
+        </>
+      )}
+    </Menu>
+  );
+}
+
+/**
+ * The notices under the top bar, as Tabler alerts: the cleartext warning
+ * (R-CN7) and the live feed's state, with why the cap bites when this tab
+ * feeds itself (P-9). Nothing when there is nothing to say.
+ */
+export function SlateNotices({ session, feed }: { session: Session; feed?: FeedState }) {
+  const notice = feed === undefined ? undefined : FEED_NOTICE[feed];
+  const clear = cleartext(session.server.url);
+  if (!clear && notice === undefined) return null;
+  return (
+    <div className="slate-notices container-fluid">
+      {clear && (
+        <p className="alert alert-warning slate-notice" data-tone="warn">
+          <Icon name="warn" />
+          {CLEARTEXT_WARNING}
+        </p>
+      )}
+      {notice !== undefined && (
+        <p className="alert alert-info slate-notice" data-tone="info">
+          <Icon name="info" />
+          {notice}
+        </p>
+      )}
+      {feed === 'paused-full' && !sharedFeed() && (
+        <p className="alert alert-info slate-notice" data-tone="info">
+          <Icon name="info" />
+          {PER_TAB_FEED_WARNING}
+        </p>
+      )}
+    </div>
   );
 }

@@ -49,6 +49,23 @@ describe('check-forbidden', () => {
     expect(found[0].text).toMatch(new RegExp(`^${path.replace(/\./g, '\\.')}:3: `));
   });
 
+  it('Tabler JS, Bootstrap JS and Popper are never imported', () => {
+    const rule = (key) => SRC_RULES.find((r) => r.key === key).msg;
+    const cases = [
+      ["import '@tabler/core';", 'tabler'],
+      ["import '@tabler/core/dist/js/tabler.esm.js';", 'tabler'],
+      ["import '@tabler/icons';", 'tabler'],
+      ["import { createPopper } from '@popperjs/core';", 'popperjs'],
+      ["import 'bootstrap';", 'bootstrap'],
+    ];
+    for (const [line, key] of cases) {
+      const found = scan(tree({ 'src/a.ts': `${line}\n` }));
+      expect(found, line).toHaveLength(1);
+      expect(found[0].text, line).toBe(`src/a.ts:1: ${rule(key)}`);
+    }
+    expect(scan(tree({ 'src/main.ts': "import '@tabler/core/dist/css/tabler.min.css';\n" }))).toEqual([]);
+  });
+
   it('allows localStorage in src/lib/prefs.ts only', () => {
     expect(scan(tree({ 'src/lib/prefs.ts': "localStorage.setItem('osc.prefs', s);\n" }))).toEqual([]);
     expect(scan(tree({ 'src/lib/prefs.tsx': "localStorage.setItem('osc.prefs', s);\n" }))).toHaveLength(1);

@@ -45,4 +45,13 @@ describe('StatusLamp', () => {
       unmount();
     }
   });
+
+  it('a badge that keeps its shape and tone', () => {
+    const { container } = render(<StatusLamp state="no_input" />);
+    const lamp = container.querySelector('span.lamp');
+    expect(lamp).toHaveClass('lamp', 'badge');
+    expect(lamp).toHaveAttribute('data-tone', 'tally');
+    expect(lamp?.querySelector('svg')).toHaveAttribute('data-shape', 'ring-cross');
+    expect(lamp).toHaveTextContent('no input');
+  });
 });

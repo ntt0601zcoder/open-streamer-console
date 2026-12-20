@@ -14,8 +14,29 @@ describe('primitives', () => {
     );
     const b = screen.getByRole('button', { name: 'New stream' });
     expect(b).toHaveAttribute('type', 'button');
-    expect(b).toHaveClass('btn', 'btn--primary');
+    expect(b).toHaveClass('btn', 'btn-primary', 'btn--primary');
     expect(b.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('quiet is btn-ghost-secondary; danger is btn-danger; size sm is btn-sm', () => {
+    render(
+      <>
+        <Button variant="quiet">Cancel</Button>
+        <Button variant="danger" size="sm">
+          Delete
+        </Button>
+        <Button>Refresh</Button>
+        <Button iconOnly icon="close" aria-label="Close" />
+      </>,
+    );
+    const quiet = screen.getByRole('button', { name: 'Cancel' });
+    expect(quiet).toHaveClass('btn', 'btn-ghost-secondary', 'btn--quiet');
+    expect(quiet).not.toHaveClass('btn-sm');
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('btn', 'btn-danger', 'btn--danger', 'btn-sm');
+    const secondary = screen.getByRole('button', { name: 'Refresh' });
+    expect(secondary).toHaveClass('btn', 'btn--secondary');
+    expect(secondary.className).not.toMatch(/btn-(primary|danger|ghost)/);
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('btn', 'btn-icon');
   });
 
   it('a busy Button stays focusable but inert', () => {
@@ -50,6 +71,20 @@ describe('primitives', () => {
     );
     expect(screen.getByRole('heading', { name: 'No streams yet' })).toBeInTheDocument();
     expect(screen.getByText('Add one to start.')).toBeInTheDocument();
+  });
+
+  it('EmptyState writes .empty-subtitle', () => {
+    const { container } = render(
+      <EmptyState title="No sessions match" icon="sessions" action={<button type="button">Clear filters</button>}>
+        Try another filter.
+      </EmptyState>,
+    );
+    const empty = container.querySelector('.empty');
+    expect(empty?.querySelector('.empty-icon svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(empty?.querySelector('h2.empty-title')).toHaveTextContent('No sessions match');
+    expect(empty?.querySelector('p.empty-subtitle')).toHaveTextContent('Try another filter.');
+    expect(empty?.querySelector('.empty-text')).toBeNull();
+    expect(empty?.querySelector('.empty-action')).toHaveTextContent('Clear filters');
   });
 
   it('every icon renders, hidden from assistive tech', () => {

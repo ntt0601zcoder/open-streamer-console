@@ -6,46 +6,80 @@ import { type Status, type Stream, useResolved, useSession, useStatus, useStream
 import { leaveNow } from '../app/leaveGuard';
 import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
+import { recordsDvr } from '../features/play/dvrWindow';
+import { PlayPanel } from '../features/play/PlayPanel';
 import { deleteStream, kickPublisher, makePermanent, refreshStream } from '../features/streams/actions';
+import { ConfigView } from '../features/streams/config/ConfigView';
+import type { LiveFacts } from '../features/streams/config/values';
 import { DocumentView } from '../features/streams/DocumentView';
-import { JsonTab } from '../features/streams/JsonTab';
-import { Overview } from '../features/streams/Overview';
-import { EditorBar, EditorDialogs, useStreamEditor } from '../features/streams/SaveFlow';
-import { StreamForm } from '../features/streams/StreamForm';
+import { HealthBadge } from '../features/streams/HealthBadge';
+import { failedOf, type Health, healthOf, NO_HEALTH, useInputMemos } from '../features/streams/health';
+import { NowCard } from '../features/streams/NowCard';
+import { StateAction } from '../features/streams/StateAction';
+import { StreamEvents } from '../features/streams/StreamEvents';
+import { StreamGone } from '../features/streams/StreamGone';
+import { StreamSessions } from '../features/streams/StreamSessions';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { EmptyState } from '../ui/EmptyState';
 import { ErrorBanner } from '../ui/ErrorBanner';
+import { formatDateTime, formatSince } from '../ui/format';
+import { Icon } from '../ui/icons';
+import { PageHeader } from '../ui/PageHeader';
 import { type LampState, StatusLamp } from '../ui/StatusLamp';
-import { type Tab, Tabs } from '../ui/Tabs';
 import { useToast } from '../ui/Toasts';
 
 const LIVE = { live: true } as const;
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
+const seg = encodeURIComponent;
 
 /**
- * One stream (R-CN13): the raw record (with its ETag) beside /resolved,
- * its status read live, and for editors the form, the JSON tab and
- * Delete. A runtime stream has no record (GET is 404 and its status says
- * runtime): it is read-only, shown from /resolved, and an editor may make
- * it permanent or kick its publisher. A viewer sees Overview and Document.
+ * The live read the page shares with its cards: the status, its time,
+ * whether the last read failed, the inputs seen failing and the label
+ * (health.ts, from the input memory the Streams list shares).
+ */
+interface LiveRead {
+  status: Status | undefined;
+  at: number;
+  failed: boolean;
+  inputsFailed: readonly number[];
+  health: Health;
+}
+
+/**
+ * One stream (R-CN13, and the amendment of 2026-12-14): the player and a
+ * Now card at the top, then the stream's whole configuration as
+ * read-only cards with its live state beside it, then its sessions and
+ * recent events, then the documents as written and as resolved. Editing is on its own page, behind Edit.
+ *
+ * The raw record (with its ETag) is read beside /resolved, and the
+ * status live. A runtime stream has no record (GET is 404 and its status
+ * says runtime): it is shown from /resolved, and an editor may make it
+ * permanent or kick its publisher. Editors of a configured stream get
+ * Edit, Disable/Enable, Delete and, with a publish:// input, Kick
+ * publisher. A viewer gets the DVR link only.
  */
 export function StreamDetail({ name }: { name: string }) {
   const raw = useStream(name);
   const resolved = useResolved(name);
   const status = useStatus(name, LIVE);
+  const memos = useInputMemos();
+  // Noting a read (with its time) is idempotent, so it may run in render.
+  const memo = status.data === undefined ? undefined : memos.note(status.data, status.dataUpdatedAt);
+  const live: LiveRead = {
+    status: status.data,
+    at: status.dataUpdatedAt,
+    failed: status.errorUpdatedAt > status.dataUpdatedAt,
+    inputsFailed: failedOf(status.data, memo),
+    health: status.data === undefined ? NO_HEALTH : healthOf(status.data, memo),
+  };
 
   const runtime = is404(raw.error) && status.data?.runtime === true;
   const gone = is404(raw.error) && (is404(status.error) || (status.data !== undefined && status.data.runtime !== true));
   const error = (!is404(raw.error) && raw.error) || (!is404(resolved.error) && resolved.error) || null;
 
   let body: ReactNode;
-  if (gone)
-    body = (
-      <EmptyState title={`No stream named ${name}`} action={<Link href="/streams">See every stream</Link>}>
-        It may have been deleted, or, for a runtime stream, ended 30 s after its publisher left.
-      </EmptyState>
-    );
+  if (gone) body = <StreamGone name={name} />;
   else if (error !== null)
     body = (
       <ErrorBanner
@@ -57,7 +91,7 @@ export function StreamDetail({ name }: { name: string }) {
       />
     );
   else if (runtime && resolved.data !== undefined)
-    body = <RuntimeDetail name={name} resolved={resolved.data} status={status.data} />;
+    body = <RuntimeDetail name={name} resolved={resolved.data} live={live} />;
   else if (raw.data !== undefined && resolved.data !== undefined)
     body = (
       <ConfiguredDetail
@@ -66,37 +100,41 @@ export function StreamDetail({ name }: { name: string }) {
         raw={raw.data.data}
         etag={raw.data.etag}
         resolved={resolved.data}
-        status={status.data}
+        live={live}
       />
     );
   else
     body = (
       <>
-        <h1 className="mono">{name}</h1>
+        <PageHeader pretitle={<StreamsLink />} title={name} titleClassName="font-monospace sd-name" />
         <p className="page-note" aria-busy="true">
           Reading the stream…
         </p>
       </>
     );
 
-  return <section className="page sd">{body}</section>;
+  return <section className="os-page sd">{body}</section>;
+}
+
+/** The pretitle: the way back up to the list. */
+function StreamsLink() {
+  return (
+    <Link href="/streams" className="pretitle-link">
+      Streams
+    </Link>
+  );
 }
 
 /**
- * Whether the stream records: its resolved dvr.retention_hours is above 0,
- * which is what the server's DVR read calls enabled. A template's dvr
- * counts, so resolved is the document the stream runs.
- */
-export const recordsDvr = (resolved: Stream) => (resolved.dvr?.retention_hours ?? 0) > 0;
-
-/**
- * The heading: name, lamp, the Runtime badge, the template, and a link to
- * the stream's DVR page when it records and the role may open that page,
- * with the role's actions at the end.
+ * The page header: the name, then the lamp, Exhausted or Degraded, how
+ * long it has been up (while running only), the Runtime badge and the template; the role's actions at the end, with the
+ * DVR link first when the stream records and the role may open that page.
  */
 function Head({
   name,
   state,
+  health,
+  since,
   template,
   runtime,
   dvr,
@@ -104,39 +142,58 @@ function Head({
 }: {
   name: string;
   state: LampState;
+  health: Health;
+  since: string | null | undefined;
   template: string;
   runtime: boolean;
   dvr: boolean;
   children?: ReactNode;
 }) {
   const role = useSession()?.role;
-  const dvrHref = `/dvr/${encodeURIComponent(name)}`;
+  const dvrHref = `/dvr/${seg(name)}`;
+  const dvrLink = dvr && role !== undefined && allowed(dvrHref, role);
   return (
-    <header className="sd-head">
-      <div className="sd-title">
-        <h1 className="mono">{name}</h1>
+    <PageHeader
+      pretitle={<StreamsLink />}
+      title={name}
+      titleClassName="font-monospace sd-name"
+      actions={
+        dvrLink || children !== undefined ? (
+          <>
+            {dvrLink && (
+              <Link href={dvrHref} className="btn btn--secondary">
+                <Icon name="dvr" />
+                DVR
+              </Link>
+            )}
+            {children}
+          </>
+        ) : undefined
+      }
+    >
+      <div className="sd-meta">
         <StatusLamp state={state} />
+        {state !== 'disabled' && <HealthBadge health={health} />}
+        {since !== null && since !== undefined && state === 'running' && (
+          <span className="badge sd-uptime" title={`Up since ${formatDateTime(since)}`}>
+            {`up ${formatSince(since)}`}
+          </span>
+        )}
         {runtime && <span className="badge">Runtime</span>}
         {template !== '' && (
           <span className="sd-template">
             Template{' '}
             {role !== undefined && allowed('/config', role) ? (
-              <Link href="/config" className="mono">
+              <Link href={`/config?tab=templates&t=${encodeURIComponent(template)}`} className="font-monospace">
                 {template}
               </Link>
             ) : (
-              <span className="mono">{template}</span>
+              <span className="font-monospace">{template}</span>
             )}
           </span>
         )}
-        {dvr && role !== undefined && allowed(dvrHref, role) && (
-          <Link href={dvrHref} className="sd-dvr">
-            DVR
-          </Link>
-        )}
       </div>
-      {children !== undefined && <div className="sd-actions">{children}</div>}
-    </header>
+    </PageHeader>
   );
 }
 
@@ -146,60 +203,110 @@ export const readsPublish = (s: Stream) => (s.inputs ?? []).some((i) => i.url.to
 const stateOf = (status: Status | undefined, disabled: boolean): LampState =>
   disabled ? 'disabled' : (status?.state ?? 'stopped');
 
+/** The player beside the Now card, then the configuration, its sessions and recent events, then the documents. */
+function Body({
+  name,
+  raw,
+  resolved,
+  live,
+  runtime,
+}: {
+  name: string;
+  raw: Stream;
+  resolved: Stream;
+  live: LiveRead;
+  runtime: boolean;
+}) {
+  const facts: LiveFacts = { status: live.status, failed: live.inputsFailed };
+  return (
+    <>
+      <div className="row row-cards sd-top">
+        <div className="col-xl-8">
+          {live.status === undefined ? (
+            <Card title="Play">
+              <p className="page-note" aria-busy="true">
+                Reading its status…
+              </p>
+            </Card>
+          ) : (
+            <PlayPanel name={name} resolved={resolved} status={live.status} />
+          )}
+        </div>
+        <div className="col-xl-4">
+          <NowCard
+            name={name}
+            status={live.status}
+            statusAt={live.at}
+            statusFailed={live.failed}
+            failed={live.inputsFailed}
+            resolved={resolved}
+          />
+        </div>
+      </div>
+      <ConfigView name={name} raw={raw} resolved={resolved} live={facts} runtime={runtime} />
+      <div className="row row-deck row-cards sd-live">
+        <div className="col-xl-7">
+          <StreamSessions name={name} />
+        </div>
+        <div className="col-xl-5">
+          <StreamEvents name={name} />
+        </div>
+      </div>
+      <div className="card sd-docs-card">
+        <details className="sd-docs">
+          <summary className="card-header">
+            <span className="card-title">Documents: as written and as it runs</span>
+          </summary>
+          <div className="card-body">
+            <DocumentView raw={raw} resolved={resolved} runtime={runtime} />
+          </div>
+        </details>
+      </div>
+    </>
+  );
+}
+
 function ConfiguredDetail({
   name,
   raw,
   etag,
   resolved,
-  status,
+  live,
 }: {
   name: string;
   raw: Stream;
   etag: string | undefined;
   resolved: Stream;
-  status: Status | undefined;
+  live: LiveRead;
 }) {
   const can = useCan();
-  const ed = useStreamEditor(name, raw, etag, resolved);
-  const [tab, setTab] = useState('overview');
   const [deleting, setDeleting] = useState(false);
-
-  const tabs: Tab[] = [
-    { id: 'overview', label: 'Overview', panel: <Overview name={name} status={status} resolved={resolved} /> },
-    { id: 'document', label: 'Document', panel: <DocumentView raw={raw} resolved={resolved} /> },
-  ];
-  if (can.write) {
-    tabs.push({
-      id: 'edit',
-      label: ed.dirty ? 'Edit (unsaved)' : 'Edit',
-      panel: (
-        <div className="sd-edit">
-          <StreamForm draft={ed.doc} onChange={ed.setDoc} raw={ed.base} resolved={resolved} errors={ed.fieldErrors} />
-          <EditorBar ed={ed} onSave={() => ed.save(ed.doc)} />
-        </div>
-      ),
-    });
-    tabs.push({ id: 'json', label: 'JSON', panel: <JsonTab ed={ed} /> });
-  }
 
   return (
     <>
       <Head
         name={name}
-        state={stateOf(status, raw.disabled === true)}
+        state={stateOf(live.status, raw.disabled === true)}
+        health={live.health}
+        since={live.status?.since}
         template={raw.template ?? ''}
         runtime={false}
         dvr={recordsDvr(resolved)}
       >
-        {can.write && readsPublish(resolved) && <KickPublisher name={name} />}
         {can.write && (
-          <Button variant="quiet" onClick={() => setDeleting(true)}>
-            Delete
-          </Button>
+          <>
+            <Link href={`/streams/${seg(name)}/edit`} className="btn btn-primary btn--primary">
+              Edit
+            </Link>
+            <StateAction name={name} raw={raw} etag={etag} />
+            {readsPublish(resolved) && <KickPublisher name={name} />}
+            <Button variant="quiet" icon="trash" onClick={() => setDeleting(true)}>
+              Delete
+            </Button>
+          </>
         )}
       </Head>
-      <Tabs label={`${name} views`} tabs={tabs} selected={tab} onSelect={setTab} />
-      <EditorDialogs ed={ed} />
+      <Body name={name} raw={raw} resolved={resolved} live={live} runtime={false} />
       {deleting && <DeleteDialog name={name} etag={etag} onDone={() => setDeleting(false)} />}
     </>
   );
@@ -299,11 +406,11 @@ function KickPublisher({ name, runtime = false }: { name: string; runtime?: bool
   );
 }
 
-function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Stream; status: Status | undefined }) {
+function RuntimeDetail({ name, resolved, live }: { name: string; resolved: Stream; live: LiveRead }) {
   const can = useCan();
   const toast = useToast();
   const client = useQueryClient();
-  const template = status?.template ?? resolved.template ?? '';
+  const template = live.status?.template ?? resolved.template ?? '';
   const raw: Stream = template === '' ? { name } : { name, template };
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -323,14 +430,17 @@ function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Str
     }
   };
 
-  const tabs: Tab[] = [
-    { id: 'overview', label: 'Overview', panel: <Overview name={name} status={status} resolved={resolved} /> },
-    { id: 'document', label: 'Document', panel: <DocumentView raw={raw} resolved={resolved} runtime /> },
-  ];
-
   return (
     <>
-      <Head name={name} state={stateOf(status, false)} template={template} runtime dvr={recordsDvr(resolved)}>
+      <Head
+        name={name}
+        state={stateOf(live.status, false)}
+        health={live.health}
+        since={live.status?.since}
+        template={template}
+        runtime
+        dvr={recordsDvr(resolved)}
+      >
         {can.write && (
           <>
             <KickPublisher name={name} runtime />
@@ -344,7 +454,7 @@ function RuntimeDetail({ name, resolved, status }: { name: string; resolved: Str
         Made by a publish and held in memory: it ends 30 s after its publisher leaves, and it has nothing to edit or
         delete.
       </p>
-      <Tabs label={`${name} views`} tabs={tabs} />
+      <Body name={name} raw={raw} resolved={resolved} live={live} runtime />
       <ConfirmDialog
         open={ask}
         title={`Make ${name} permanent?`}

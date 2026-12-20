@@ -50,4 +50,22 @@ describe('Tabs', () => {
     rerender(<Tabs label="v" tabs={TABS} selected="document" onSelect={() => {}} />);
     expect(screen.getByRole('tabpanel')).toHaveTextContent('Document panel');
   });
+
+  it('Tabler markup: nav-tabs with nav-link tabs, card-header-tabs inCard', () => {
+    const { rerender } = render(<Tabs label="Views" tabs={TABS} />);
+    const list = screen.getByRole('tablist', { name: 'Views' });
+    expect(list).toHaveClass('nav', 'nav-tabs');
+    expect(list).not.toHaveClass('card-header-tabs');
+    const [a, b] = screen.getAllByRole('tab');
+    expect(a).toHaveClass('nav-link', 'active');
+    expect(b).toHaveClass('nav-link');
+    expect(b).not.toHaveClass('active');
+    expect(list.closest('.card-header')).toBeNull();
+    rerender(<Tabs label="Views" tabs={TABS} inCard />);
+    const inCard = screen.getByRole('tablist', { name: 'Views' });
+    expect(inCard).toHaveClass('nav-tabs', 'card-header-tabs');
+    // Tabler's card-header-tabs sit in a .card-header; the panel follows it as the card's body.
+    expect(inCard.parentElement).toHaveClass('card-header');
+    expect(inCard.parentElement?.nextElementSibling).toBe(screen.getByRole('tabpanel'));
+  });
 });

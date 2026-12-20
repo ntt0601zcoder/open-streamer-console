@@ -1,0 +1,132 @@
+import type { DvrInfo, Stream } from '../../api/queries';
+import { MAX_DUR_SEC, type Selection, selectionOf, TEXT } from '../dvr/limits';
+import { chooseEngine, noEngineText, type Support } from './choose';
+import { type Endpoints, playUrls } from './urls';
+import { NEEDS_TOKEN } from './usePreviewToken';
+
+/**
+ * The rules of the stream page's DVR tab: which part of the recording its
+ * bar shows, where a seek lands, what happens when playback reaches the
+ * end of what was asked for, and why the tab can't play. All times are
+ * Unix milliseconds unless a name says seconds.
+ */
+
+/** The bar shows at most the last 6 h, the longest range /dvr/ plays. */
+export const DVR_WINDOW_MS = MAX_DUR_SEC * 1000;
+/** A seek at or past the end lands this far before it, so something plays. */
+export const END_BACKOFF_MS = 10_000;
+/** The first play starts this far before the window's end. */
+export const DVR_START_BACK_MS = 5 * 60_000;
+/** At the end, playback continues only when at least this much more is recorded. */
+export const CONTINUE_MIN_MS = 30_000;
+/**
+ * While it records, retention prunes the recording's oldest end: a seek
+ * never lands in its first 8 s, so the segment it asks for is still there.
+ */
+export const PRUNE_MARGIN_MS = 8_000;
+
+/** The one request the engine plays; seq makes each one new, even to the same point. */
+export type DvrPlay = Selection & { seq: number };
+
+type Ranges = readonly { from: string; to: string }[];
+
+/** Whether the stream records: its resolved dvr.retention_hours is above 0 (the server's DVR enabled). */
+export const recordsDvr = (resolved: Stream): boolean => (resolved.dvr?.retention_hours ?? 0) > 0;
+
+/** Where the recording ends: newest when the read has it, else the last range's end, else null. */
+export function lastEnd(info: DvrInfo): number | null {
+  if (info.newest !== undefined) return Date.parse(info.newest);
+  const last = info.ranges[info.ranges.length - 1];
+  return last === undefined ? null : Date.parse(last.to);
+}
+
+/** The span the bar shows: up to now while recording, at most 6 h, from the first range; null with no ranges. */
+export function dvrWindow(info: DvrInfo, nowMs: number): { from: number; to: number } | null {
+  const first = info.ranges[0];
+  if (first === undefined) return null;
+  const to = info.recording ? nowMs : (lastEnd(info) as number);
+  return { from: Math.max(Date.parse(first.from), to - DVR_WINDOW_MS), to };
+}
+
+/** t inside a range, else the next range's start; null at or after the last end, and with no ranges. */
+export function continueAt(ranges: Ranges, t: number): number | null {
+  for (const r of ranges) {
+    const a = Date.parse(r.from);
+    const b = Date.parse(r.to);
+    if (t < a) return a;
+    if (t < b) return t;
+  }
+  return null;
+}
+
+/**
+ * Where a seek the user asks for lands: t inside a range, the next range's
+ * start from a gap or before the first, and 10 s before the last end at or
+ * past it (never before the last range's start). While recording, never
+ * within PRUNE_MARGIN_MS of the first range's start. Null with no ranges.
+ */
+export function seekTarget(ranges: Ranges, t: number, recording = false): number | null {
+  const first = ranges[0];
+  const last = ranges[ranges.length - 1];
+  if (first === undefined || last === undefined) return null;
+  const floor = recording ? Date.parse(first.from) + PRUNE_MARGIN_MS : Number.NEGATIVE_INFINITY;
+  const at = continueAt(ranges, Math.max(t, floor));
+  if (at !== null) return at;
+  return Math.max(Date.parse(last.from), Date.parse(last.to) - END_BACKOFF_MS);
+}
+
+/**
+ * What follows playback reaching the end of its request: continue from the
+ * playhead (or the next range's start after a gap) when at least 30 s more
+ * is recorded, up to now while recording and to the end when not; else
+ * caught up. It never snaps back, so the end never loops.
+ */
+export function afterEnd(
+  info: DvrInfo,
+  playhead: number,
+  nowMs: number,
+): { kind: 'continue'; sel: Selection } | { kind: 'caught-up' } {
+  const t = continueAt(info.ranges, playhead);
+  const end = lastEnd(info);
+  if (t === null || end === null || end - t < CONTINUE_MIN_MS) return { kind: 'caught-up' };
+  return { kind: 'continue', sel: selectionOf(t, info.recording ? nowMs : end) };
+}
+
+/**
+ * Why the DVR tab can't play, from what the page knows without a read
+ * (rows 1 to 5, in order), or null when it can: HLS off, a protected stream
+ * for anyone but an editor, no engine, no HTTP listener, a blocked origin.
+ */
+export function dvrBlockedText(o: {
+  resolved: Stream;
+  support: Support;
+  editor: boolean;
+  host: string;
+  endpoints: Endpoints;
+  pageHttps: boolean;
+}): string | null {
+  if (o.resolved.outputs?.hls !== true) return TEXT.noHls;
+  const needsToken = o.resolved.outputs.play_auth === true;
+  if (needsToken && !o.editor) return NEEDS_TOKEN;
+  if (chooseEngine({ type: 'hls', needsToken, ...o.support }) === 'none') return noEngineText('hls', needsToken);
+  const http = playUrls({
+    host: o.host,
+    endpoints: o.endpoints,
+    name: o.resolved.name ?? '',
+    served: ['hls'],
+    pageHttps: o.pageHttps,
+  })[0];
+  if (http === undefined) return TEXT.noHttp;
+  return http.blockedReason ?? null;
+}
+
+export const READ_FAILED = "The recording couldn't be read.";
+export const READING = 'Reading the recording…';
+export const NOTHING_YET = 'Nothing is recorded yet.';
+
+/** Why the DVR tab can't play yet, from its own read (rows 6 to 8, in order), or null once there are ranges. */
+export function dvrReadText(o: { info: DvrInfo | undefined; failed: boolean }): string | null {
+  if (o.info !== undefined && o.info.ranges.length > 0) return null;
+  if (o.failed) return READ_FAILED;
+  return o.info === undefined ? READING : NOTHING_YET;
+}

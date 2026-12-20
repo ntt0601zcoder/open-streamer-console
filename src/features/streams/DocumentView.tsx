@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import type { Stream } from '../../api/queries';
 import { X13_UNITS } from '../../lib/x13';
+import { TableScroll } from '../../ui/TableScroll';
 import { inheritedUnits, writes } from './inherit';
 
 /** How a unit stands in a stream: written by it, inherited from its template, or set by neither. */
@@ -52,7 +53,10 @@ export function DocumentView({ raw, resolved, runtime = false }: { raw: Stream; 
           it, and it lives in memory. Every unit it runs comes from the template.
         </p>
       )}
-      <div className="table-wrap">
+      <TableScroll
+        label={template === '' ? 'Units' : `Units, and which come from template ${template}`}
+        className="table-wrap"
+      >
         <table className="table unit-table">
           <caption className="table-caption">
             {template === '' ? 'Units' : `Units, and which come from template ${template}`}
@@ -81,7 +85,7 @@ export function DocumentView({ raw, resolved, runtime = false }: { raw: Stream; 
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       <div className="docpair">
         <section aria-labelledby={`${id}-raw`}>
           <h2 id={`${id}-raw`} className="docpair-title">

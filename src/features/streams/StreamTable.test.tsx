@@ -1,13 +1,26 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
+import { status } from '../../test/streams';
+import { formatDateTime } from '../../ui/format';
+import { InputDots } from './InputDots';
 import type { StreamRow } from './rows';
-import { StreamTable } from './StreamTable';
+import { type StreamsView, StreamTable } from './StreamTable';
 
-afterEach(() => signOut('user'));
+// The real InputDots, watched: a row's renders are counted through it.
+vi.mock('./InputDots', async (actual) => {
+  const m = await actual<typeof import('./InputDots')>();
+  return { ...m, InputDots: vi.fn(m.InputDots) };
+});
+
+afterEach(() => {
+  signOut('user');
+  vi.useRealTimers();
+});
 
 const row = (name: string, o: Partial<StreamRow> = {}): StreamRow => ({
   name,
@@ -15,13 +28,19 @@ const row = (name: string, o: Partial<StreamRow> = {}): StreamRow => ({
   disabled: false,
   state: 'running',
   served: [name],
+  outputs: [],
   viewers: 0,
   ...o,
 });
 
 const ROWS: StreamRow[] = [
   row('cam2', { state: 'no_input', lastError: 'input 1: timeout', viewers: 0 }),
-  row('cam1', { viewers: 12, template: 'prot', activeInput: 'rtmp://src/cam1' }),
+  row('cam1', {
+    viewers: 12,
+    template: 'prot',
+    activeInput: 'rtmp://src/cam1',
+    outputs: ['hls', 'dash', 'httpts', 'rtmp', 'rtsp', 'srt'],
+  }),
   row('lobby', { state: 'disabled', disabled: true }),
   row('live-a', { kind: 'runtime', template: 'pub', viewers: 3 }),
   row('cam10', { state: 'backoff' }),
@@ -33,6 +52,12 @@ const names = () =>
     .getAllByRole('row')
     .slice(1)
     .map((tr) => tr.getAttribute('data-name'));
+
+/** The table with its view held as Streams holds it, so a switch re-renders it. */
+function Switching() {
+  const [view, setView] = useState<StreamsView>('list');
+  return <StreamTable rows={ROWS} view={view} onView={setView} />;
+}
 
 describe('StreamTable', () => {
   // Its own timeout: jsdom's cost for 1000 rows grows under the parallel suite's load. The
@@ -68,18 +93,248 @@ describe('StreamTable', () => {
     ).toBeVisible();
   });
 
-  it('cells: lamp, link, template, input, served, viewers, last error', async () => {
+  it('cells: thumbnail, link with the template under it, lamp, protocols, viewers, input, health', async () => {
     await signInAs('viewer');
     renderUi(<StreamTable rows={ROWS} />);
-    const cam1 = screen.getByRole('link', { name: 'cam1' }).closest('tr') as HTMLElement;
-    expect(screen.getByRole('link', { name: 'cam1' })).toHaveAttribute('href', '/streams/cam1');
-    expect(cam1).toHaveTextContent('running');
-    expect(cam1).toHaveTextContent('prot');
-    expect(cam1).toHaveTextContent('rtmp://src/cam1');
-    expect(cam1).toHaveTextContent('12');
+    expect(
+      within(table())
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual([
+      'Thumbnail',
+      'Name',
+      'State',
+      'Protocols',
+      'Viewers',
+      'Input',
+      'Health: last error, restarts and pushes',
+    ]);
+    const link = screen.getByRole('link', { name: 'cam1' });
+    expect(link).toHaveAttribute('href', '/streams/cam1');
+    expect(link).toHaveClass('mono');
+    const cam1 = link.closest('tr') as HTMLElement;
+    expect(within(cam1).getByText('prot')).toHaveClass('text-secondary');
+    expect(within(cam1).getByText('running')).toBeInTheDocument();
+    expect(cam1.querySelector('.lamp[data-tone="program"]')).not.toBeNull();
+    expect(within(cam1).getByText('rtmp://src/cam1')).toHaveClass('text-secondary');
+    expect(cam1.querySelector('td.num')).toHaveTextContent(/^12$/);
     const cam2 = screen.getByRole('link', { name: 'cam2' }).closest('tr') as HTMLElement;
     expect(cam2).toHaveTextContent('no input');
-    expect(cam2).toHaveTextContent('input 1: timeout');
+  });
+
+  // The rows of a stream that is up 3 h 12 min, read at 11:12.
+  const NOW = new Date('2026-12-07T11:12:00Z');
+  const HEALTHY = status('cam3', {
+    since: '2026-12-07T08:00:00Z',
+    inputs: ['rtmp://u:pw@one.example/a', 'rtsp://two.example/b', 'srt://three.example:9000'],
+    active_input: 1,
+    input_switches: 4,
+    restarts: 2,
+    rebuilds: 1,
+    last_error: 'input 0: dial http://one.example/a.m3u8?token=abc failed',
+    last_error_at: '2026-12-07T11:07:00Z',
+    pushes: [
+      { id: 'a1', target: 'rtmp://yt.example/live/xxxxx', state: 'connected', connects: 1, failures: 0 },
+      { id: 'b2', target: 'rtmp://tw.example/app/xxxxx', state: 'backoff', connects: 0, failures: 3 },
+    ],
+  });
+  const DEAD = status('cam4', {
+    state: 'no_input',
+    since: '2026-12-07T08:00:00Z',
+    active_input: -1,
+    last_error: 'input 0: refused',
+    last_error_at: '2026-12-07T11:11:55Z',
+  });
+  const healthRows: StreamRow[] = [
+    row('cam3', { status: HEALTHY, activeInput: 'rtsp://two.example/b' }),
+    row('cam4', {
+      state: 'no_input',
+      status: DEAD,
+      failed: [0],
+      health: { label: 'exhausted', reasons: ['Every input failed since the stream last had one in use.'] },
+    }),
+    row('cam5', { state: 'backoff', status: status('cam5', { state: 'backoff', since: null, active_input: -1 }) }),
+    row('cam6', { state: 'stopped', status: status('cam6', { state: 'stopped', since: null, active_input: -1 }) }),
+    row('cam7', {
+      state: 'starting',
+      status: status('cam7', { state: 'starting', since: '2026-12-07T08:00:00Z', active_input: -1 }),
+    }),
+  ];
+  const tr = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
+  const cell = (name: string, cls: string) => tr(name).querySelector(`td.${cls}`) as HTMLElement;
+
+  it('the State cell shows the lamp word, Exhausted, and "up 3 h 12 min"', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={healthRows} />);
+    const state = cell('cam4', 'st-state');
+    expect(state).toHaveTextContent('no input');
+    expect(within(state).getByText('Exhausted')).toBeInTheDocument();
+    expect(state.querySelector('.badge.bg-red-lt')).not.toBeNull();
+    // Up only while running: a stream with no input in use is not up, whatever its generation's age.
+    expect(state).not.toHaveTextContent(/\bup /);
+    const up = within(cell('cam3', 'st-state')).getByText('up 3 h 12 min');
+    expect(up).toHaveAttribute('title', `Up since ${formatDateTime('2026-12-07T08:00:00Z')}`);
+    expect(cell('cam3', 'st-state').querySelector('.bg-red-lt, .bg-yellow-lt')).toBeNull();
+    expect(cell('cam7', 'st-state')).toHaveTextContent(/^starting$/);
+    expect(cell('cam5', 'st-state')).toHaveTextContent('between runs');
+    // A stopped stream is not between runs: the lamp says it all.
+    expect(cell('cam6', 'st-state')).toHaveTextContent(/^stopped$/);
+  });
+
+  it('the Health cell shows the part, the redacted error, "5 min ago", the restarts and rebuilds, and the push chips', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={healthRows} />);
+    const health = cell('cam3', 'st-health');
+    expect(within(health).getByText('Input 1')).toHaveClass('os-chip');
+    expect(health).toHaveTextContent('dial http://one.example/a.m3u8?token=xxxxx failed');
+    expect(health.innerHTML).not.toContain('abc');
+    expect(within(health).getByText('5 min ago')).toHaveAttribute('title', formatDateTime('2026-12-07T11:07:00Z'));
+    expect(health).toHaveTextContent('2 restarts · 1 rebuild');
+    expect(health).toHaveTextContent('Push 1: connected');
+    expect(health).toHaveTextContent('Push 2: backoff · 3 failures');
+    expect(cell('cam4', 'st-health')).toHaveTextContent('just now');
+    // Nothing to say: an empty cell, no "0 restarts".
+    expect(cell('cam5', 'st-health').textContent).toBe('');
+  });
+
+  it('the Input cell shows the dots and "Input 2 of 3 · 4 switches"', async () => {
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={healthRows} />);
+    const input = cell('cam3', 'st-input');
+    expect(input.querySelectorAll('.input-dot')).toHaveLength(3);
+    expect(input).toHaveTextContent('Input 2 of 3 · 4 switches');
+    expect(input).toHaveTextContent('rtsp://two.example/b');
+    expect(input.innerHTML).not.toContain('pw@');
+    const dead = cell('cam4', 'st-input');
+    expect(dead).toHaveTextContent('No input in use · 1 of 1 failed');
+    expect(dead.querySelector('.input-dot[data-failed]')).not.toBeNull();
+  });
+
+  it('a refresh with a new status object but the same values does not render the row again; a new error does', async () => {
+    await signInAs('viewer');
+    const { rerender } = renderUi(<StreamTable rows={healthRows} />);
+    // Renders of cam3's row, counted through its input dots (each render of the row renders them).
+    const renders = () => vi.mocked(InputDots).mock.calls.filter(([p]) => p.status.name === 'cam3').length;
+    const before = renders();
+    expect(before).toBeGreaterThan(0);
+    rerender(<StreamTable rows={healthRows.map((r) => ({ ...r, status: r.status && structuredClone(r.status) }))} />);
+    expect(renders()).toBe(before);
+    rerender(
+      <StreamTable
+        rows={healthRows.map((r) =>
+          r.name === 'cam3' && r.status ? { ...r, status: { ...r.status, since: '2026-12-07T09:00:00Z' } } : r,
+        )}
+      />,
+    );
+    expect(renders()).toBe(before + 1);
+    rerender(
+      <StreamTable
+        rows={healthRows.map((r) =>
+          r.name === 'cam3' && r.status ? { ...r, status: { ...r.status, last_error: 'transcoder: exited 1' } } : r,
+        )}
+      />,
+    );
+    expect(cell('cam3', 'st-health')).toHaveTextContent('Transcoder');
+  });
+
+  it('protocol chips list the outputs on', async () => {
+    await signInAs('viewer');
+    renderUi(<StreamTable rows={ROWS} />);
+    const chips = (name: string) =>
+      [...(screen.getByRole('link', { name }).closest('tr') as HTMLElement).querySelectorAll('span.badge.os-chip')].map(
+        (c) => c.textContent,
+      );
+    expect(chips('cam1')).toEqual(['HLS', 'DASH', 'HTTP-TS', 'RTMP', 'RTSP', 'SRT']);
+    expect(chips('cam2')).toEqual([]);
+  });
+
+  it('REC follows the protocols of a stream whose recording gets media', async () => {
+    await signInAs('viewer');
+    renderUi(
+      <StreamTable rows={[row('cam1', { outputs: ['hls'], recording: true }), row('cam2', { outputs: ['hls'] })]} />,
+    );
+    const cell = (name: string) =>
+      (screen.getByRole('link', { name }).closest('tr') as HTMLElement).querySelector('td.st-protocols') as HTMLElement;
+    expect(within(cell('cam1')).getByText('REC', { selector: '.badge' })).toHaveAttribute('title', 'Recording (DVR)');
+    expect(within(cell('cam2')).queryByText('REC')).toBeNull();
+  });
+
+  it('in the grid: the same filters and count, a card per stream, and the empty states', async () => {
+    await signInAs('viewer');
+    mockFetch(() => json(404, {}));
+    const user = userEvent.setup();
+    const { rerender } = renderUi(<StreamTable rows={ROWS} view="grid" onView={() => {}} />);
+    expect(screen.queryByRole('table')).toBeNull();
+    const cards = () =>
+      within(screen.getByRole('list', { name: 'Streams' }))
+        .getAllByRole('listitem')
+        .map((li) => li.getAttribute('data-name'));
+    expect(cards()).toEqual(['cam2', 'cam1', 'lobby', 'live-a', 'cam10']);
+    await user.type(screen.getByRole('searchbox', { name: 'Filter streams' }), 'CAM1');
+    await waitFor(() => expect(cards()).toEqual(['cam1', 'cam10']));
+    expect(screen.getByText('2 of 5 streams', { selector: 'p' })).toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox', { name: 'Filter streams' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Filter streams' }), 'nothing-here');
+    await waitFor(() => expect(screen.getByText('No stream matches this filter.')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Clear the filter' }));
+    await waitFor(() => expect(cards()).toHaveLength(5));
+    rerender(<StreamTable rows={[]} view="grid" onView={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'No streams yet.' })).toBeInTheDocument();
+  });
+
+  it('the View switch calls onView; without onView there is none', async () => {
+    await signInAs('viewer');
+    const onView = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = renderUi(<StreamTable rows={ROWS} view="list" onView={onView} />);
+    await user.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'Grid' }));
+    expect(onView).toHaveBeenCalledWith('grid');
+    rerender(<StreamTable rows={ROWS} />);
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
+  });
+
+  it('switching the view keeps the focus on the View switch, by arrow keys and by click', async () => {
+    await signInAs('viewer');
+    mockFetch(() => json(404, {}));
+    const user = userEvent.setup();
+    renderUi(<Switching />);
+    const radio = (name: string) =>
+      within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name });
+    const filter = screen.getByRole('searchbox', { name: 'Filter streams' });
+
+    radio('List').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('list', { name: 'Streams' })).toBeInTheDocument();
+    expect(radio('Grid')).toHaveFocus();
+    // The same toolbar, not a new one: the filter field is the element it was.
+    expect(screen.getByRole('searchbox', { name: 'Filter streams' })).toBe(filter);
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('table', { name: 'Streams' })).toBeInTheDocument();
+    expect(radio('List')).toHaveFocus();
+
+    await user.click(radio('Grid'));
+    expect(screen.getByRole('list', { name: 'Streams' })).toBeInTheDocument();
+    expect(radio('Grid')).toHaveFocus();
+    await user.click(radio('List'));
+    expect(radio('List')).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Filter streams' })).toBe(filter);
+  });
+
+  it('the thumbnail column fetches nothing without IntersectionObserver', async () => {
+    await signInAs('viewer');
+    expect('IntersectionObserver' in window).toBe(false);
+    const { calls } = mockFetch(() => new Response(new Blob(['jpeg']), { headers: { 'Content-Type': 'image/jpeg' } }));
+    renderUi(<StreamTable rows={ROWS} />);
+    await act(async () => {});
+    expect(calls).toHaveLength(0);
+    const cam1 = screen.getByRole('link', { name: 'cam1' }).closest('tr') as HTMLElement;
+    // The placeholder: decorative, the streams icon, no image.
+    expect(cam1.querySelector('.row-thumb[data-state="none"] svg')).not.toBeNull();
+    expect(cam1.querySelector('img')).toBeNull();
   });
 
   it('filter by text and state', async () => {
@@ -167,16 +422,9 @@ describe('StreamTable', () => {
     expect(within(cam1).getByRole('button', { name: 'Delete cam1' })).toBeInTheDocument();
   });
 
-  it('New stream for editors only', async () => {
-    await signInAs('editor');
-    const { unmount } = renderUi(<StreamTable rows={ROWS} />);
-    expect(screen.getByRole('link', { name: 'New stream' })).toHaveAttribute('href', '/new-stream');
-    unmount();
-    signOut('user');
-
+  it('a viewer gets no Delete', async () => {
     await signInAs('viewer');
     renderUi(<StreamTable rows={ROWS} />);
-    expect(screen.queryByRole('link', { name: 'New stream' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
   });
 

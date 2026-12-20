@@ -8,6 +8,7 @@ describe('TemplatesHelp', () => {
   it('each unit with its off value; the outputs-is-one-unit warning', () => {
     render(<TemplatesHelp templates={[]} onJump={() => {}} />);
     const table = screen.getByRole('table', { name: /Units a stream inherits/ });
+    expect(table.parentElement).toHaveClass('table-responsive', 'table-wrap');
     const rows = within(table).getAllByRole('row').slice(1);
     // Every unit of X13_UNITS, in its order, each with its off value (P-14: read, not written again).
     expect(rows).toHaveLength(X13_UNITS.length);
@@ -43,5 +44,54 @@ describe('TemplatesHelp', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'prot' }));
     expect(onJump).toHaveBeenCalledWith(90);
+  });
+
+  it('each template says how many streams use it, runtime ones counted apart', () => {
+    render(
+      <TemplatesHelp
+        templates={[
+          { label: 'cams', kind: 'template', from: 40 },
+          { label: 'prot', kind: 'template', from: 90 },
+          { label: 'live', kind: 'template', from: 120 },
+          { label: 'new', kind: 'template', from: 150 },
+        ]}
+        usage={
+          new Map([
+            ['cams', { streams: 3, runtime: 0 }],
+            ['prot', { streams: 1, runtime: 0 }],
+            ['live', { streams: 4, runtime: 2 }],
+          ])
+        }
+        onJump={() => {}}
+      />,
+    );
+    const items = within(screen.getByRole('list', { name: 'Templates in this config' })).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual([
+      'camsused by 3 streams',
+      'protused by 1 stream',
+      'liveused by 4 streams, 2 of them runtime',
+      'newused by no stream',
+    ]);
+  });
+
+  it('without the streams list read, no count is shown', () => {
+    render(<TemplatesHelp templates={[{ label: 'cams', kind: 'template', from: 40 }]} onJump={() => {}} />);
+    expect(screen.queryByText(/used by/)).toBeNull();
+  });
+
+  it('a link to a template the text does not have says so', () => {
+    render(
+      <TemplatesHelp templates={[{ label: 'cams', kind: 'template', from: 40 }]} missing="gone" onJump={() => {}} />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('This config has no template named gone.');
+  });
+
+  it('explains prefixes and publish_auth', () => {
+    render(<TemplatesHelp templates={[]} onJump={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'Auto-publish' })).toBeInTheDocument();
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('A template with prefixes takes publishes');
+    expect(text).toContain('publish_auth: true');
+    expect(text).toContain('sessions.token_secret');
   });
 });

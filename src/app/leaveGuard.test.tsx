@@ -21,13 +21,13 @@ function Editor({ dirty }: { dirty: boolean }) {
 
 let dirty = true;
 
-/** The app's pieces on the real hash router: the slate, an editor on /edit, a link, the guard's host. */
+/** The app's pieces on the real hash router: the top bar, an editor on /edit, a link, the guard's host. */
 function Harness({ session }: { session: Session }) {
   const [loc] = useLocation();
   const [isDirty, setDirty] = useState(dirty);
   return (
     <>
-      <Slate session={session} page="Edit" />
+      <Slate session={session} page="Edit" navId="nav" navOpen={false} onNavToggle={() => {}} onSettings={() => {}} />
       <output data-testid="loc">{loc}</output>
       {loc === '/edit' && <Editor dirty={isDirty} />}
       <button type="button" onClick={() => setDirty(false)}>
@@ -123,12 +123,12 @@ describe('the leave guard', () => {
   it('Sign out asks; leaving signs out', async () => {
     const user = userEvent.setup();
     mount(session);
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await user.click(within(await ask()).getByRole('button', { name: 'Stay' }));
     expect(currentSession()).not.toBeNull();
     expect(where()).toBe('/edit');
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await user.click(within(await ask()).getByRole('button', { name: 'Leave and lose my edits' }));
     expect(currentSession()).toBeNull();
@@ -142,11 +142,11 @@ describe('the leave guard', () => {
   it('Switch server asks; leaving switches', async () => {
     const user = userEvent.setup();
     mount(session);
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
     await user.click(screen.getByRole('button', { name: 'Switch server' }));
     await user.click(within(await ask()).getByRole('button', { name: 'Stay' }));
     expect(currentSession()).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
     await user.click(screen.getByRole('button', { name: 'Switch server' }));
     await user.click(within(await ask()).getByRole('button', { name: 'Leave and lose my edits' }));
     expect(currentSession()).toBeNull();

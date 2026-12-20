@@ -1,7 +1,21 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, go, streams, test } from './fixtures';
 
-/** In-page playback (R-CN9, R-CN20): MSE engines behind a blob: URL, a preview token for a protected stream. */
+/**
+ * In-page playback (R-CN9, R-CN20, issue open-streamer#61): the player at
+ * the top of a stream's page, MSE engines behind a blob: URL, a live bar
+ * with no seeking, and a preview token for a protected stream minted only
+ * on an editor's click.
+ *
+ * The player is always on, so this spec, a11y.spec and streams.spec open
+ * media sessions on the open stream (on load) and the protected one (after
+ * Play preview). sessions.spec filters on the kick stream, which no page
+ * plays, so no session count of it changes.
+ */
+
+const PREVIEW = 'Play preview (mints a 15-min token)';
+/** mpegts.js' Log tags: a console message holding one means its logging is on. */
+const MPEGTS_LOG = /mpegts|TSDemuxer|MSEController|Transmux|IOController|MediaInfo/;
 
 async function openPlay(page: Page, name: string): Promise<Locator> {
   await go(page, `/streams/${name}`);
@@ -21,33 +35,73 @@ async function playsPastOne(video: Locator): Promise<void> {
 
 const src = (video: Locator) => video.evaluate((v: HTMLVideoElement) => v.currentSrc || v.getAttribute('src') || '');
 
-test('the open stream plays over HLS, then over DASH', async ({ page }) => {
+/** It plays from a MediaSource, with the live bar: no browser controls and nothing to seek with. */
+async function playsLive(play: Locator, video: Locator): Promise<void> {
+  await playsPastOne(video);
+  expect(await src(video)).toMatch(/^blob:/);
+  await expect(video).not.toHaveAttribute('controls');
+  await expect(play.getByRole('slider')).toHaveCount(0);
+  await expect(play.getByText('Live', { exact: true })).toBeVisible();
+  // Playing, it says nothing about connecting, and nothing went wrong.
+  await expect(play.getByText(/^(Connecting|Reconnecting)…$/)).toHaveCount(0);
+  await expect(play.getByText("Couldn't play")).toHaveCount(0);
+}
+
+test('the open stream plays at once over HLS (fMP4), then over DASH and HTTP-TS, from blob: URLs', async ({
+  page,
+  otherEditor,
+}) => {
   const name = streams.open();
   const play = await openPlay(page, name);
   const video = play.locator(`video[aria-label="Preview of ${name}"]`);
 
-  await play.getByRole('radio', { name: 'HLS (fMP4)' }).check();
-  await play.getByRole('button', { name: 'Play', exact: true }).click();
-  await playsPastOne(video);
-  expect(await src(video)).toMatch(/^blob:/);
-  await play.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(video).toHaveCount(0);
+  // No Play click: an open stream starts on its own, muted.
+  await expect(play.getByRole('radio', { name: 'HLS (fMP4)' })).toBeChecked();
+  await playsLive(play, video);
+  expect(await video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(true);
+  await expect(play.getByRole('button', { name: 'Unmute' })).toBeVisible();
 
-  await play.getByRole('radio', { name: 'DASH' }).check();
-  await play.getByRole('button', { name: 'Play', exact: true }).click();
-  await playsPastOne(video);
-  expect(await src(video)).toMatch(/^blob:/);
+  await play.getByRole('radio', { name: 'DASH' }).click();
+  await playsLive(play, video);
+
+  const resolved = await otherEditor.get(`/api/v1/streams/${name}/resolved`);
+  if (resolved.data.outputs?.httpts !== true) {
+    test.info().annotations.push({ type: 'skip', description: "HTTP-TS: the runner's open stream does not serve it" });
+    return;
+  }
+  const messages: string[] = [];
+  page.on('console', (m) => messages.push(m.text()));
+  await play.getByRole('radio', { name: 'HTTP-TS' }).click();
+  await playsLive(play, video);
+  await expect(play.locator('.play-now code')).toContainText('/stream.ts');
+  // mpegts.js stays quiet. The texts are compared, never printed.
+  expect(messages.filter((t) => MPEGTS_LOG.test(t)).length).toBe(0);
 });
 
-test('the protected stream plays for an editor, from a blob: URL', async ({ page }) => {
+test('the protected stream plays for an editor after one click, from a blob: URL', async ({ page }) => {
   const name = streams.protected();
+  let mints = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/token')) mints++;
+  });
   const play = await openPlay(page, name);
-  await play.getByRole('button', { name: 'Play', exact: true }).click();
+  const button = play.getByRole('button', { name: PREVIEW });
+  await expect(button).toBeVisible();
+  await expect(play.locator('video')).toHaveCount(0);
+  expect(mints).toBe(0);
+
+  await button.click();
   const video = play.locator(`video[aria-label="Preview of ${name}"]`);
-  await playsPastOne(video);
-  expect(await src(video)).toMatch(/^blob:/);
+  await playsLive(play, video);
   // The page shows where the token goes, never the token (noleak checks the rest).
   await expect(play.locator('.play-now code')).toContainText('token=xxxxx');
+  expect(mints).toBe(1);
+
+  // Another protocol in the same visit reuses the token.
+  await play.getByRole('radio', { name: 'HLS (TS)' }).click();
+  await playsPastOne(video);
+  expect(await src(video)).toMatch(/^blob:/);
+  expect(mints).toBe(1);
 });
 
 test.describe('as a viewer', () => {
@@ -58,6 +112,7 @@ test.describe('as a viewer', () => {
     await expect(
       play.getByText('This stream needs a play token. An editor or a token user can mint one.'),
     ).toBeVisible();
-    await expect(play.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
+    await expect(play.getByRole('button', { name: PREVIEW })).toHaveCount(0);
+    await expect(play.locator('video')).toHaveCount(0);
   });
 });

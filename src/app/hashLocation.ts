@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Hash routing with a query inside the hash (R-CN14): #/sessions?stream=cam1.
- * The location is the path alone (/sessions), so routes, the rail and the
+ * The location is the path alone (/sessions), so routes, the navbar and the
  * shell's focus move never see a filter change; the query is wouter's
  * search (useSearch, useSearchParams). wouter's own hash hook keeps the
  * query in the location and moves a navigated one out of the hash into

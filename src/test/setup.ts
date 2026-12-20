@@ -10,6 +10,20 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'scrollTo', { configurable: true, writable: true, value: () => {} });
 }
 
+// jsdom's media elements only report "Not implemented" for play, pause
+// and load. The players call them, so silent stand-ins take their place:
+// play resolves, as a browser that allows muted autoplay does. Plain
+// properties again, so restoreMocks puts these back, not jsdom's.
+if (typeof HTMLMediaElement !== 'undefined') {
+  for (const [name, value] of [
+    ['play', () => Promise.resolve()],
+    ['pause', () => {}],
+    ['load', () => {}],
+  ] as const) {
+    Object.defineProperty(HTMLMediaElement.prototype, name, { configurable: true, writable: true, value });
+  }
+}
+
 // jsdom has no layout either: a Range measures nothing, and has no getClientRects at all.
 // CodeMirror measures one to draw the cursor and to scroll it into view; without these it
 // throws in a timer, which only prints to stderr. Empty measures stand in.

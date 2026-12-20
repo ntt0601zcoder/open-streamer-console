@@ -27,6 +27,71 @@ describe('Metrics', () => {
     expect(scrapeUrl('https://edge.example.net:8443/os/')).toBe('https://edge.example.net:8443/os/metrics');
   });
 
+  it('the scrape URL card has a Copy button', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const card = screen.getByRole('region', { name: 'Scrape with Prometheus' });
+    expect(card).toHaveClass('card');
+    expect(within(card).getByText('http://10.0.0.5:8081/metrics', { selector: 'code' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Copy the scrape URL' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Copy the job' })).toBeInTheDocument();
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Metrics' });
+    expect(h1.closest('.page-header')?.querySelector('.page-pretitle')).toHaveTextContent('Live');
+  });
+
+  it('each family is a card with a compact table, and not a landmark', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const name = await screen.findByRole('heading', { name: 'openstreamer_stream_restarts_total', level: 3 });
+    const fam = name.closest('.mx-family') as HTMLElement;
+    expect(fam).toHaveClass('card');
+    expect(fam.tagName).not.toBe('SECTION');
+    expect(within(fam).getByRole('table', { name: 'Samples of openstreamer_stream_restarts_total' })).toHaveClass(
+      'table-sm',
+      'card-table',
+    );
+  });
+
+  it('a family of one unlabelled value shows it in its header, with no table', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const name = await screen.findByRole('heading', { name: 'process_cpu_seconds_total', level: 3 });
+    const fam = name.closest('.mx-family') as HTMLElement;
+    expect(within(fam).queryByRole('table')).toBeNull();
+    expect(within(fam).getByText('12.5')).toHaveClass('mx-single');
+    expect(within(fam).getByText('counter')).toBeInTheDocument();
+    // A narrow card breaks the name only after an underscore: a <wbr> after each, the text unchanged.
+    expect(name.querySelectorAll('wbr')).toHaveLength(3);
+    expect(name.innerHTML).toBe('process_<wbr>cpu_<wbr>seconds_<wbr>total');
+  });
+
+  it('single-value families sit in a grid of cards; families with a table run full width', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    const single = (await screen.findByRole('heading', { name: 'process_cpu_seconds_total', level: 3 })).closest(
+      '.mx-family',
+    ) as HTMLElement;
+    const table = screen
+      .getByRole('heading', { name: 'openstreamer_stream_restarts_total', level: 3 })
+      .closest('.mx-family') as HTMLElement;
+    const singleCol = single.parentElement as HTMLElement;
+    const tableCol = table.parentElement as HTMLElement;
+    // Three to a row from xl; four only from 1920 px (metrics.css): at xxl a quarter is too narrow
+    // for a long name beside its value.
+    expect(singleCol).toHaveClass('col-md-6', 'col-xl-4', 'mx-col-single');
+    expect(singleCol).not.toHaveClass('col-xxl-3');
+    // A wide screen (xxl) sets the families with series two to a row.
+    expect(tableCol).toHaveClass('col-12', 'col-xxl-6');
+    expect(tableCol).not.toHaveClass('col-md-6');
+    // One grid holds them all, in the families' order.
+    expect(singleCol.parentElement).toHaveClass('row', 'row-cards');
+    expect(tableCol.parentElement).toBe(singleCol.parentElement);
+  });
+
   it('the snippet\'s basic_auth has "<user>" and "<password>" placeholders', async () => {
     await signInAs('editor');
     mockFetch(() => text(EXPOSITION));

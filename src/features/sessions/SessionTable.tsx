@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, memo, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'wouter';
 import { ApiError, api } from '../../api/client';
 import { invalidate, type SessionList, type SessionsFilter, useSession, useSessions } from '../../api/queries';
@@ -7,7 +7,9 @@ import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { ErrorBanner } from '../../ui/ErrorBanner';
-import { formatBytes, formatDateTime, formatDuration } from '../../ui/format';
+import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
+import { Icon } from '../../ui/icons';
+import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce, useToast } from '../../ui/Toasts';
 import './sessions.css';
 
@@ -99,6 +101,183 @@ function countText(shown: number, total: number): string {
   return total === 1 ? '1 session' : `${total} sessions`;
 }
 
+/** What the list read holds, by direction and by output (both directions). */
+export interface SessionCounts {
+  play: number;
+  publish: number;
+  outputs: Record<Output, number>;
+  /** The read listed fewer than total: the counts are of the listed ones only. */
+  partial: boolean;
+}
+
+/** Counts a list read: no other endpoint, only its rows and its total. */
+export function countsOf(list: Pick<SessionList, 'sessions' | 'total'>): SessionCounts {
+  const outputs = Object.fromEntries(OUTPUTS.map((o) => [o, 0])) as Record<Output, number>;
+  let play = 0;
+  let publish = 0;
+  for (const r of list.sessions) {
+    if (r.direction === 'publish') publish++;
+    else play++;
+    if (r.output in outputs) outputs[r.output]++;
+  }
+  return { play, publish, outputs, partial: list.sessions.length < list.total };
+}
+
+/**
+ * Small Tabler cards over the Sessions page's table: how many play and
+ * publish, and how many on each output, in the list as read (and so as
+ * filtered). Past the first SESSION_LIMIT a note says the counts are partial.
+ */
+function SessionCountCards({ list }: { list: SessionList }) {
+  const c = countsOf(list);
+  const id = useId();
+  return (
+    <section className="sess-counts" aria-labelledby={id}>
+      <h2 id={id} className="visually-hidden">
+        Session counts
+      </h2>
+      <div className="row row-cards">
+        <DirectionCard label="Playing" value={c.play} icon="play" tone="primary" />
+        <DirectionCard label="Publishing" value={c.publish} icon="upload" tone="green" />
+        <div className="col-12 col-lg-6">
+          <div className="card card-sm h-100">
+            <div className="card-body">
+              <div className="subheader mb-2">By output</div>
+              <dl className="sess-by-output">
+                {OUTPUTS.map((o) => (
+                  <div key={o} className="sess-by-output-item" data-zero={c.outputs[o] === 0 || undefined}>
+                    <dt>{OUTPUT_LABEL[o]}</dt>
+                    <dd>{formatCount(c.outputs[o])}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </div>
+        </div>
+      </div>
+      {c.partial && (
+        <p className="text-secondary small mt-2 mb-0">
+          Counted from the {formatCount(list.sessions.length)} listed, of {formatCount(list.total)} in all.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function DirectionCard({
+  label,
+  value,
+  icon,
+  tone,
+}: {
+  label: string;
+  value: number;
+  icon: 'play' | 'upload';
+  tone: 'primary' | 'green';
+}) {
+  return (
+    <div className="col-6 col-lg-3">
+      <div className="card card-sm h-100">
+        <div className="card-body d-flex align-items-center">
+          <div className="row align-items-center g-3 flex-grow-1">
+            <div className="col-auto">
+              <span className={`avatar avatar-md bg-${tone}-lt`}>
+                <Icon name={icon} />
+              </span>
+            </div>
+            <dl className="col sess-direction">
+              <dt className="subheader">{label}</dt>
+              <dd className="m-0">{formatCount(value)}</dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The columns' heads, shared by the table and the placeholder rows. A
+ * stream's own table (fixed) has no Stream column: every row is that stream.
+ */
+function Head({ canKick, fixed }: { canKick: boolean; fixed: boolean }) {
+  return (
+    <thead>
+      <tr>
+        {!fixed && <th scope="col">Stream</th>}
+        <th scope="col" className="sess-dir">
+          Direction
+        </th>
+        <th scope="col" className="sess-output">
+          Output
+        </th>
+        <th scope="col">Address</th>
+        <th scope="col" className="sess-token">
+          Token
+        </th>
+        <th scope="col" className="sess-started">
+          Started
+        </th>
+        <th scope="col" className="num sess-length">
+          Length
+        </th>
+        <th scope="col" className="num sess-bytes">
+          Bytes
+        </th>
+        {canKick && (
+          <th scope="col">
+            <span className="visually-hidden">Actions</span>
+          </th>
+        )}
+      </tr>
+    </thead>
+  );
+}
+
+const GHOST_ROWS = 5;
+/**
+ * Placeholder cells per column (its class, the placeholder's width), so the
+ * five rows read as rows of a table, not a block. The Stream column's cell
+ * is left out of a stream's own table, as its head is.
+ */
+const GHOST_STREAM = { td: '', w: 'col-8' } as const;
+const GHOST = [
+  { td: 'sess-dir', w: 'col-6' },
+  { td: 'sess-output', w: 'col-7' },
+  { td: '', w: 'col-9' },
+  { td: 'sess-token', w: 'col-5' },
+  { td: 'sess-started', w: 'col-6' },
+  { td: 'sess-length', w: 'col-5' },
+  { td: 'sess-bytes', w: 'col-6' },
+] as const;
+
+/** While the first read runs: five placeholder rows (Tabler's .placeholder), hidden from screen readers. */
+function GhostTable({ canKick, fixed }: { canKick: boolean; fixed: boolean }) {
+  const cells = fixed ? GHOST : [GHOST_STREAM, ...GHOST];
+  return (
+    <div className="table-responsive table-wrap" aria-busy="true">
+      <p className="visually-hidden">Reading the sessions…</p>
+      <table className="table table-vcenter card-table table-sm sess-table" aria-hidden="true">
+        <Head canKick={canKick} fixed={fixed} />
+        <tbody className="placeholder-glow">
+          {Array.from({ length: GHOST_ROWS }, (_, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholder rows that never reorder.
+            <tr key={i} className="sess-ghost">
+              {cells.map((c, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholder cells.
+                <td key={j} className={c.td}>
+                  <span className={`placeholder ${c.w}`} />
+                </td>
+              ))}
+              {canKick && <td className="sess-actions" />}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function sameRecord(a: SessionRecord, b: SessionRecord): boolean {
   return (
     a === b ||
@@ -131,22 +310,41 @@ function TokenCell({ r }: { r: SessionRecord }) {
 interface RowProps {
   r: SessionRecord;
   canKick: boolean;
+  /** A stream's own table: no Stream cell; the Output cell says the rest. */
+  fixed: boolean;
   onKick(r: SessionRecord): void;
 }
 
-/** One session. A refresh every 5 s hands new objects; an unchanged session skips rendering. */
+const dvrBadge = (r: SessionRecord) => r.timeshift === true && <span className="badge">DVR</span>;
+
+/**
+ * One session. A refresh every 5 s hands new objects; an unchanged session
+ * skips rendering. In a stream's own table the name it is served under (a
+ * rendition, when not the stream's own) and the DVR badge move into the
+ * Output cell, so leaving out the Stream column loses nothing.
+ */
 const Row = memo(
-  function Row({ r, canKick, onKick }: RowProps) {
+  function Row({ r, canKick, fixed, onKick }: RowProps) {
     return (
       <tr data-id={r.id}>
-        <td className="sess-stream">
-          <Link href={`/streams/${encodeURIComponent(r.stream)}`} className="mono">
-            {r.served}
-          </Link>
-          {r.timeshift === true && <span className="badge">DVR</span>}
-        </td>
+        {!fixed && (
+          <td className="sess-stream">
+            <Link href={`/streams/${encodeURIComponent(r.stream)}`} className="mono">
+              {r.served}
+            </Link>
+            {dvrBadge(r)}
+          </td>
+        )}
         <td className="sess-dir">{r.direction === 'publish' ? 'Publish' : 'Play'}</td>
-        <td className="sess-output">{outputText(r)}</td>
+        <td className="sess-output">
+          {outputText(r)}
+          {fixed && dvrBadge(r)}
+          {fixed && r.served !== r.stream && (
+            <span className="sess-sub">
+              as <span className="mono">{r.served}</span>
+            </span>
+          )}
+        </td>
         <td className="sess-remote mono">{r.remote}</td>
         <td className="sess-token">
           <TokenCell r={r} />
@@ -171,26 +369,43 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.canKick === b.canKick && a.onKick === b.onKick && sameRecord(a.r, b.r),
+  (a, b) => a.canKick === b.canKick && a.fixed === b.fixed && a.onKick === b.onKick && sameRecord(a.r, b.r),
 );
 
 /**
  * The Sessions list (R-CN13): live play and publish sessions, read again
  * on the live feed's session events (every 5 s while it is down) while the
- * tab is visible, filtered by stream, output and
- * direction from the hash query, so a link (#/sessions?stream=cam1) opens
- * it filtered. One read lists at most 1000; the count says how many match
- * in all. Editors can kick a session after a confirm that says what the
- * server's 60 s hold does. A record never holds a token: the token column
- * shows its ID, the tag it was minted with.
+ * tab is visible, filtered by stream, output and direction from the hash
+ * query, so a link (#/sessions?stream=cam1) opens it filtered. One read
+ * lists at most 1000; the count says how many match in all, and count
+ * cards above the table say how many play, publish and use each output.
+ * Editors can kick a session after a confirm that says what the server's
+ * 60 s hold does. A record never holds a token: the token column shows
+ * its ID, the tag it was minted with.
+ *
+ * With stream (the stream page's card), the stream is fixed and its field
+ * hidden, the output and direction filters live in this component (the
+ * page's URL is not written), there are no count cards, and the table is
+ * named "Sessions of {stream}". heading titles the card there.
  */
-export function SessionTable() {
+export function SessionTable({
+  stream,
+  heading,
+}: {
+  stream?: string;
+  heading?: { title: string; note?: ReactNode };
+} = {}) {
   const can = useCan();
   const announce = useAnnounce();
   const [params, setParams] = useSearchParams();
-  const filter = useMemo(() => filterOf(params), [params]);
+  const [local, setLocal] = useState<{ output?: Output; direction?: Direction }>({});
+  const filter = useMemo<SessionsFilter>(
+    () => (stream === undefined ? filterOf(params) : { limit: SESSION_LIMIT, stream, ...local }),
+    [stream, params, local],
+  );
   const q = useSessions(filter, { live: true });
   const streamId = useId();
+  const titleId = useId();
   const [draft, setDraft] = useState(filter.stream ?? '');
   const [draftError, setDraftError] = useState<string | undefined>();
   const [kicking, setKicking] = useState<SessionRecord | null>(null);
@@ -201,7 +416,13 @@ export function SessionTable() {
     setDraftError(undefined);
   }, [filter.stream]);
 
-  const set = (k: 'stream' | 'output' | 'direction', v: string) =>
+  const set = (k: 'stream' | 'output' | 'direction', v: string) => {
+    if (stream !== undefined) {
+      // The stream page: its own state, never the page's URL.
+      if (k === 'output') setLocal((l) => ({ ...l, output: v === '' ? undefined : (v as Output) }));
+      if (k === 'direction') setLocal((l) => ({ ...l, direction: v === '' ? undefined : (v as Direction) }));
+      return;
+    }
     setParams(
       (p) => {
         const n = new URLSearchParams(p);
@@ -211,6 +432,7 @@ export function SessionTable() {
       },
       { replace: true },
     );
+  };
 
   const applyStream = (e?: FormEvent) => {
     e?.preventDefault();
@@ -236,129 +458,128 @@ export function SessionTable() {
   }, [data, filterKey, count, announce]);
 
   const onKick = useCallback((r: SessionRecord) => setKicking(r), []);
-  const filtered = filter.stream !== undefined || filter.output !== undefined || filter.direction !== undefined;
+  const filtered =
+    (stream === undefined && filter.stream !== undefined) ||
+    filter.output !== undefined ||
+    filter.direction !== undefined;
   const clear = () => {
+    if (stream !== undefined) {
+      setLocal({});
+      return;
+    }
     setDraft('');
     setDraftError(undefined);
     setParams(new URLSearchParams(), { replace: true });
   };
-  const cols = can.write ? 9 : 8;
+  const fixed = stream !== undefined;
+  const cols = (can.write ? 9 : 8) - (fixed ? 1 : 0);
 
   return (
-    <div className="sessions">
-      <div className="toolbar sess-toolbar">
-        <form className="sess-stream-form" onSubmit={applyStream} noValidate>
-          <label className="toolbar-field" htmlFor={streamId}>
-            <span>Stream</span>
-          </label>
-          <input
-            id={streamId}
-            className="input input--mono sess-stream-input"
-            placeholder="All streams"
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="search"
-            value={draft}
-            aria-invalid={draftError !== undefined || undefined}
-            aria-describedby={draftError !== undefined ? `${streamId}-err` : undefined}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => applyStream()}
-          />
-          {draftError !== undefined && (
-            <p className="field-error sess-stream-error" id={`${streamId}-err`}>
-              {draftError}
-            </p>
+    <>
+      {stream === undefined && data !== undefined && <SessionCountCards list={data} />}
+      <section
+        className="card sessions"
+        aria-labelledby={heading === undefined ? undefined : titleId}
+        data-stream={stream === undefined ? undefined : true}
+      >
+        <div className="card-header toolbar sess-toolbar">
+          {heading !== undefined && (
+            <div className="sess-heading">
+              <h2 id={titleId} className="card-title">
+                {heading.title}
+              </h2>
+              {heading.note !== undefined && <p className="text-secondary m-0">{heading.note}</p>}
+            </div>
           )}
-        </form>
-        <label className="toolbar-field">
-          <span>Output</span>
-          <select className="input" value={filter.output ?? ''} onChange={(e) => set('output', e.target.value)}>
-            <option value="">All outputs</option>
-            {OUTPUTS.map((o) => (
-              <option key={o} value={o}>
-                {OUTPUT_LABEL[o]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="toolbar-field">
-          <span>Direction</span>
-          <select className="input" value={filter.direction ?? ''} onChange={(e) => set('direction', e.target.value)}>
-            <option value="">Play and publish</option>
-            <option value="play">Play</option>
-            <option value="publish">Publish</option>
-          </select>
-        </label>
-        <p className="toolbar-count">{count}</p>
-      </div>
-
-      {q.error !== null && <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />}
-
-      {rows === undefined ? (
-        q.error === null && (
-          <p className="page-note" aria-busy="true">
-            Reading the sessions…
-          </p>
-        )
-      ) : (
-        <div className="table-wrap">
-          <table className="table sess-table">
-            <caption className="visually-hidden">Sessions</caption>
-            <thead>
-              <tr>
-                <th scope="col">Stream</th>
-                <th scope="col" className="sess-dir">
-                  Direction
-                </th>
-                <th scope="col" className="sess-output">
-                  Output
-                </th>
-                <th scope="col">Address</th>
-                <th scope="col" className="sess-token">
-                  Token
-                </th>
-                <th scope="col" className="sess-started">
-                  Started
-                </th>
-                <th scope="col" className="num sess-length">
-                  Length
-                </th>
-                <th scope="col" className="num sess-bytes">
-                  Bytes
-                </th>
-                {can.write && (
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={cols} className="table-empty">
-                    {filtered ? (
-                      <span className="table-empty-line">
-                        No session matches this filter.
-                        <Button variant="secondary" onClick={clear}>
-                          Clear the filter
-                        </Button>
-                      </span>
-                    ) : (
-                      'No one is playing or publishing right now.'
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                rows.map((r) => <Row key={r.id} r={r} canKick={can.write} onKick={onKick} />)
+          {stream === undefined && (
+            <form className="sess-stream-form" onSubmit={applyStream} noValidate>
+              <label className="toolbar-field" htmlFor={streamId}>
+                <span>Stream</span>
+              </label>
+              <input
+                id={streamId}
+                className="input input--mono sess-stream-input"
+                placeholder="All streams"
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="search"
+                value={draft}
+                aria-invalid={draftError !== undefined || undefined}
+                aria-describedby={draftError !== undefined ? `${streamId}-err` : undefined}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => applyStream()}
+              />
+              {draftError !== undefined && (
+                <p className="field-error sess-stream-error" id={`${streamId}-err`}>
+                  {draftError}
+                </p>
               )}
-            </tbody>
-          </table>
+            </form>
+          )}
+          <label className="toolbar-field">
+            <span>Output</span>
+            <select className="input" value={filter.output ?? ''} onChange={(e) => set('output', e.target.value)}>
+              <option value="">All outputs</option>
+              {OUTPUTS.map((o) => (
+                <option key={o} value={o}>
+                  {OUTPUT_LABEL[o]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="toolbar-field">
+            <span>Direction</span>
+            <select className="input" value={filter.direction ?? ''} onChange={(e) => set('direction', e.target.value)}>
+              <option value="">Play and publish</option>
+              <option value="play">Play</option>
+              <option value="publish">Publish</option>
+            </select>
+          </label>
+          <p className="toolbar-count toolbar-end">{count}</p>
         </div>
-      )}
 
-      {kicking !== null && <KickDialog r={kicking} onDone={() => setKicking(null)} />}
-    </div>
+        {q.error !== null && (
+          <div className="card-body border-bottom">
+            <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />
+          </div>
+        )}
+
+        {rows === undefined ? (
+          q.error === null && <GhostTable canKick={can.write} fixed={fixed} />
+        ) : (
+          <TableScroll label={stream === undefined ? 'Sessions' : `Sessions of ${stream}`}>
+            <table className="table table-vcenter card-table table-sm sess-table">
+              <caption className="visually-hidden">
+                {stream === undefined ? 'Sessions' : `Sessions of ${stream}`}
+              </caption>
+              <Head canKick={can.write} fixed={fixed} />
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={cols} className="table-empty">
+                      {filtered ? (
+                        <span className="table-empty-line">
+                          No session matches this filter.
+                          <Button variant="secondary" onClick={clear}>
+                            Clear the filter
+                          </Button>
+                        </span>
+                      ) : (
+                        'No one is playing or publishing right now.'
+                      )}
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((r) => <Row key={r.id} r={r} canKick={can.write} fixed={fixed} onKick={onKick} />)
+                )}
+              </tbody>
+            </table>
+          </TableScroll>
+        )}
+
+        {kicking !== null && <KickDialog r={kicking} onDone={() => setKicking(null)} />}
+      </section>
+    </>
   );
 }
 
@@ -398,7 +619,7 @@ function KickDialog({ r, onDone }: { r: SessionRecord; onDone(): void }) {
       toast({ text: TEXT.ended, tone: 'warn' });
     }
     // One invalidation: this list reads again at once, and every other sessions read
-    // (the rundown's count) when next used.
+    // (the dashboard's count) when next used.
     void invalidate(['sessions'], client);
     if (alive.current) onDone();
   };

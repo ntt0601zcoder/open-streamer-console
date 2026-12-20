@@ -181,6 +181,40 @@ describe('EventTable', () => {
     expect([...familiesOf(['stream.*', 'session.*'])]).toEqual(['stream', 'session']);
   });
 
+  it('family filters stay checkboxes', async () => {
+    const user = userEvent.setup();
+    const seen: string[][] = [];
+    renderUi(<Fed initial={[]} onFilter={(f) => seen.push(f)} />);
+    const group = screen.getByRole('group', { name: 'Show' });
+    // Tabler's select group, pills that are checkboxes underneath.
+    expect(group.querySelector('.form-selectgroup.form-selectgroup-pills')).not.toBeNull();
+    for (const f of FAMILIES) {
+      const box = within(group).getByRole('checkbox', { name: f.label });
+      expect(box).toHaveClass('form-selectgroup-input');
+      expect(box.closest('label')).toHaveClass('form-selectgroup-item');
+    }
+    // The opt-in hint describes the box without changing its name.
+    expect(within(group).getByRole('checkbox', { name: 'Sessions' })).toHaveAccessibleDescription(
+      'every play and publish',
+    );
+    // A box is ticked from the keyboard, too.
+    within(group).getByRole('checkbox', { name: 'Sessions' }).focus();
+    await user.keyboard(' ');
+    expect(seen.at(-1)).toEqual(['*', 'session.*']);
+  });
+
+  it('the table is dense, in a flush card with the filters and Pause in its header', () => {
+    renderUi(<Fed initial={[E(1, 'stream.started', {}, 'cam1')]} />);
+    const table = screen.getByRole('table', { name: 'Events, newest first' });
+    expect(table).toHaveClass('table-sm', 'card-table');
+    const card = table.closest('.card') as HTMLElement;
+    expect(table.closest('.card-body')).toBeNull();
+    const header = card.querySelector(':scope > .card-header') as HTMLElement;
+    expect(within(header).getByRole('group', { name: 'Show' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(within(header).getByText('1 event shown')).toBeInTheDocument();
+  });
+
   it('not aria-live; a polite count', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     renderUi(<Fed initial={[]} />);
@@ -236,6 +270,9 @@ describe('Events page', () => {
     const { unmount } = renderUi(<Events />);
     expect(await screen.findByText('Live: new events appear at the top.')).toBeInTheDocument();
     expect(screen.queryByText(PER_TAB_NOTE)).toBeNull();
+    // Tabler's page header: the Live group as the pretitle, the h1 as before.
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Events' });
+    expect(h1.closest('.page-header')?.querySelector('.page-pretitle')).toHaveTextContent('Live');
     unmount();
     await settle();
   });

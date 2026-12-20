@@ -95,10 +95,19 @@ export async function fillSignIn(page: Page, c: Creds, opts: { address?: string 
 
 /**
  * Signs page in as who at url (the console by default) and waits for the
- * slate. A 429 (another worker's sign-in at the same moment, R-CN7's
+ * top bar's user. A 429 (another worker's sign-in at the same moment, R-CN7's
  * limiter) is tried again with Playwright's own retry intervals.
  */
-export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consoleUrl()): Promise<void> {
+/**
+ * Signs page in as who at url, retrying a throttled or slow sign-in within
+ * window ms (60 s; a long test under a full parallel run may give more).
+ */
+export async function signIn(
+  page: Page,
+  who: Exclude<Who, 'none'>,
+  url = consoleUrl(),
+  window = 60_000,
+): Promise<void> {
   const c = creds(who);
   await page.goto(url);
   const slate = page.locator('.slate-username');
@@ -110,7 +119,7 @@ export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consol
       const text = (await error.textContent()) ?? '';
       throw new Error(text.includes(SIGN_IN.throttled) ? 'throttled' : `sign-in failed: ${text}`);
     }
-  }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 });
+  }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: window });
   await expect(slate).toHaveText(c.user);
 }
 
@@ -121,9 +130,9 @@ export async function go(page: Page, path: string): Promise<void> {
   }, `#${path}`);
 }
 
-/** The slate's menu item, with the menu opened first. */
+/** Clicks the user menu's item, with the user menu (top right, "User menu: {user}, {role}") opened first. */
 export async function menu(page: Page, item: 'Settings' | 'Switch server' | 'Sign out'): Promise<void> {
-  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: /^User menu/ }).click();
   await page.getByRole('button', { name: item }).click();
 }
 
@@ -362,3 +371,118 @@ export const test = base.extend<Fixtures>({
 });
 
 export { expect };
+
+/** n input.switched events of stream, oldest first, a second apart, ending now. */
+export function inputSwitches(
+  stream: string,
+  n: number,
+): { id: string; type: string; time: string; stream: string; data: unknown }[] {
+  const now = Date.now();
+  return Array.from({ length: n }, (_, i) => ({
+    id: `e2e-${i + 1}`,
+    type: 'input.switched',
+    time: new Date(now - (n - i) * 1000).toISOString(),
+    stream,
+    data: { from: 0, to: 1, url: `http://127.0.0.1:9/backup-${i + 1}.ts` },
+  }));
+}
+
+/**
+ * Serves the page's event feed (GET /api/v1/events, text/event-stream) as
+ * these events; nothing is changed on the server. The feed opens at
+ * sign-in, so this goes before it (test.use({ who: 'none' }), then
+ * signIn). A reconnect gets no event again.
+ */
+export async function serveFeed(
+  page: Page,
+  events: readonly { id: string; type: string; time: string; stream: string; data: unknown }[],
+): Promise<void> {
+  const frames = events.map((e) => `id: ${e.id}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+  let served = false;
+  await page.route(
+    (url) => url.pathname === '/api/v1/events',
+    async (route) => {
+      const body = served ? ': nothing new\n\n' : frames;
+      // Standalone, the server is another origin: the CORS answer the server would give.
+      const cors = {
+        'Access-Control-Allow-Origin': (await route.request().headerValue('origin')) ?? '*',
+        'Access-Control-Allow-Headers': 'Authorization, Accept, Last-Event-ID',
+        'Access-Control-Allow-Methods': 'GET',
+      };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      served = true;
+      return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream' }, body });
+    },
+  );
+}
+
+/**
+ * Webhook targets as the server reports them, in their four states, with
+ * a long target and a long error (the harness configures none). The
+ * userinfo in the error is redacted by the page.
+ */
+export const WEBHOOK_TARGETS = [
+  {
+    name: 'ops-alerts',
+    kind: 'http',
+    target: 'https://hooks.example.net/services/open-streamer/production/alerts-and-input-switches',
+    disabled: false,
+    queued: 2,
+    delivered: 41_022,
+    failures: 7,
+    dropped: 1,
+    last_delivered_at: '2026-12-17T08:00:00Z',
+    last_error: 'status 503 from https://u:pw@hooks.example.net/services/open-streamer/production: upstream busy',
+    last_error_at: '2026-12-17T09:00:00Z',
+  },
+  {
+    name: 'archive',
+    kind: 'file',
+    target: 'events/all.jsonl',
+    disabled: false,
+    queued: 0,
+    delivered: 9,
+    failures: 0,
+    dropped: 0,
+    last_delivered_at: '2026-12-17T09:00:00Z',
+  },
+  {
+    name: 'grafana',
+    kind: 'http',
+    target: 'http://10.0.0.9:9000/annotations',
+    disabled: false,
+    queued: 0,
+    delivered: 0,
+    failures: 0,
+    dropped: 0,
+  },
+  {
+    name: 'old-pager',
+    kind: 'http',
+    target: 'http://10.0.0.9:9100',
+    disabled: true,
+    queued: 0,
+    delivered: 0,
+    failures: 0,
+    dropped: 0,
+  },
+] as const;
+
+/** Answers GET /api/v1/webhooks with the server's own answer, its targets replaced by WEBHOOK_TARGETS. */
+export async function serveWebhooks(page: Page): Promise<void> {
+  await page.route(
+    (url) => url.pathname === '/api/v1/webhooks',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      try {
+        const res = await route.fetch();
+        const body = (await res.json()) as Record<string, unknown>;
+        await route.fulfill({ response: res, json: { ...body, targets: WEBHOOK_TARGETS } });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}

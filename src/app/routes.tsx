@@ -4,10 +4,12 @@ import { Assets } from '../pages/Assets';
 import { Config } from '../pages/Config';
 import { Dashboard } from '../pages/Dashboard';
 import { Dvr } from '../pages/Dvr';
+import { DvrIndex } from '../pages/DvrIndex';
 import { Events } from '../pages/Events';
 import { Metrics } from '../pages/Metrics';
 import { Sessions } from '../pages/Sessions';
 import { StreamDetail } from '../pages/StreamDetail';
+import { StreamEdit } from '../pages/StreamEdit';
 import { StreamNew } from '../pages/StreamNew';
 import { Streams } from '../pages/Streams';
 import { Tokens } from '../pages/Tokens';
@@ -34,7 +36,7 @@ const VE: readonly Role[] = ['viewer', 'editor'];
 const req = (p: Params, k: string) => p[k] ?? '';
 
 export const ROUTES: readonly RouteDef[] = [
-  { path: '/', roles: VE, title: () => 'Rundown', render: () => <Dashboard /> },
+  { path: '/', roles: VE, title: () => 'Dashboard', render: () => <Dashboard /> },
   { path: '/streams', roles: VE, title: () => 'Streams', render: () => <Streams /> },
   {
     path: '/streams/:name',
@@ -42,8 +44,15 @@ export const ROUTES: readonly RouteDef[] = [
     title: (p) => req(p, 'name'),
     render: (p) => <StreamDetail key={req(p, 'name')} name={req(p, 'name')} />,
   },
+  {
+    path: '/streams/:name/edit',
+    roles: ['editor'],
+    title: (p) => `Edit ${req(p, 'name')}`,
+    render: (p) => <StreamEdit key={req(p, 'name')} name={req(p, 'name')} />,
+  },
   { path: '/new-stream', roles: ['editor'], title: () => 'New stream', render: () => <StreamNew /> },
   { path: '/sessions', roles: VE, title: () => 'Sessions', render: () => <Sessions /> },
+  { path: '/dvr', roles: VE, title: () => 'DVR', render: () => <DvrIndex /> },
   {
     path: '/dvr/:name',
     roles: VE,

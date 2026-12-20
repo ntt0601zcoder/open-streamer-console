@@ -1,22 +1,43 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { api } from '../../api/client';
+import type { Status } from '../../api/queries';
 import { invalidate, useSession } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { EmptyState } from '../../ui/EmptyState';
 import { ErrorBanner } from '../../ui/ErrorBanner';
-import { formatCount } from '../../ui/format';
+import { formatCount, formatDateTime, formatSince } from '../../ui/format';
 import { Icon } from '../../ui/icons';
+import { Segmented } from '../../ui/Segmented';
 import { StatusLamp } from '../../ui/StatusLamp';
+import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce, useToast } from '../../ui/Toasts';
-import { nameOrder, type RowState, type StreamRow, stateRank } from './rows';
+import { useNow } from '../../ui/useNow';
+import { HealthBadge } from './HealthBadge';
+import { InputDots } from './InputDots';
+import { LastError } from './LastError';
+import { PushStates } from './PushStates';
+import { RecChip } from './RecChip';
+import { RowThumb } from './RowThumb';
+import { nameOrder, OUTPUT_LABEL, type RowState, type StreamRow, stateRank } from './rows';
+import { StreamGrid } from './StreamGrid';
+import { sameRow } from './same';
 
 type SortKey = 'name' | 'state' | 'viewers';
 type SortDir = 'ascending' | 'descending';
 /** '' is every state; trouble is no_input and backoff. */
 type StateFilter = '' | 'trouble' | RowState;
 type KindFilter = '' | StreamRow['kind'];
+/** The Streams page's two views: the table, or a grid of cards. */
+export type StreamsView = 'list' | 'grid';
+
+const VIEW_OPTIONS: readonly { value: StreamsView; label: string }[] = [
+  { value: 'list', label: 'List' },
+  { value: 'grid', label: 'Grid' },
+];
 
 const STATE_OPTIONS: readonly { value: StateFilter; label: string }[] = [
   { value: '', label: 'All states' },
@@ -55,24 +76,48 @@ function countText(shown: number, total: number): string {
   return shown === total ? `${formatCount(total)} ${noun}` : `${formatCount(shown)} of ${formatCount(total)} ${noun}`;
 }
 
-function sameRow(a: StreamRow, b: StreamRow): boolean {
+const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
+
+/**
+ * The State cell's second line: how long it has been up while running, or
+ * between runs; nothing when stopped, nor while a generation waits for an
+ * input (starting, no input), which is not up.
+ */
+function Uptime({ r, now }: { r: StreamRow; now: Date }) {
+  const st = r.status;
+  if (st === undefined || r.state === 'stopped' || r.state === 'disabled') return null;
+  if (st.since === null) return <div className="st-sub text-secondary">between runs</div>;
+  if (r.state !== 'running') return null;
   return (
-    a === b ||
-    (a.name === b.name &&
-      a.kind === b.kind &&
-      a.disabled === b.disabled &&
-      a.template === b.template &&
-      a.state === b.state &&
-      a.activeInput === b.activeInput &&
-      a.viewers === b.viewers &&
-      a.lastError === b.lastError &&
-      a.served.length === b.served.length &&
-      a.served.every((s, i) => s === b.served[i]))
+    <div className="st-sub text-secondary">
+      <time
+        dateTime={st.since}
+        title={`Up since ${formatDateTime(st.since)}`}
+      >{`up ${formatSince(st.since, now)}`}</time>
+    </div>
+  );
+}
+
+/** The Health cell: the last error, the restarts and rebuilds when there were any, and each push. */
+function HealthCell({ st, now }: { st: Status; now: Date }) {
+  const churn = st.restarts > 0 || st.rebuilds > 0;
+  return (
+    <>
+      <LastError status={st} now={now} compact />
+      {churn && (
+        <div className="st-sub text-secondary">
+          {`${plural(st.restarts, 'restart', 'restarts')} · ${plural(st.rebuilds, 'rebuild', 'rebuilds')}`}
+        </div>
+      )}
+      <PushStates status={st} compact />
+    </>
   );
 }
 
 interface RowProps {
   r: StreamRow;
+  /** A minute tick: a row redraws its relative times then even when nothing else changed. */
+  now: number;
   canDelete: boolean;
   onDelete(name: string): void;
 }
@@ -84,25 +129,49 @@ interface RowProps {
  */
 const Row = memo(
   function Row({ r, canDelete, onDelete }: RowProps) {
-    const others = r.served.filter((s) => s !== r.name);
+    // The clock at this render: a new read renders the row at once, and the now prop redraws it each minute.
+    const at = new Date();
     return (
       <tr data-name={r.name}>
-        <td className="st-state">
-          <StatusLamp state={r.state} />
+        <td className="st-thumb">
+          <RowThumb name={r.name} />
         </td>
         <td className="st-name">
-          <Link href={`/streams/${encodeURIComponent(r.name)}`} className="mono">
-            {r.name}
-          </Link>
-          {r.kind === 'runtime' && <span className="badge">Runtime</span>}
+          <div className="st-name-line">
+            <Link href={`/streams/${encodeURIComponent(r.name)}`} className="mono st-link">
+              {r.name}
+            </Link>
+            {r.kind === 'runtime' && <span className="badge">Runtime</span>}
+          </div>
+          {r.template !== undefined && <div className="st-sub text-secondary mono">{r.template}</div>}
         </td>
-        <td className="st-template">{r.template ?? ''}</td>
-        <td className="st-input mono" title={r.activeInput}>
-          {r.activeInput ?? ''}
+        <td className="st-state">
+          <span className="st-lamps">
+            <StatusLamp state={r.state} />
+            {r.health !== undefined && <HealthBadge health={r.health} />}
+          </span>
+          <Uptime r={r} now={at} />
         </td>
-        <td className="st-served mono">{others.join(', ')}</td>
+        <td className="st-protocols">
+          <span className="st-chips">
+            {r.outputs.map((o) => (
+              <span key={o} className="badge os-chip">
+                {OUTPUT_LABEL[o]}
+              </span>
+            ))}
+            {r.recording === true && <RecChip />}
+          </span>
+        </td>
         <td className="num">{formatCount(r.viewers)}</td>
-        <td className="st-error">{r.state === 'running' ? '' : (r.lastError ?? '')}</td>
+        <td className="st-input">
+          {r.status !== undefined && <InputDots status={r.status} failed={r.failed ?? []} compact />}
+          {r.activeInput !== undefined && (
+            <span className="st-url mono text-secondary" title={r.activeInput}>
+              {r.activeInput}
+            </span>
+          )}
+        </td>
+        <td className="st-health">{r.status !== undefined && <HealthCell st={r.status} now={at} />}</td>
         {canDelete && (
           <td className="st-actions">
             {r.kind === 'configured' && (
@@ -120,7 +189,7 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.canDelete === b.canDelete && a.onDelete === b.onDelete && sameRow(a.r, b.r),
+  (a, b) => a.now === b.now && a.canDelete === b.canDelete && a.onDelete === b.onDelete && sameRow(a.r, b.r),
 );
 
 function SortHeader({
@@ -129,16 +198,19 @@ function SortHeader({
   sort,
   onSort,
   numeric = false,
+  className,
 }: {
   k: SortKey;
   label: string;
   sort: { key: SortKey; dir: SortDir } | undefined;
   onSort(k: SortKey): void;
   numeric?: boolean;
+  className?: string;
 }) {
   const dir = sort?.key === k ? sort.dir : undefined;
+  const cls = [numeric ? 'num' : '', className ?? ''].filter(Boolean).join(' ');
   return (
-    <th scope="col" aria-sort={dir} className={numeric ? 'num' : undefined}>
+    <th scope="col" aria-sort={dir} className={cls === '' ? undefined : cls}>
       <button type="button" className="sort" onClick={() => onSort(k)}>
         {label}
         <Icon name={dir === 'ascending' ? 'sort-up' : dir === 'descending' ? 'sort-down' : 'sort-both'} size={14} />
@@ -151,10 +223,27 @@ function SortHeader({
  * The Streams list (R-CN13): configured and runtime streams in one table,
  * filtered by text (name, template, served names), state and kind, and
  * sorted by name, state or viewers. A filter change says the new count
- * through the console's polite region. Editors get New stream and, on a
- * configured stream, Delete; a runtime stream has no record to delete.
+ * through the console's polite region. Each row shows the stream's
+ * thumbnail (RowThumb: only rows on screen read theirs), its template,
+ * state with Exhausted or Degraded and its uptime, protocols, viewers, the
+ * input dots, and its health: the last error with its part and time,
+ * restarts and rebuilds, and each push (Task 8a). Relative times follow a
+ * clock read each minute. Editors get Delete on a configured
+ * stream; a runtime stream has no record to delete. New stream is the
+ * page's action (Streams).
+ *
+ * view grid shows the same filtered streams as cards (StreamGrid), under
+ * the same filter bar; onView, when given, adds the List / Grid switch.
  */
-export function StreamTable({ rows }: { rows: StreamRow[] }) {
+export function StreamTable({
+  rows,
+  view = 'list',
+  onView,
+}: {
+  rows: StreamRow[];
+  view?: StreamsView;
+  onView?(v: StreamsView): void;
+}) {
   const can = useCan();
   const announce = useAnnounce();
   const [text, setText] = useState('');
@@ -163,6 +252,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>();
   const [deleting, setDeleting] = useState<string | null>(null);
   const q = useDeferredValue(text.trim().toLowerCase());
+  const now = useNow(60_000);
 
   const indexed = useMemo(() => rows.map((r) => ({ r, hay: haystack(r) })), [rows]);
   const shown = useMemo(() => {
@@ -206,99 +296,111 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
     setKind('');
   };
 
+  const cols = can.write ? 8 : 7;
+  const empty = filtered ? (
+    <span className="table-empty-line">
+      No stream matches this filter.
+      <Button variant="secondary" onClick={clear}>
+        Clear the filter
+      </Button>
+    </span>
+  ) : (
+    <EmptyState title="No streams yet." icon="streams">
+      {can.write ? 'Add one with New stream.' : 'An editor adds them.'}
+    </EmptyState>
+  );
+  const toolbar = (
+    <div className={view === 'grid' ? 'card-body toolbar' : 'card-body border-bottom toolbar'}>
+      <input
+        type="search"
+        className="input toolbar-search"
+        aria-label="Filter streams"
+        placeholder="Name, template or served name"
+        autoComplete="off"
+        spellCheck={false}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <label className="toolbar-field">
+        <span>State</span>
+        <select className="input" value={state} onChange={(e) => setState(e.target.value as StateFilter)}>
+          {STATE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="toolbar-field">
+        <span>Kind</span>
+        <select className="input" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
+          {KIND_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {onView !== undefined && (
+        <Segmented label="View" options={VIEW_OPTIONS} value={view} onChange={onView} className="toolbar-view" />
+      )}
+      <p className="toolbar-count toolbar-end">{count}</p>
+    </div>
+  );
+
+  // One tree for both views: the wrapper, the card and its toolbar stay the same elements
+  // when the view changes, so focus stays on the View switch (by arrow keys or a click).
   return (
-    <div className="streams">
-      <div className="toolbar">
-        <input
-          type="search"
-          className="input toolbar-search"
-          aria-label="Filter streams"
-          placeholder="Name, template or served name"
-          autoComplete="off"
-          spellCheck={false}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <label className="toolbar-field">
-          <span>State</span>
-          <select className="input" value={state} onChange={(e) => setState(e.target.value as StateFilter)}>
-            {STATE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="toolbar-field">
-          <span>Kind</span>
-          <select className="input" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
-            {KIND_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="toolbar-count">{count}</p>
-        {can.write && (
-          <Link href="/new-stream" className="btn btn--primary toolbar-end">
-            <Icon name="plus" />
-            New stream
-          </Link>
-        )}
-      </div>
-
-      <div className="table-wrap">
-        <table className="table stream-table">
-          <caption className="visually-hidden">Streams</caption>
-          <thead>
-            <tr>
-              <SortHeader k="state" label="State" sort={sort} onSort={onSort} />
-              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
-              <th scope="col" className="st-template">
-                Template
-              </th>
-              <th scope="col" className="st-input">
-                Input
-              </th>
-              <th scope="col" className="st-served">
-                Also served as
-              </th>
-              <SortHeader k="viewers" label="Viewers" sort={sort} onSort={onSort} numeric />
-              <th scope="col" className="st-error">
-                Last error
-              </th>
-              {can.write && (
-                <th scope="col">
-                  <span className="visually-hidden">Actions</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.length === 0 ? (
-              <tr>
-                <td colSpan={can.write ? 8 : 7} className="table-empty">
-                  {filtered ? (
-                    <span className="table-empty-line">
-                      No stream matches this filter.
-                      <Button variant="secondary" onClick={clear}>
-                        Clear the filter
-                      </Button>
-                    </span>
-                  ) : (
-                    'No streams yet.'
+    <div className="streams-view" data-view={view}>
+      <Card flush className="streams">
+        {toolbar}
+        {view === 'list' ? (
+          <TableScroll label="Streams">
+            <table className="table table-vcenter card-table table-sm stream-table">
+              <caption className="visually-hidden">Streams</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="st-thumb">
+                    <span className="visually-hidden">Thumbnail</span>
+                  </th>
+                  <SortHeader k="name" label="Name" sort={sort} onSort={onSort} />
+                  <SortHeader k="state" label="State" sort={sort} onSort={onSort} />
+                  <th scope="col" className="st-protocols">
+                    Protocols
+                  </th>
+                  <SortHeader k="viewers" label="Viewers" sort={sort} onSort={onSort} numeric />
+                  <th scope="col" className="st-input">
+                    Input
+                  </th>
+                  <th scope="col" className="st-health">
+                    Health<span className="visually-hidden">: last error, restarts and pushes</span>
+                  </th>
+                  {can.write && (
+                    <th scope="col" className="st-actions">
+                      <span className="visually-hidden">Actions</span>
+                    </th>
                   )}
-                </td>
-              </tr>
-            ) : (
-              shown.map((r) => <Row key={r.name} r={r} canDelete={can.write} onDelete={onDelete} />)
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {deleting !== null && <DeleteDialog name={deleting} onDone={() => setDeleting(null)} />}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.length === 0 ? (
+                  <tr>
+                    <td colSpan={cols} className="table-empty">
+                      {empty}
+                    </td>
+                  </tr>
+                ) : (
+                  shown.map((r) => <Row key={r.name} r={r} now={now} canDelete={can.write} onDelete={onDelete} />)
+                )}
+              </tbody>
+            </table>
+          </TableScroll>
+        ) : (
+          shown.length === 0 && <div className="card-body border-top table-empty">{empty}</div>
+        )}
+        {deleting !== null && <DeleteDialog name={deleting} onDone={() => setDeleting(null)} />}
+      </Card>
+      {view === 'grid' && shown.length > 0 && <StreamGrid rows={shown} />}
     </div>
   );
 }

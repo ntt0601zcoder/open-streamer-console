@@ -1,0 +1,121 @@
+/* The dashboard (R-CN15 as amended 2026-12-14): four stat cards with
+   sparklines, then Needs attention. Tabler's .row-deck makes the cards of
+   a row one height; the sparkline sits at each card's foot, edge to edge. */
+
+.stat-card {
+  overflow: hidden;
+}
+
+.stat-card > .card-body {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+
+.stat-card .subheader {
+  margin: 0 0 0.5rem;
+}
+
+.stat-value {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.stat-sub {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+
+/* The foot keeps its height before the second read, so the row stays level. */
+.stat-spark {
+  height: 2.75rem;
+  margin: auto calc(-1 * var(--tblr-card-spacer-x, 1.25rem)) 0;
+  padding-top: 0.75rem;
+  box-sizing: content-box;
+}
+
+.sparkline {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Needs attention: Tabler's flush list group inside the card. */
+.attn-line {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, max-content) 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  max-width: none;
+}
+
+.attn-mark {
+  min-width: 7.5rem;
+}
+
+.attn-icon {
+  display: inline-flex;
+  vertical-align: -2px;
+}
+
+.attn-icon[data-tone="tally"] {
+  color: var(--os-tally);
+}
+
+.attn-icon[data-tone="standby"] {
+  color: var(--os-standby);
+}
+
+.attn-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.attn-since {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.attn-more {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.attn-more > p {
+  margin: 0;
+}
+
+.all-clear-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.all-clear-line .lamp svg {
+  color: var(--os-program);
+}
+
+@media (max-width: 575.98px) {
+  .attn-line {
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .attn-mark {
+    min-width: 0;
+  }
+
+  .attn-since {
+    grid-column: 2;
+  }
+}
+
+.stat-none {
+  color: var(--tblr-secondary-color);
+  font-size: 1.125rem;
+  font-weight: 600;
+}

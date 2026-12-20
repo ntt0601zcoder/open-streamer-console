@@ -5,7 +5,7 @@ import { expect, go, menu, signIn, streams, test } from './fixtures';
  * Carry 5 (T18, T19): the app's leave guard holds an unsaved stream edit
  * against Back, Forward, Sign out and Switch server, on Chromium and WebKit.
  *
- * The edit is the open stream's Edit tab with one switch flipped. These
+ * The edit is the open stream's editor with one switch flipped. These
  * tests never save, so the open stream (read only for every spec) stays as
  * it is: no fixture stream of its own is needed.
  *
@@ -17,13 +17,24 @@ import { expect, go, menu, signIn, streams, test } from './fixtures';
 
 const DIALOG = 'Leave without saving?';
 
+/** The editor's status while an edit is unsaved; "No unsaved changes" does not match. */
+const unsaved = (page: Page) => page.getByRole('status').filter({ hasText: /^Unsaved changes/ });
+
+/** From the stream page: the header's Edit, then one switch flipped. */
 async function dirtyEdit(page: Page): Promise<void> {
   const name = streams.open();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-  await page.getByRole('tab', { name: 'Edit', exact: true }).click();
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await dirtyHere(page);
+}
+
+/** On the editor already open: one switch flipped. */
+async function dirtyHere(page: Page): Promise<void> {
+  const name = streams.open();
+  await expect(page.getByRole('heading', { level: 1, name: `Edit ${name}` })).toBeVisible();
   const httpts = page.getByRole('checkbox', { name: 'HTTP-TS', exact: true });
   await httpts.setChecked(!(await httpts.isChecked()));
-  await expect(page.getByRole('tab', { name: 'Edit (unsaved)' })).toBeVisible();
+  await expect(unsaved(page)).toBeVisible();
 }
 
 /**
@@ -61,7 +72,7 @@ test.describe('Back', () => {
     await dirtyEdit(page);
     await historyEvents(page);
 
-    // Back across the pushState entry the link made.
+    // Back across the pushState entry the Edit link made.
     await page.evaluate(() => history.back());
     const ask = page.getByRole('dialog', { name: DIALOG });
     await expect(ask).toBeVisible();
@@ -70,34 +81,35 @@ test.describe('Back', () => {
     // then hashchange, which arrives after the guard has pushed the edited page's URL back.
     const events = await historyEvents(page);
     test.info().annotations.push({ type: 'history events', description: `${browserName}: ${events}` });
-    expect(events).toBe(`popstate #/streams, hashchange #/streams/${name}`);
-    await expect(page).toHaveURL(new RegExp(`#/streams/${name}$`));
+    expect(events).toBe(`popstate #/streams/${name}, hashchange #/streams/${name}/edit`);
+    await expect(page).toHaveURL(new RegExp(`#/streams/${name}/edit$`));
     await ask.getByRole('button', { name: 'Stay' }).click();
     await expect(ask).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'Edit (unsaved)' })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`#/streams/${name}$`));
+    await expect(unsaved(page)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`#/streams/${name}/edit$`));
 
     await page.evaluate(() => history.back());
     await expect(ask).toBeVisible();
     await ask.getByRole('button', { name: 'Leave and lose my edits' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Streams' })).toBeVisible();
-    await expect(page).toHaveURL(/#\/streams$/);
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`#/streams/${name}$`));
   });
 });
 
 test('Forward asks, and Leave goes forward', async ({ page }) => {
   const name = streams.open();
-  await go(page, `/streams/${name}`);
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await go(page, `/streams/${name}/edit`);
+  await expect(page.getByRole('heading', { level: 1, name: `Edit ${name}` })).toBeVisible();
   await go(page, '/sessions');
   await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
   await page.evaluate(() => history.back());
-  await dirtyEdit(page);
+  // Not dirtyEdit: clicking Edit here would push an entry and cut the forward history.
+  await dirtyHere(page);
 
   await page.evaluate(() => history.forward());
   const ask = page.getByRole('dialog', { name: DIALOG });
   await expect(ask).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`#/streams/${name}$`));
+  await expect(page).toHaveURL(new RegExp(`#/streams/${name}/edit$`));
   await ask.getByRole('button', { name: 'Leave and lose my edits' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
 });
@@ -114,7 +126,7 @@ for (const item of ['Sign out', 'Switch server'] as const) {
     await ask.getByRole('button', { name: 'Stay' }).click();
     await expect(ask).toHaveCount(0);
     await expect(page.locator('.slate-username')).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Edit (unsaved)' })).toBeVisible();
+    await expect(unsaved(page)).toBeVisible();
 
     await menu(page, item);
     await expect(ask).toBeVisible();

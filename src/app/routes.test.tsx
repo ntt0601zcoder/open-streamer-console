@@ -9,7 +9,7 @@ import { signInAs } from '../test/render';
 import { App } from './App';
 import { clearKeptRoute, peekKeptRoute } from './kept';
 import { peekRescue, useLeaveGuard } from './leaveGuard';
-import { allowed, landingFor, ROUTES } from './routes';
+import { allowed, landingFor, matchPath, ROUTES } from './routes';
 
 function Editing() {
   useLeaveGuard({ key: 'draft', dirty: true, ask: () => ({ title: 't', body: 'b' }), rescue: () => 'mine' });
@@ -29,8 +29,10 @@ const SAMPLES: Record<string, string> = {
   '/': '/',
   '/streams': '/streams',
   '/streams/:name': '/streams/cam1',
+  '/streams/:name/edit': '/streams/cam1/edit',
   '/new-stream': '/new-stream',
   '/sessions': '/sessions',
+  '/dvr': '/dvr',
   '/dvr/:name': '/dvr/cam1',
   '/tokens': '/tokens',
   '/assets': '/assets',
@@ -63,8 +65,10 @@ describe('route table', () => {
       ['/', 'viewer,editor'],
       ['/streams', 'viewer,editor'],
       ['/streams/:name', 'viewer,editor'],
+      ['/streams/:name/edit', 'editor'],
       ['/new-stream', 'editor'],
       ['/sessions', 'viewer,editor'],
+      ['/dvr', 'viewer,editor'],
       ['/dvr/:name', 'viewer,editor'],
       ['/tokens', 'editor,token'],
       ['/assets', 'viewer,editor'],
@@ -94,6 +98,15 @@ describe('route table', () => {
     expect(allowed('/config?tab=users', 'viewer')).toBe(false);
     expect(allowed('/tokens', 'token')).toBe(true);
   });
+
+  it('/streams/edit still opens the stream named edit', () => {
+    expect(matchPath('/streams/edit')).toMatchObject({ route: { path: '/streams/:name' }, params: { name: 'edit' } });
+    expect(matchPath('/streams/edit/edit')).toMatchObject({
+      route: { path: '/streams/:name/edit' },
+      params: { name: 'edit' },
+    });
+    expect(ROUTES.find((r) => r.path === '/streams/:name/edit')?.title({ name: 'cam1' })).toBe('Edit cam1');
+  });
 });
 
 describe('role routing', () => {
@@ -109,12 +122,41 @@ describe('role routing', () => {
     // Its own timeout: it mounts the whole app once per route, slow under the parallel suite's load.
   }, 20_000);
 
+  it('/dvr opens the DVR list for viewers and editors; a token user goes to /tokens', async () => {
+    expect(matchPath('/dvr')).toMatchObject({ route: { path: '/dvr' } });
+    expect(matchPath('/dvr/cam1')).toMatchObject({ route: { path: '/dvr/:name' }, params: { name: 'cam1' } });
+    expect(ROUTES.find((r) => r.path === '/dvr')?.title({})).toBe('DVR');
+    for (const role of ['viewer', 'editor'] as const) {
+      await signInAs(role);
+      go('/dvr');
+      const { unmount } = render(<App />);
+      expect(await screen.findByRole('heading', { level: 1, name: 'DVR' })).toBeInTheDocument();
+      expect(hashPath()).toBe('/dvr');
+      unmount();
+      signOut('user');
+    }
+    await signInAs('token');
+    go('/dvr');
+    render(<App />);
+    await waitFor(() => expect(hashPath()).toBe('/tokens'));
+  });
+
   it('a viewer on /config goes to /', async () => {
     await signInAs('viewer');
     go('/config');
     render(<App />);
     await waitFor(() => expect(hashPath()).toBe('/'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Rundown' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+  });
+
+  it('/streams/:name/edit is for editors only; a viewer goes to /', async () => {
+    expect(allowed('/streams/cam1/edit', 'viewer')).toBe(false);
+    expect(allowed('/streams/cam1/edit', 'editor')).toBe(true);
+    await signInAs('viewer');
+    go('/streams/cam1/edit');
+    render(<App />);
+    await waitFor(() => expect(hashPath()).toBe('/'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
   });
 
   it('a viewer on /new-stream and /tokens goes to /', async () => {
@@ -246,7 +288,8 @@ describe('role routing', () => {
     });
     await screen.findByRole('heading', { level: 1, name: 'New stream' });
     // The page reads the input once, prefills it, and takes the query out of the address.
-    expect(screen.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue('media://shows/a.mp4');
+    // The heading can come before the form's controls: wait for the field itself.
+    expect(await screen.findByRole('textbox', { name: 'Input 1 URL' })).toHaveValue('media://shows/a.mp4');
     await waitFor(() => expect(hashPath()).toBe('/new-stream'));
   });
 
@@ -293,17 +336,28 @@ describe('role routing', () => {
       await signInAs('editor', { name: 'Other', url: 'http://10.0.0.6:8081', sameOrigin: false, kind: 'listed' });
     });
     await waitFor(() => expect(hashPath()).toBe('/'));
-    await screen.findByRole('heading', { level: 1, name: 'Rundown' });
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' });
     // The shell, once mounted, drops the route.
     expect(peekKeptRoute()).toBeNull();
   });
 
-  it('an unknown path inside the shell says so and links to the landing page', async () => {
+  it('an unknown address shows 404 with "No page here" and Go to the dashboard', async () => {
     await signInAs('editor');
     go('/nope');
     render(<App />);
-    expect(await screen.findByRole('heading', { level: 1, name: 'No page here' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to the rundown' })).toHaveAttribute('href', '#/');
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'No page here' });
+    // Tabler's empty state: the 404 in its header, the title, the sentence, then the action.
+    const empty = h1.closest('.empty');
+    expect(empty).not.toBeNull();
+    expect(empty?.querySelector('.empty-header')).toHaveTextContent('404');
+    expect(empty?.querySelector('p.empty-subtitle')).toHaveTextContent(
+      "This address doesn't match a page of the console.",
+    );
+    const link = screen.getByRole('link', { name: 'Go to the dashboard' });
+    expect(link).toHaveAttribute('href', '#/');
+    expect(link).toHaveClass('btn', 'btn-primary');
+    expect(link.closest('.empty-action')).not.toBeNull();
+    expect(document.title).toMatch(/^No page here · /);
   });
 
   it('the shell has one banner, a main nav, a main region and a skip link', async () => {
@@ -328,9 +382,57 @@ describe('role routing', () => {
     await user.click(screen.getByRole('link', { name: 'Skip to content' }));
     expect(screen.getByRole('main')).toHaveFocus();
     expect(hashPath()).toBe('/streams');
+    await user.click(screen.getByRole('button', { name: 'Live' }));
     await user.click(screen.getByRole('link', { name: 'Events' }));
     await screen.findByRole('heading', { level: 1, name: 'Events' });
     expect(screen.getByRole('main')).toHaveFocus();
     expect(document.title).toBe('Events · Lab');
+  });
+
+  it('the skip link is visually-hidden-focusable', async () => {
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveClass('skip-link', 'visually-hidden-focusable');
+  });
+
+  it('Admin → Settings opens the Settings dialog', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    await user.click(screen.getByRole('button', { name: 'Admin' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(hashPath()).toBe('/streams');
+  });
+
+  it('closing Settings opened from Admin returns focus to the Admin toggle', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    await user.click(screen.getByRole('button', { name: 'Admin' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Admin' }));
+  });
+
+  it('Settings from the user menu returns focus to the user menu', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    go('/streams');
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Streams' });
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^User menu/ }));
   });
 });

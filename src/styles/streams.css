@@ -1,45 +1,168 @@
-/* The Streams list and the rundown (R-CN15). Plain CSS on the tokens. */
+/* Streams, one stream and its editor (R-CN15 as amended 2026-12-14), on
+   Tabler's cards, card tables and datagrids. Colours come from Tabler's
+   variables and the console's AA status tones (theme.css), so both themes
+   follow data-bs-theme. Text on a tinted surface uses the secondary text
+   colour, never Tabler's mid grey (R-CN16). */
 
-/* Streams: the filter bar over a full-width table. */
-.streams {
-  display: grid;
-  gap: var(--space-3);
+/* ---- The Streams list: a flush card, its filter bar, then the table. ---- */
+
+/* Grid items may shrink below their content (a long URL scrolls inside its table, not the page). */
+.sd > *,
+.sd-editor > *,
+.jsontab > * {
+  min-width: 0;
 }
 
-.stream-table {
-  width: 100%;
-  border-collapse: collapse;
+/* Tabler's .toolbar pulls itself out by its gutter (and spaces its children by
+   margins); in a card body the console's gap spaces them, edge to edge. */
+.card-body.toolbar {
+  margin: 0;
+  padding-block: 0.75rem;
+}
+
+.card-body.toolbar > :where(*) {
+  margin-block: 0;
+  margin-inline-end: 0;
+}
+
+.card-body.toolbar > :not(.toolbar-end) {
+  margin-inline-start: 0;
+}
+
+.streams .toolbar-count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .stream-table td {
   vertical-align: middle;
 }
 
-.st-name {
-  white-space: nowrap;
+.stream-table .st-thumb {
+  width: 1%;
+  padding-inline-end: 0.25rem;
 }
 
-.st-name a {
-  margin-right: var(--space-2);
-  font-weight: 600;
-}
-
-.st-input {
-  max-width: 32ch;
+/* A 16:9 shot, 64×36, or the placeholder with the streams icon. */
+.row-thumb {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 36px;
   overflow: hidden;
+  color: var(--tblr-secondary-color);
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius-sm);
+}
+
+.row-thumb .icon {
+  --tblr-icon-size: 1rem;
+}
+
+.row-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.st-name-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* A narrow screen's table scrolls in its card: the name column keeps 12rem
+   rather than squeeze a long name to a letter per line. */
+.st-name {
+  min-width: 12rem;
+}
+
+/* The name is a block link at least 24 px tall: a touch target (WCAG 2.5.8).
+   A long name (up to 63 characters) wraps within 22rem rather than widen the table. */
+.st-link {
+  display: inline-block;
+  max-width: 22rem;
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+  font-weight: var(--tblr-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* The line under a cell's main value: the template, a stopped stream's last error. */
+.st-sub {
+  max-width: 28ch;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.st-served {
-  max-width: 24ch;
-  overflow-wrap: anywhere;
+.st-sub.mono {
+  font-size: 0.75rem;
 }
 
-.st-error {
-  max-width: 48ch;
-  color: var(--muted);
-  overflow-wrap: anywhere;
+.st-state {
+  white-space: nowrap;
+}
+
+.st-state .st-sub {
+  margin-top: 0.25rem;
+}
+
+/* The lamp, then Exhausted or Degraded beside it, on one line. */
+.st-lamps {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* Protocols: one quiet chip per output that is on. */
+.stream-table .st-protocols {
+  width: 1%;
+}
+
+.st-chips {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+}
+
+/* A quiet chip: a protocol on the list, a track on the Now card. */
+.badge.os-chip {
+  --tblr-badge-color: var(--tblr-secondary-color);
+  --tblr-badge-font-weight: var(--tblr-font-weight-medium);
+  background: transparent;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  letter-spacing: 0.02em;
+}
+
+.stream-table .st-input {
+  max-width: 30ch;
+  padding-inline-start: 1.5rem;
+}
+
+.st-input .st-url {
+  display: block;
+  max-width: 30ch;
+  margin-top: 0.125rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Health: the last error on one line under its part and time, then restarts, then the push chips. */
+.stream-table .st-health {
+  min-width: 14rem;
+  max-width: 24rem;
+}
+
+.st-health > * + * {
+  margin-top: 0.25rem;
 }
 
 .st-actions {
@@ -51,319 +174,436 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: 0.75rem;
 }
 
-/* Narrow screens drop the input and alias columns rather than scroll the page sideways. */
-@media (max-width: 1100px) {
-  .stream-table .st-input,
-  .stream-table .st-served {
-    display: none;
-  }
+/* ---- Stream health (Task 8a): the derived label, the last error, the inputs, the pushes. ---- */
+
+/* Exhausted and Degraded keep Tabler's -lt badge, its tone set to the lamp's word colour (the
+   tally and standby tones darkened, or lightened in the dark theme), so the word is AA on its tint. */
+.health-badge {
+  gap: 0.25rem;
+  letter-spacing: 0;
 }
 
-/* A phone keeps state, name, viewers and Delete; the table may scroll inside its box, never the page. */
-@media (max-width: 720px) {
-  .stream-table .st-template,
-  .stream-table .st-error {
-    display: none;
-  }
-
-  .streams .table-wrap {
-    overflow-x: auto;
-  }
-
-  .stream-table th,
-  .stream-table td {
-    padding-right: var(--space-2);
-    padding-left: var(--space-2);
-  }
-
-  .stream-table .st-name {
-    white-space: normal;
-  }
+.health-badge[data-health="exhausted"] {
+  --tblr-red: color-mix(in srgb, var(--os-tally) 75%, #000);
 }
 
-/* The rundown: a running order of trouble, then one line of what is on air. */
-.rundown {
-  gap: var(--space-5);
+.health-badge[data-health="degraded"] {
+  --tblr-yellow: color-mix(in srgb, var(--os-standby) 75%, #000);
 }
 
-.attn {
+[data-bs-theme="dark"] .health-badge[data-health="exhausted"] {
+  --tblr-red: color-mix(in srgb, var(--os-tally) 85%, #fff);
+}
+
+[data-bs-theme="dark"] .health-badge[data-health="degraded"] {
+  --tblr-yellow: color-mix(in srgb, var(--os-standby) 85%, #fff);
+}
+
+/* The last error: its part and time on a line, the text under them. */
+.last-error {
   display: grid;
-  gap: var(--space-2);
-}
-
-.rundown-title {
-  font-size: var(--fs-21);
-}
-
-.attn-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--off);
-}
-
-.attn-line {
-  display: grid;
-  grid-template-columns: minmax(7.5rem, max-content) 1fr auto;
-  align-items: baseline;
-  gap: var(--space-4);
-  max-width: none;
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--rule);
-  background: var(--surface);
-  font-size: var(--fs-16);
-}
-
-.attn-mark {
-  min-width: 7.5rem;
-}
-
-.attn-icon {
-  display: inline-flex;
-  vertical-align: -2px;
-}
-
-.attn-icon[data-tone="tally"] {
-  color: var(--tally);
-}
-
-.attn-icon[data-tone="standby"] {
-  color: var(--standby);
-}
-
-.attn-text {
+  gap: 0.25rem;
   min-width: 0;
+}
+
+.last-error-head {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.last-error-time {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.last-error-text {
   overflow-wrap: anywhere;
 }
 
-.attn-since {
-  color: var(--muted);
+.last-error--compact .last-error-text {
+  display: block;
+  max-width: 24rem;
+  font-size: 0.8125rem;
+  overflow-wrap: normal;
+}
+
+/* The inputs: the dots, then the words that carry the meaning. */
+.input-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+}
+
+.input-state--compact {
+  flex-wrap: nowrap;
+  gap: 0.125rem 0.5rem;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
-.attn-more {
-  padding-left: var(--space-3);
-}
-
-.rundown-clear {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--fs-21);
-  font-weight: 700;
-}
-
-.onair {
-  display: flex;
+/* One chip per push; a push with failures keeps the chip's shape and says so in words. */
+.push-chips {
+  display: inline-flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--off);
-  border-bottom: 1px solid var(--off);
-  font-size: var(--fs-16);
+  gap: 0.25rem;
 }
 
-.onair-title {
-  font-size: var(--fs-16);
+.badge.push-chip[data-state="connected"] {
+  --tblr-badge-color: var(--tblr-body-color);
 }
 
-.onair-counts {
-  display: flex;
-  flex-wrap: wrap;
+.push-states {
+  display: grid;
+  gap: 0.375rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* A drawn dot between counts: empty content, so a screen reader says nothing. */
-.onair-counts li + li::before {
-  content: "";
+.push-error {
+  display: block;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+/* Narrower screens drop the input, then the protocols, rather than scroll the page. */
+@media (max-width: 1199.98px) {
+  .stream-table .st-input {
+    display: none;
+  }
+}
+
+/* Below xxl (the input column is back from xl) a Degraded or Exhausted
+   badge goes under the lamp and protocol chips wrap, so a long stream's
+   row still fits at 1200 px. */
+@media (max-width: 1399.98px) {
+  .stream-table .st-lamps,
+  .stream-table .st-chips {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .stream-table .st-protocols {
+    display: none;
+  }
+
+  .stream-table .st-sub {
+    max-width: 18ch;
+  }
+
+  /* A phone stacks Exhausted or Degraded under the lamp, so it shows without scrolling. */
+  .st-lamps {
+    flex-wrap: wrap;
+  }
+
+  .streams .toolbar-count {
+    margin-inline-start: 0;
+  }
+}
+
+/* REC: a red dot and the word, in the tally tone's word colour on its tint (as Exhausted). */
+.badge.rec-chip {
+  --rec-word: color-mix(in srgb, var(--os-tally) 75%, #000);
+  --tblr-badge-color: var(--rec-word);
+  gap: 0.25rem;
+  letter-spacing: 0.02em;
+  background: color-mix(in srgb, var(--os-tally) 12%, transparent);
+}
+
+[data-bs-theme="dark"] .badge.rec-chip {
+  --rec-word: color-mix(in srgb, var(--os-tally) 85%, #fff);
+}
+
+.rec-dot {
   display: inline-block;
-  width: 4px;
-  height: 4px;
-  margin: 0 var(--space-3);
+  width: 0.5rem;
+  height: 0.5rem;
+  background: currentColor;
   border-radius: 50%;
-  background: var(--muted);
-  vertical-align: middle;
 }
 
-@media (max-width: 640px) {
-  .attn-line {
-    grid-template-columns: auto 1fr auto;
-    gap: var(--space-3);
-  }
+/* ---- The Streams header's counts. ---- */
 
-  .attn-mark {
-    min-width: 0;
-  }
+.page-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  color: var(--tblr-secondary-color);
+  font-size: 0.875rem;
+  list-style: none;
 }
 
-/* One stream (R-CN13): the heading, Overview, Document and the editor. */
-.sd {
-  gap: var(--space-5);
+.page-counts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
-/* Grid items may shrink below their content (a long JSON line scrolls inside the editor, not the page). */
-.sd > *,
-.sd .tabs,
-.sd .tabpanel,
-.sd-edit > *,
-.jsontab > * {
+.page-counts strong {
+  color: var(--tblr-body-color);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Some stream needs attention: the standby tone's word colour and the warning icon, never colour alone. */
+.page-counts li[data-attention],
+.page-counts li[data-attention] strong {
+  color: color-mix(in srgb, var(--os-standby) 75%, #000);
+}
+
+[data-bs-theme="dark"] .page-counts li[data-attention],
+[data-bs-theme="dark"] .page-counts li[data-attention] strong {
+  color: color-mix(in srgb, var(--os-standby) 85%, #fff);
+}
+
+/* ---- The Streams views: the filter bar's card (with the table in the list), then the grid of cards. ---- */
+
+.streams-view {
+  display: grid;
+  /* One track that never grows past the page: a wide table scrolls inside its card. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--tblr-page-padding, 1rem);
+}
+
+/* As many columns of at least 17rem as fit: one on a phone, two on a tablet, four
+   at 1440 and eight or more at 2560, so a wide screen gains columns, not wider cards. */
+.stream-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stream-card {
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+}
+
+.stream-card[data-previewing] {
+  border-color: var(--tblr-primary);
+}
+
+/* The shot, 16:9, edge to edge at the card's top; a live preview over it. */
+.stream-card-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--tblr-bg-surface-tertiary);
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.row-thumb.row-thumb--card {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.row-thumb--card .icon {
+  --tblr-icon-size: 2rem;
+}
+
+.card-preview {
+  position: absolute;
+  inset: 0;
+}
+
+/* The video shows once its picture plays: until then the shot stays, with a spinner. */
+.card-preview-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+  opacity: 0;
+}
+
+.card-preview[data-phase="playing"] .card-preview-video {
+  opacity: 1;
+}
+
+.card-preview-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.card-preview-wait .spinner-border {
+  padding: 0.5rem;
+  background: rgb(0 0 0 / 55%);
+  border-radius: 50%;
+  box-sizing: content-box;
+}
+
+.card-preview-note {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  color: #fff;
+  font-size: 0.8125rem;
+  background: rgb(0 0 0 / 75%);
+}
+
+.stream-card-body {
+  display: grid;
+  align-content: start;
+  gap: 0.375rem;
+  padding: 0.75rem 1rem;
+}
+
+.stream-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
   min-width: 0;
 }
 
-.sd-head {
+.stream-card .st-link {
+  max-width: 100%;
+}
+
+.stream-card .st-sub {
+  max-width: 100%;
+}
+
+/* The lamp (with Exhausted or Degraded) at the start, the viewers at the end. */
+.stream-card-state {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
+  gap: 0.25rem 0.75rem;
 }
 
-.sd-title {
+.stream-card-state .st-lamps {
+  flex-wrap: wrap;
+}
+
+.stream-card-viewers {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stream-card .last-error--compact .last-error-text {
+  max-width: 100%;
+}
+
+.stream-card-chips {
+  flex-wrap: wrap;
+}
+
+.stream-card-chips .icon {
+  --tblr-icon-size: 0.875rem;
+}
+
+.stream-card-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  min-width: 0;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
 }
 
-.sd h1.mono {
-  font-size: var(--fs-28);
+.stream-card-preview {
+  margin-inline-start: auto;
+}
+
+/* Placeholder cards: the shot's box, then three bars. */
+.stream-card-ghost-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stream-card-ghost .placeholder:not(.stream-card-ghost-shot) {
+  display: block;
+  min-height: 0.875rem;
+}
+
+/* ---- One stream: the header, the player beside Now, the configuration, the documents. ---- */
+
+/* The pretitle as a way back up: Tabler's small caps, a link's colour; a stream name keeps its case. */
+.page-pretitle .pretitle-link {
+  color: var(--tblr-link-color);
+  text-decoration: none;
+}
+
+.page-pretitle .pretitle-link:hover {
+  text-decoration: underline;
+}
+
+.page-pretitle .font-monospace {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.page-title.sd-name {
+  font-size: 1.5rem;
   overflow-wrap: anywhere;
 }
 
-.sd-template {
-  color: var(--muted);
-}
-
-.sd-template .mono {
-  color: var(--ink);
-}
-
-.sd-template a.mono {
-  color: var(--signal);
-}
-
-/* The link to the stream's DVR page: a 24 px target (R-CN16). */
-.sd-dvr {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-}
-
-.sd-actions,
-.editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.sd-intro,
-.sd-runtime-note {
-  max-width: var(--measure);
-}
-
-/* Where a unit comes from. Each mark is its own word and its own edge, never colour alone:
-   inherited is a dashed patch cord to the template, own a solid edge, unset plain muted text. */
-.src-mark {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 2px;
-  font-family: var(--sans);
-  font-size: var(--fs-12);
-  font-weight: 600;
-  line-height: 1.6;
-  white-space: nowrap;
-  vertical-align: 1px;
-}
-
-.src-mark[data-src="inherited"] {
-  border: 1px dashed var(--signal);
-  color: var(--signal);
-}
-
-.src-mark[data-src="own"] {
-  border-color: var(--off);
-  color: var(--ink);
-}
-
-.src-mark[data-src="unset"] {
-  padding-left: 0;
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.src-mark[data-src="leaving"] {
-  border: 1px solid var(--standby);
-  border-left-width: var(--slate-stripe);
-  color: var(--standby);
-}
-
-/* Overview: the facts beside the thumbnail. */
-.overview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
-}
-
-@media (min-width: 1024px) {
-  .overview:has(.thumb) {
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 360px);
+/* A phone puts the actions under the name, so a long name keeps its line. */
+@media (max-width: 575.98px) {
+  .sd .page-header .row > .col {
+    flex-basis: 100%;
   }
 }
 
-.overview-main {
-  display: grid;
-  gap: var(--space-5);
+.sd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin-top: 0.5rem;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: var(--space-3) var(--space-5);
+.sd-uptime {
+  --tblr-badge-color: var(--tblr-body-color);
+  font-variant-numeric: tabular-nums;
+  background: var(--tblr-bg-surface-tertiary);
+}
+
+.sd-template {
+  color: var(--tblr-secondary-color);
+  font-size: 0.875rem;
+}
+
+.sd-template .font-monospace {
+  color: var(--tblr-body-color);
+}
+
+.sd-template a.font-monospace {
+  color: var(--tblr-link-color);
+}
+
+.sd-runtime-note {
+  max-width: var(--measure);
   margin: 0;
 }
 
-.facts > div {
-  display: grid;
-  gap: 2px;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--rule);
-}
-
-.facts dt {
-  color: var(--muted);
-  font-size: var(--fs-12);
-  font-weight: 600;
-}
-
-.facts dd {
-  margin: 0;
-  font-size: var(--fs-16);
-  overflow-wrap: anywhere;
-}
-
-.facts .facts-sub {
-  display: block;
-  color: var(--muted);
-  font-size: var(--fs-12);
-}
-
-.facts .facts-url {
-  font-size: var(--fs-14);
-}
-
-.facts .facts-wide {
-  grid-column: 1 / -1;
-}
-
+/* The thumbnail (Thumbnail): 16:9 on black, or a quiet note in its place. */
 .thumb {
   margin: 0;
 }
@@ -373,45 +613,310 @@
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--ink);
+  background: #000;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
   object-fit: contain;
 }
 
 .thumb-empty {
   display: grid;
   place-items: center;
-  padding: var(--space-4);
-  background: var(--surface);
-  color: var(--muted);
+  padding: 1rem;
+  color: var(--tblr-secondary-color);
   text-align: center;
+  background: var(--tblr-bg-surface-tertiary);
+}
+
+/* ---- The Now card: the shot, the state, the viewers with their line, then the facts. ---- */
+
+.now-card .card-body {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.now-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.now-viewers {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  border-block: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.now-figure {
+  font-size: 1.75rem;
+  font-weight: var(--tblr-font-weight-bold);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-sub {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+}
+
+.now-spark {
+  position: relative;
+  min-width: 0;
+}
+
+.now-spark .sparkline {
+  display: block;
+  width: 100%;
+  height: 2.75rem;
+}
+
+.now-stale {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  --tblr-badge-color: var(--os-standby);
+  background: var(--tblr-bg-surface);
+  border: var(--tblr-border-width) solid var(--os-standby);
+}
+
+.now-grid {
+  --tblr-datagrid-item-width: 100%;
+  gap: 0.875rem;
+}
+
+/* One dot per input: filled for the one in use, a ring for the others (the words say which). */
+.input-dots {
+  display: inline-flex;
+  gap: 0.3125rem;
+}
+
+.input-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--os-off);
+  border-radius: 50%;
+}
+
+.input-dot[data-active="true"] {
+  background: var(--os-program);
+  border-color: var(--os-program);
+}
+
+/* Seen failing: a ring in the lamp's red (the words say how many). */
+.input-dot[data-failed] {
+  border-color: var(--os-tally);
+}
+
+.now-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+/* Tabler's datagrid titles are its mid grey, under 4.5:1; the secondary text colour is AA. */
+.datagrid-title {
+  color: var(--tblr-secondary-color);
+}
+
+.datagrid-content {
+  overflow-wrap: anywhere;
+}
+
+/* ---- The configuration: one card per section. ---- */
+
+.sc {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sc-title {
+  margin: 0.75rem 0 0;
+  font-size: 1.125rem;
+  font-weight: var(--tblr-font-weight-bold);
+  color: var(--tblr-body-color);
+}
+
+.sc-intro {
+  max-width: var(--measure);
+  margin: 0 0 0.5rem;
+}
+
+/* From 1920 px the half-row section cards go three to a row: two would
+   stretch a few short values across a wide screen. */
+@media (min-width: 1920px) {
+  .sc-grid > .col-lg-6 {
+    width: 33.33333333%;
+  }
+}
+
+.sc-card {
+  height: 100%;
+}
+
+.sc-card .card-header {
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.sc-card .card-subtitle {
+  margin-top: 0.25rem;
+}
+
+.sc-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  color: var(--tblr-secondary-color);
+  font-size: 0.8125rem;
+}
+
+.sc-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.sc-card .datagrid {
+  --tblr-datagrid-item-width: 11rem;
+}
+
+.sc-empty {
+  margin: 0;
+}
+
+.sc-table td > span {
+  white-space: nowrap;
+}
+
+.sc-table .font-monospace {
+  display: inline-block;
+  max-width: 40ch;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.sc-notes {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.sc-notes p {
+  margin: 0;
+}
+
+/* Not Tabler's warning yellow, under 3:1 on white: the standby amber is AA in both themes. */
+.sc-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  color: var(--os-standby);
+}
+
+.sc-warn .icon {
+  flex: none;
+  margin-top: 0.125rem;
+}
+
+/* The documents: a closed card that opens on its header. */
+.sd-docs > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.sd-docs > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sd-docs > summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.75rem;
+  border-block-end: 2px solid currentColor;
+  border-inline-end: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--fade) ease;
+}
+
+.sd-docs[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.sd-docs:not([open]) > summary.card-header {
+  border-block-end: 0;
+}
+
+.sd-docs > summary:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+/* Where a unit comes from. Each mark is its own word and its own edge, never colour alone:
+   inherited is a dashed patch cord to the template, own a solid edge, unset plain muted text. */
+.src-mark {
+  display: inline-block;
+  padding: 0 0.375rem;
+  border: var(--tblr-border-width) solid transparent;
+  border-radius: var(--tblr-border-radius-sm);
+  font-family: var(--tblr-font-sans-serif);
+  font-size: 0.75rem;
+  font-weight: var(--tblr-font-weight-medium);
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
+.src-mark[data-src="inherited"] {
+  color: var(--tblr-link-color);
+  border: var(--tblr-border-width) dashed var(--tblr-link-color);
+}
+
+.src-mark[data-src="own"] {
+  color: var(--tblr-body-color);
+  border-color: var(--os-off);
+}
+
+.src-mark[data-src="unset"] {
+  padding-inline-start: 0;
+  color: var(--tblr-secondary-color);
+  font-weight: 400;
+}
+
+.src-mark[data-src="leaving"] {
+  color: var(--os-standby);
+  border: var(--tblr-border-width) solid var(--os-standby);
+  border-inline-start-width: 4px;
 }
 
 /* Document: the unit table, then raw beside resolved. */
 .docview {
   display: grid;
-  gap: var(--space-5);
-}
-
-.unit-table {
-  width: 100%;
-  border-collapse: collapse;
+  gap: 1.5rem;
 }
 
 .unit-table tbody th {
-  font-weight: 600;
+  font-weight: var(--tblr-font-weight-medium);
   white-space: nowrap;
 }
 
 .unit-note {
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
 }
 
 .docpair {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
+  gap: 1.5rem;
 }
 
 @media (min-width: 1100px) {
@@ -422,135 +927,36 @@
 
 .docpair section {
   display: grid;
-  gap: var(--space-2);
+  gap: 0.5rem;
   align-content: start;
   min-width: 0;
 }
 
 .docpair-title {
-  font-size: var(--fs-16);
+  margin: 0;
+  font-size: 1rem;
+  font-weight: var(--tblr-font-weight-bold);
+}
+
+.docpair .page-note {
+  margin: 0;
 }
 
 .doc {
   max-height: 60vh;
   margin: 0;
-  padding: var(--space-3);
+  padding: 0.75rem 1rem;
   overflow: auto;
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: var(--fs-12);
+  color: var(--tblr-body-color);
+  font-size: 0.75rem;
   line-height: 1.5;
   white-space: pre;
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
 }
 
-/* The form: one group per unit, each with its source mark in the legend. */
-.sd-edit,
-.jsontab {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.sform {
-  display: grid;
-  gap: var(--space-5);
-  max-width: 80ch;
-}
-
-.sform-group {
-  display: grid;
-  gap: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--off);
-}
-
-.sform-group legend {
-  float: left;
-  width: 100%;
-  margin-bottom: var(--space-1);
-  font-size: var(--fs-16);
-}
-
-.sform-group legend + * {
-  clear: left;
-}
-
-.sform-group legend .src-mark {
-  margin-left: var(--space-2);
-}
-
-.sform-group[data-invalid] {
-  border-top-color: var(--tally);
-}
-
-.sform-input {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 12ch auto;
-  align-items: start;
-  gap: var(--space-2) var(--space-3);
-}
-
-.sform-input .sform-url {
-  max-width: none;
-}
-
-.sform-headers {
-  grid-column: 1 / -1;
-}
-
-.sform-remove {
-  margin-top: 26px;
-}
-
-.sform-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-5);
-}
-
-.sform-num {
-  width: 12ch;
-}
-
-.sform-short {
-  width: 16ch;
-}
-
-.checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-}
-
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target);
-}
-
-.check input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--signal);
-}
-
-.sform-other {
-  display: grid;
-  gap: var(--space-1);
-  color: var(--muted);
-}
-
-.sform-other ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--ink);
-}
+/* ---- The stream editor's shared bits (its page is editor.css). ---- */
 
 .rebuild-hint {
   display: inline-flex;
@@ -563,81 +969,42 @@
   color: var(--standby);
 }
 
-/* The save row stays in reach at the bottom of a long form. */
-.editor-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--off);
-  background: var(--paper);
-}
-
-.confirm-warn {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  font-weight: 600;
-}
-
-.confirm-warn .icon {
-  margin-top: 2px;
-  color: var(--tally);
-}
-
 /* The 412 merge view needs room for two documents side by side. */
-.dialog:has(.diff) {
+.os-dialog:has(.diff) {
   width: min(1100px, calc(100vw - 2 * var(--space-4)));
 }
 
-@media (max-width: 640px) {
-  .sform-input {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
+/* ---- One stream: its sessions and recent events, under the configuration. ---- */
 
-  .sform-input .field:first-child {
-    grid-column: 1 / -1;
-  }
-
-  .sform-remove {
-    margin-top: 0;
-  }
+.sd-events-list {
+  max-height: 32rem;
+  overflow-y: auto;
 }
 
-/* A phone keeps the unit table inside the page: fixed columns that wrap, never a sideways scroll. */
-@media (max-width: 720px) {
-  .unit-table {
-    table-layout: fixed;
-  }
-
-  .unit-table th,
-  .unit-table td {
-    padding-right: var(--space-2);
-    padding-left: var(--space-2);
-    overflow-wrap: anywhere;
-  }
-
-  .unit-table thead th:first-child {
-    width: 38%;
-  }
-
-  .unit-table thead th:nth-child(2) {
-    width: 28%;
-  }
-
-  .unit-table thead th,
-  .unit-table tbody th {
-    white-space: normal;
-  }
-
-  .unit-table .src-mark {
-    white-space: normal;
-  }
+.sd-events-list:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 
-/* The tabs wrap rather than push the page sideways when "Edit (unsaved)" grows. */
-.sd .tablist {
-  flex-wrap: wrap;
+.sd-event {
+  padding-block: 0.625rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem 0.75rem;
+  align-items: baseline;
+}
+
+.sd-event-family {
+  min-width: 4.5rem;
+}
+
+.sd-event-summary {
+  overflow-wrap: anywhere;
+}
+
+.sd-event-time {
+  color: var(--tblr-secondary-color);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

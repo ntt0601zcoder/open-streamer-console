@@ -1,4 +1,5 @@
 import { VodBrowser } from '../features/vod/Browser';
+import { PageHeader } from '../ui/PageHeader';
 
 /** A route parameter as written: the hash may hold it percent-encoded. A VOD path never holds '%', so decoding is safe. */
 function decoded(s: string): string {
@@ -16,12 +17,13 @@ function decoded(s: string): string {
 export function Vod({ mount, path }: { mount?: string; path?: string }) {
   const dir = path === undefined ? '' : decoded(path).replace(/^\/+|\/+$/g, '');
   return (
-    <section className="page">
-      <h1>VOD</h1>
-      <p className="page-note">
-        Video files on the server’s disk, read through the mounts of the config’s vod section. A stream plays one as an
-        input, looped, written as mount://path.
-      </p>
+    <section className="os-page">
+      <PageHeader pretitle="Library" title="VOD">
+        <p className="page-subtitle text-secondary mt-1 mb-0">
+          Video files on the server’s disk, read through the mounts of the config’s vod section. A stream plays one as
+          an input, looped, written as mount://path.
+        </p>
+      </PageHeader>
       {mount === undefined ? <VodBrowser /> : <VodBrowser mount={decoded(mount)} dir={dir} />}
     </section>
   );

@@ -26,6 +26,41 @@ function Harness({ onClose }: { onClose?: () => void }) {
   );
 }
 
+/** A dialog whose opener goes away while it is open. */
+function Gone() {
+  const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState(true);
+  return (
+    <main id="content" tabIndex={-1}>
+      {opener && (
+        <button type="button" onClick={() => setOpen(true)}>
+          Open
+        </button>
+      )}
+      <Dialog open={open} title="Settings" onClose={() => setOpen(false)}>
+        <button type="button" onClick={() => setOpener(false)}>
+          Remove the opener
+        </button>
+      </Dialog>
+    </main>
+  );
+}
+
+/** A dialog with an actions row. */
+function WithFooter() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      <Dialog open={open} title="Ask" onClose={() => setOpen(false)} footer={<button type="button">Go</button>}>
+        <p>Sure?</p>
+      </Dialog>
+    </>
+  );
+}
+
 describe('Dialog', () => {
   it('Esc closes, focus returns', async () => {
     const user = userEvent.setup();
@@ -42,6 +77,13 @@ describe('Dialog', () => {
     expect(opener).toHaveFocus();
   });
 
+  it('opening focuses the first control of the body, not Close in the header', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('button', { name: 'Inside' })).toHaveFocus();
+  });
+
   it('the Close button closes and returns focus', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -50,6 +92,43 @@ describe('Dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText('Body text')).toBeNull();
     expect(opener).toHaveFocus();
+  });
+
+  it('the <dialog> carries no modal class; its content is in .modal-content', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete cam1' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveClass('os-dialog');
+    expect(dialog.className).not.toMatch(/\bmodal/);
+    const content = dialog.querySelector(':scope > .modal-content');
+    expect(content).not.toBeNull();
+    const title = screen.getByRole('heading', { level: 2, name: 'Delete cam1' });
+    expect(title).toHaveClass('modal-title');
+    expect(title.closest('.modal-header')?.parentElement).toBe(content);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toHaveClass('btn-close');
+    expect(close.closest('.modal-header')).not.toBeNull();
+    expect(screen.getByText('Body text').closest('.modal-body')?.parentElement).toBe(content);
+  });
+
+  it('the footer goes in .modal-footer', async () => {
+    const user = userEvent.setup();
+    render(<WithFooter />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('button', { name: 'Go' }).closest('.modal-content > .modal-footer')).not.toBeNull();
+  });
+
+  it('size xl widens the dialog (os-dialog--xl), still with no modal class', () => {
+    render(
+      <Dialog open title="Review" size="xl" onClose={() => {}}>
+        <p>Wide</p>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Review' });
+    expect(dialog).toHaveClass('os-dialog', 'os-dialog--xl');
+    expect(dialog.className).not.toMatch(/\bmodal/);
   });
 
   it('renders no content while closed', () => {
@@ -124,5 +203,16 @@ describe('Dialog', () => {
       Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
       Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
     }
+  });
+
+  it('when the opener is gone, closing focuses main#content', async () => {
+    const user = userEvent.setup();
+    render(<Gone />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Remove the opener' }));
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('main'));
   });
 });
