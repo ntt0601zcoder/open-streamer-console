@@ -28,12 +28,14 @@ console. Use the console it serves at /console/."
 - [Sign out after inactivity](#sign-out-after-inactivity)
 - [Roles](#roles)
 - [Pages](#pages)
+- [Look and feel](#look-and-feel)
 - [Browsers](#browsers)
 - [Playing streams](#playing-streams)
 - [Play URLs behind a reverse proxy](#play-urls-behind-a-reverse-proxy)
 - [Security notes](#security-notes)
 - [Development](#development)
 - [Releasing](#releasing)
+- [License](#license)
 
 ## Embedded use
 
@@ -332,7 +334,7 @@ to your landing page.
 | Tokens        | `#/tokens`                      | editor, token  | Mint a play or publish token for a stream.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Assets        | `#/assets`                      | viewer, editor | The server's assets, each image with a preview and each name with Copy. Editors upload (a chosen image is previewed first), replace and delete.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | VOD           | `#/vod`, `#/vod/<mount>/<path>` | viewer, editor | Browse the VOD mounts: a folder path to click back up, and a Parent folder row. Editors upload and delete, and use a file as a stream's input.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Config        | `#/config`                      | editor         | Edit the whole config file as YAML, with a diff before saving, the users panel (add a user, change a password), and reload from disk.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Config        | `#/config`                      | editor         | Edit the whole config file as YAML, freely: Save opens a review with what changes and a diff, and nothing is sent until **Apply**. Also the users panel (add a user, change a password), the templates with the streams that use each, **Open a file…**, and reload from disk.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Events        | `#/events`                      | viewer, editor | The server's events, live.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Webhooks      | `#/webhooks`                    | viewer, editor | Each webhook target's state. Editors can send a test.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Metrics       | `#/metrics`                     | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -353,7 +355,7 @@ system until you pick one there or with the light/dark switch in the top bar;
 Settings' **System** follows the system again.
 
 The navigation groups the pages: Dashboard, Streams, **Live** (Sessions,
-Events, Metrics), **Library** (VOD, Assets) and **Admin** (Config, Users,
+Events, Metrics), **Library** (VOD, DVR, Assets) and **Admin** (Config, Users,
 Tokens, Webhooks, Settings). Admin › Users opens the config editor's Users
 panel. Below 768 px the navigation folds behind the **Navigation** button.
 
@@ -364,8 +366,15 @@ How edits are saved:
   or "Discard mine".
 - A secret shows as `xxxxx`. **Replace** empties it for typing; **Keep** puts
   the mask back, and the server keeps the stored value.
+- **The stream editor and the config editor work like a text editor.** You
+  edit a local draft freely, and nothing is checked while you type. The first
+  press of **Save** checks the whole draft and shows every error on its field
+  and in a summary; with none, it shows a review (what changes, what should
+  happen, and a diff, secrets hidden). Only the second press (**Confirm
+  save**, or **Apply** in the config) sends anything.
 - A unit inherited from a template is marked "inherited from {template}".
-  Editing it makes the stream stop inheriting it, and the console asks first.
+  Editing it makes the stream stop inheriting it, and the review says so
+  before anything is sent.
 - Passwords set in the users panel are hashed in the browser (PBKDF2-SHA-256,
   600000 iterations). Only the hash goes into the config.
 
@@ -375,6 +384,42 @@ others. A server holds at most 16 feeds, 4 per user. When it is full, a
 notice under the top bar says "Live updates paused: too many open feeds" and the console
 retries.
 
+## Look and feel
+
+The console is a Tabler dashboard (R-CN15, as amended on 2026-12-14). It uses
+Tabler's prebuilt CSS only: no Tabler or Bootstrap JS, and its icons are
+Tabler Icons copied into the source.
+
+- **The top bar.** The brand, then at the right the server you are signed in
+  to (its name or address, with a 4 px stripe for how you picked it: blue for
+  **This server**, ink for a listed server, amber for a typed address), the
+  light/dark switch, and the user menu (the user, the role, the console's and
+  the server's versions, the media listeners, Settings, Switch server, Sign
+  out). The server and the user show at every width.
+- **The navigation**, on a second row: Dashboard, Streams, **Live**
+  (Sessions, Events, Metrics), **Library** (VOD, DVR, Assets) and **Admin**
+  (Config, Users, Tokens, Webhooks, Settings). Below 768 px it folds behind
+  the **Navigation** button.
+- **Pages** open with a header (a pretitle, the title and the page's
+  actions). Content sits in cards, and tables are compact card tables. The
+  dashboard opens with four stat cards with sparklines drawn in plain SVG.
+- **Full width, on a phone, a tablet and a desktop.** The console fills the
+  window at any width, from 375 px to 2560 px, and the page never scrolls
+  sideways: a table wider than its card scrolls inside the card (or leaves
+  out its least useful columns), grids gain columns on very wide screens,
+  dialogs fit a phone, every target is at least 24 px, and a phone's primary
+  buttons are 44 px tall. `e2e/responsive.spec.ts` checks every page at 375,
+  768, 1024, 1200, 1440, 1920 and 2560 px.
+- **Themes.** Light and dark. The theme follows the system
+  (`prefers-color-scheme`) until the switch or Settings pins one.
+- **Status lamps.** Every state is a shape, a colour and a word, never
+  colour alone, in AA colours in both themes.
+- **Type.** Atkinson Hyperlegible Next for the interface and JetBrains Mono
+  for names, URLs and other machine literals, both served by the console
+  itself.
+- **Motion.** Tabler's transitions, removed when the system asks for reduced
+  motion. Lamps never blink.
+
 ## Browsers
 
 The console needs Chrome or Edge 119, Firefox 128, or Safari (macOS or iOS)
@@ -383,7 +428,8 @@ The console needs Chrome or Edge 119, Firefox 128, or Safari (macOS or iOS)
 
 ## Playing streams
 
-A stream's page opens with its player, above the tabs, in a 16:9 frame.
+A stream's page opens with its player, in a 16:9 frame, and a Now card beside
+it (below it on a narrow screen).
 
 - **An open stream plays at once**, muted, with an **Unmute** button. If the
   browser still refuses to start it, a **Play** button covers the picture.
@@ -527,8 +573,8 @@ The npm scripts:
 | `npm run fmt`             | Formats with Biome.                                                                                                                                                                                                          |
 | `npm test`                | Vitest with coverage (80 % of lines).                                                                                                                                                                                        |
 | `npm run check-deps`      | Fails on a direct dependency not in `deps.allow`, or a version that is not exact.                                                                                                                                            |
-| `npm run check-forbidden` | Fails on storage other than `osc.prefs`, cookies, `innerHTML`, `eval`, logging, and a second browser context in a spec.                                                                                                      |
-| `npm run budget`          | Fails when the entry chunk is over 200 KiB gzip, or another chunk over 450 KiB.                                                                                                                                              |
+| `npm run check-forbidden` | Fails on storage other than `osc.prefs`, cookies, `innerHTML`, `eval`, logging, a second browser context in a spec, and any import of Tabler's JS, Bootstrap or Popper.                                                      |
+| `npm run budget`          | Fails when the entry chunk is over 200 KiB gzip, another chunk over 450 KiB, or the entry's CSS over 110 KiB.                                                                                                                |
 | `npm run api:types`       | Regenerates `src/api/schema.ts` from `api/openapi.json`.                                                                                                                                                                     |
 | `npm run api:check`       | `api:types`, then fails if `src/api/schema.ts` changed.                                                                                                                                                                      |
 | `npm run e2e`             | `playwright test`, for a runner that has set up the env contract itself.                                                                                                                                                     |
@@ -714,6 +760,7 @@ run would do.
 ## License
 
 MIT. See [LICENSE](LICENSE). The fonts (Atkinson Hyperlegible Next and
-JetBrains Mono) are under the SIL Open Font License, shipped beside them. The
-vendored code's licences ship in `site/licenses/`: Tabler and Tabler Icons
-(MIT), and mpegts.js (Apache-2.0) with its bundled code's notices.
+JetBrains Mono) are under the SIL Open Font License, shipped beside them.
+Tabler's CSS (MIT), Tabler Icons (MIT) and mpegts.js (Apache-2.0) ship with
+their licences under `licenses/`, mpegts.js with the notices of the code its
+bundle includes.

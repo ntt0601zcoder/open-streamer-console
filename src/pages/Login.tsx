@@ -13,7 +13,7 @@ import { Icon } from '../ui/icons';
 /**
  * Sign in (R-CN7) and the server picker (R-CN6), in Tabler's sign-in
  * layout: the brand, one card holding the server the password goes to
- * (with the slate's mode stripe) and the form, then the console's version.
+ * (with the top bar's mode stripe) and the form, then the console's version.
  * The password lives in this component's state only while it is typed:
  * it is cleared after every attempt, whatever the outcome. On success the
  * app's router leaves this page (to the kept route or the role's landing

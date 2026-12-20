@@ -7,108 +7,152 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ### Added
 
-- **The stream editor**: one page with a section nav for a stream's inputs,
-  tracks and outputs (with hints and listener warnings), play protection
-  (play token, SRT passphrase), push destinations, the transcoder ladder
-  with quality presets, its audio, the watermark with an asset preview,
-  recording (DVR) and thumbnail, with Reset to template and Advanced
-  (JSON). Each input has
-  Advanced options: MPEG-TS program, PIDs to keep and HTTP headers. Header
-  values, the passphrase and push stream keys are write-only: a stored one
-  shows as xxxxx and is kept unless replaced. Checks run when you save, and
-  every error shows on its field. Save shows a review with a diff before
-  anything is sent, as in v1. New stream uses it too.
-- **Autoplay previews** in Settings (on by default).
-- **HTTP-TS in the page** with mpegts.js; the external protocols (RTMP,
-  RTSP, SRT) with their URL and an ffplay/VLC hint.
-- **DVR in the player.** A DVR tab beside the live protocols, with a
-  seekable timeline.
-- **The player recovers by itself.** It says Connecting… until the picture
-  plays, reconnects after a lost stream (3 s, 5 s, then every 10 s for a
-  minute) with a Retry button, and starts again when the stream comes up.
-  A server that refuses the stream (HTTP 403, DASH too) is not retried, the
-  reason is in words rather than player codes, and the Live badge is hidden
-  until the picture is back. The DVR page says Stopped, with Play again,
-  only once the player gives up, not while it reconnects. The live bar names the quality hls.js picked (`Auto · 720p`); the DVR bar
-  shows the time under the mouse, and a seek on a stream still recording
-  never lands in the 8 s retention is about to prune.
+- **HTTP-TS in the page** with mpegts.js, loaded only when it plays, with
+  no worker and its logging off. **RTMP, RTMPS, RTSP, RTSPS and SRT** get
+  a tab too, with their URL, Copy and how to open it in ffplay or VLC; a
+  stream with an SRT passphrase says to add it, never showing it.
+- **DVR in the player.** When the stream records, a DVR tab beside the
+  live protocols plays its last 6 h in the same player, with a seekable
+  timeline: the recorded ranges with their gaps, a playhead, click, drag
+  or the keys to seek, the wall-clock time, and the time under the mouse.
+  At the end of what was asked it goes on when more is recorded, and
+  otherwise says it caught up, with **Go live**. A seek on a stream still
+  recording never lands in the 8 s retention is about to prune. A
+  protected stream's DVR tab reuses the preview's token. Without HLS on,
+  or without an HTTP listener, the tab says why.
+- **The player recovers by itself.** It says **Connecting…** until the
+  picture plays, reconnects after a lost stream (3 s, 5 s, then every 10 s
+  for a minute, only while the tab is visible) with **Retry**, and starts
+  again when the stream comes up. A server that refuses the stream (HTTP
+  401 or 403) is not retried, the reason is in words rather than player
+  codes, and the **Live** badge is hidden until the picture is back. The
+  DVR page says Stopped, with Play again, only once the player gives up.
+  The live bar names the quality hls.js picked (`Auto · 720p`).
+- **Autoplay previews** in Settings, on by default.
+- **The stream editor**: one page with a section nav for every field of a
+  stream: its inputs (each with Advanced options: MPEG-TS program, PIDs to
+  keep and HTTP headers; Move up and Move down for their priority),
+  tracks, outputs (with a hint each, and a warning when the server has no
+  listener for it), play protection (play token, SRT passphrase), push
+  destinations, the transcoder ladder with quality presets (2160p to
+  360p), its audio, the watermark (an image from Assets with a preview, or
+  text with a font and a clock), recording (DVR) and thumbnail, with
+  Reset to template and Advanced (JSON). Header values, the passphrase and
+  push stream keys are write-only: a stored one shows as xxxxx and is kept
+  unless replaced. New stream uses the same page.
+- **Stream health.** **Streams** and the stream page show the last error
+  with the part it came from and how long ago, restarts and rebuilds,
+  uptime, input dots (the active one filled, "Input 2 of 3", the
+  switches) and each push's state. A stream is marked **Exhausted** when
+  every input has failed, or **Degraded** when it runs on a backup input or
+  an encoder fell back.
+- **The stream page**: **Disable** and **Enable** for editors (with a
+  confirm), an uptime badge, the tracks as chips, a viewers sparkline, and
+  cards listing its sessions (its own player among them) and its recent
+  events.
 - **Config:** **Open a file…** loads a local YAML file into the editor
-  (nothing is sent until you save and apply). A stream's template link
-  opens the Templates tab on that template, and each template says how many
-  streams use it. The Templates tab also explains prefixes and
-  `publish_auth`.
-- **Disable/Enable** on the stream page, an uptime badge, input dots and
-  track chips.
-- **Streams** and the stream page show the last error with the part it
-  came from and its time, restarts and rebuilds, uptime, input dots and
-  push states. A stream is marked **Exhausted** when every input has
-  failed, or **Degraded** when it runs on a backup input or an encoder fell
-  back.
-- **The stream page** lists its sessions and its recent events.
+  (nothing is sent until you apply). A stream's template link opens the
+  Templates tab on that template, each template says how many streams use
+  it, and the tab explains prefixes and `publish_auth`. A link can open the
+  config at a section (`?section=`); a section the file lacks is named,
+  with how to add it.
 - **Sessions** shows counts above the table: how many play, how many
   publish, and how many on each output.
-- **DVR list** (Library → DVR).
+- **DVR list** (Library › DVR): the streams that record, template and
+  runtime ones included, each linking to its DVR page.
 - **Assets** shows a preview of each image (read once its row is on
-  screen) and a Copy button on each name; the upload dialog previews a
-  chosen image and says its size before anything is sent. A **VOD** folder
-  starts with a Parent folder row, and says how to watch a file. VOD,
-  Assets and the DVR list show placeholder rows while they load.
-- **The user menu** lists the server's media listeners by port and app,
-  and marks a server of another major version with a warning ("versions
-  differ") on the menu button and in the menu.
+  screen, on a checkerboard so a white logo shows) and a Copy button on
+  each name; the upload dialog previews a chosen image and says its size
+  before anything is sent. A **VOD** folder starts with a Parent folder
+  row, and says how to watch a file. Sessions, VOD, Assets and the DVR
+  list show placeholder rows while they load.
+- **Webhooks:** an editor's **Edit in Config** opens the config at its
+  `webhooks:` section.
+- **The user menu** lists the server's media listeners by port and app.
+  A server of another major version is marked with a warning ("versions
+  differ") on the menu button and in the menu; a server behind the
+  console in the same major gets a softer note ("This console is newer
+  than the server: some actions may not work.").
+- **A 404 page** for an unknown address, with **Go to the dashboard**.
 
 ### Changed
 
-- **New look.** The console uses Tabler's layout: a two-row top bar with
-  grouped menus (Live, Library, Admin), the server and the user at the top
-  right, and a light/dark switch that still follows the system until you
-  pick one. Buttons, forms, tables, dialogs, tabs, alerts and icons (Tabler
-  Icons) follow Tabler. Settings opens from Admin or the user menu, and
-  Admin › Users opens the config editor's Users panel. Sessions, Events and
-  Metrics are Tabler cards with their filters in the card header; the event
-  families are pills, and each metric family is a card with a compact table
-  (a single value is a small card in a grid). VOD, DVR and Assets are under
-  Library: a folder's path is a breadcrumb, and a stream's DVR page shows
-  its facts as stat cards and its timeline, player and ranges as cards.
-  Tokens, Webhooks, Settings and a 404 page: Tokens puts the mint form in a
-  card beside how tokens work; Webhooks shows the bus counters as stat
-  cards and the targets in a card table with state badges (shape, colour
-  and word), and an editor's **Edit in Config** opens the config at its
-  webhooks section; Settings picks the theme with a segmented control; an
-  unknown address shows a 404 with **Go to the dashboard**.
+- **New look: a Tabler dashboard.** The console uses Tabler's prebuilt CSS
+  (no Tabler JS) and Tabler Icons. A two-row top bar holds the brand, the
+  server and the user at the top right (at every width), and a light/dark
+  switch that follows the system until you pick one; its second row groups
+  the pages: Dashboard, Streams, **Live** (Sessions, Events, Metrics),
+  **Library** (VOD, DVR, Assets) and **Admin** (Config, Users, Tokens,
+  Webhooks, Settings). Pages open with a page header, and content sits in
+  cards and compact card tables, in both themes. Buttons, forms, tables,
+  dialogs, tabs, alerts, toasts and status lamps (still a shape, a colour
+  and a word) follow Tabler. Settings opens from Admin or the user menu,
+  and Admin › Users opens the config editor's Users panel.
 - **Full width and responsive.** The console fills the window on any
-  screen, from a phone to 2560 px. Below 768 px the navigation folds behind
-  a menu button. A table wider than its card scrolls inside it at any width
-  (and takes keyboard focus while it does), never the page; a table that
-  fits keeps its header pinned to the top as the page scrolls. A long
-  stream name wraps, and the stream list fits from 1200 px. Very wide
-  screens set the stream page's configuration three to a row and the
-  metrics two to a row, and keep the editor's fields and event summaries
-  to a readable width. On a phone, dialogs fit the screen, primary buttons
-  are 44 px tall, a page's buttons go under its title, and a review's diff
-  is one unified view that opens at the first change.
+  screen, from a phone to 2560 px, and the page never scrolls sideways.
+  Below 768 px the navigation folds behind a **Navigation** button, and
+  the server and the user stay in the top bar. A table wider than its card
+  scrolls inside it at any width (and takes keyboard focus while it does);
+  a table that fits keeps its header pinned to the top as the page
+  scrolls. A long stream name wraps, and the stream list fits from 1200 px.
+  Very wide screens set the stream page's configuration three to a row and
+  the metrics two to a row, and keep the editor's fields and event
+  summaries to a readable width. On a phone, dialogs fit the screen,
+  primary buttons are 44 px tall, a page's buttons go under its title, and
+  a review's diff is one unified view that opens at the first change.
+- **The player is always on.** It sits at the top of a stream's page, in a
+  16:9 frame, and an open stream starts at once, muted, with **Unmute**;
+  when the browser refuses, a **Play** button covers the picture. It
+  starts only while the tab is visible and stops after 60 s hidden, so a
+  forgotten tab holds no media session. A **Protocol** selector lists only
+  what the stream serves (HLS fMP4 by default, HLS TS, DASH, HTTP-TS, DVR
+  and the external protocols), with the URL playing now and Copy below the
+  player and every play URL folded under it. Live tabs have a **Live**
+  badge and no seek bar, with **Go live** when the picture has fallen
+  behind. A protected stream mints its 15-minute token only when an editor
+  clicks **Play preview (mints a 15-min token)**, and reuses it for every
+  protocol and DVR seek in the same visit; a viewer is told it needs a
+  play token.
+- **The stream page** shows the stream's whole configuration as read-only
+  cards, each unit marked as its own or inherited, with the live state
+  beside it and the player and a Now card at the top. Editing moves to its
+  own page behind **Edit** (and each card's Edit).
+- **Editing works like a text editor, with a two-step Save, as in v1.** In
+  the stream editor you edit a local draft freely, and nothing is checked
+  while you type. **Save** checks the whole draft and shows every error on
+  its field and in a summary; with none, it shows a review (what changes,
+  what should happen, and a diff of the stored document against yours,
+  secrets hidden), and only **Confirm save** sends it. The config editor
+  works the same way: Save says `Nothing to save.` when nothing changed,
+  otherwise it opens a review with a diff, and nothing is sent until
+  **Apply**. A refusal shows each error on its field (in the config, on its
+  line); while the file on the server's disk is newer, Save is off with the
+  reason beside it.
+- **Dashboard** (was Rundown): four stat cards with sparklines (streams
+  running, viewers, ingest bitrate, transcoders) above Needs attention.
+  Ingest bitrate reads `Not reported` until the server exports
+  `openstreamer_stream_input_bytes_total`.
+- **Sign in** uses Tabler's sign-in card, with the console's version below
+  it.
+- **Streams** shows a thumbnail, the state and the protocols of each
+  stream, reading a thumbnail only while its row is on screen.
+- **Sessions, Events and Metrics** are cards with their filters in the
+  card header; the event families are pills, and each metric family is a
+  card with a compact table (a single value is a small card in a grid).
+- **VOD, DVR and Assets** are under Library: a folder's path is a
+  breadcrumb, and a stream's DVR page shows its facts as stat cards and its
+  timeline, player and ranges as cards.
+- **Tokens, Webhooks and Settings.** Tokens puts the mint form in a card
+  beside how tokens work. Webhooks shows the bus counters as stat cards and
+  the targets in a card table with state badges. Settings picks the theme
+  with a segmented control.
 - **Config Users tab:** the button reads Password (its name is still
   "Change password of …"), and the side column keeps a third of the row up
-  to 1920 px, so its tables fit.
-- **Config:** a config or file over the server's 4 MiB gives the exact
-  bytes when both sizes would read 4.0 MiB.
+  to 1920 px, so its tables fit. A config or file over the server's 4 MiB
+  gives the exact bytes when both sizes would read 4.0 MiB.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
-  16.4, for the new stylesheet.
-- **The player is always on.** It sits at the top of a stream's page and
-  starts muted at once for an open stream; a protected stream mints its
-  15-minute token only when an editor clicks Play preview.
-- **Dashboard** (was Rundown): stat cards with sparklines above Needs
-  attention.
-- **Sign in** uses Tabler's sign-in card, with the console's version below it.
-- **Streams** shows a thumbnail, the state and the protocols of each stream.
-- **The stream page** shows the whole configuration as read-only cards;
-  editing moves to its own page behind **Edit**.
-- **Config** editor in Tabler cards, its colours following the theme. Save
-  works as in the stream editor: it says `Nothing to save.` when nothing
-  changed, otherwise it opens a review with what changes and a diff, and
-  nothing is sent until **Apply**. A refusal lists the server's errors and
-  marks their lines in the text. While the file on the server's disk is
-  newer, Save is off with the reason beside it.
+  16.4, for Tabler's stylesheet (`color-mix()`, relative colours and
+  `:has()`).
 
 ## v2.0.0 (2026-12-14)
 

@@ -247,10 +247,6 @@
   min-width: 0;
 }
 
-.editor-row-adv {
-  grid-column: 1 / -1;
-}
-
 @media (max-width: 575.98px) {
   .editor-row-body {
     grid-template-columns: minmax(0, 1fr);
@@ -682,12 +678,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-}
-
-/* Pending cards (Tasks 8c/8d) show their values read-only, as the stream page does. */
-.editor-pending > .card-body,
-.editor-pending > .sc-empty {
-  padding: 0;
 }
 
 /* Links inside running text are underlined, not told apart by colour alone. */

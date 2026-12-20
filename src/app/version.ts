@@ -1,7 +1,7 @@
 import { version } from '../../package.json';
 import type { Session } from '../api/session';
 
-/** The console's own version, shown in the slate's menu beside the server's (R-CN18). */
+/** The console's own version, shown in the user menu beside the server's (R-CN18). */
 export const CONSOLE_VERSION: string = version;
 
 /** The x.y.z parts of a version (a leading v and a suffix allowed), or null for anything else (a dev build). */

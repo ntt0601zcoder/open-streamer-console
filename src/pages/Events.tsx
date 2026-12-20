@@ -8,7 +8,7 @@ import { PageHeader } from '../ui/PageHeader';
 export const PER_TAB_NOTE = 'Live updates in this tab use their own connection.';
 
 /**
- * What the page says of the feed, beside the slate's notices (retrying,
+ * What the page says of the feed, beside the top bar's notices (retrying,
  * paused, unavailable), which it does not repeat.
  */
 const STATE_NOTE: Partial<Record<FeedState, string>> = {
