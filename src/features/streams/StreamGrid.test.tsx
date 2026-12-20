@@ -262,6 +262,25 @@ describe('StreamGrid', () => {
     expect(running()).toHaveLength(0);
   });
 
+  it('a card that slid under a resting pointer plays once the pointer moves in it', async () => {
+    // The pointer rests on cam0; cam0 goes (a filter, or a delete), and cam1 takes its place under
+    // the pointer. The browser sends cam0's removed element no mouseout, so React never says the
+    // pointer entered cam1. A move inside cam1, from its name to its picture, is all it sees.
+    pointer();
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    const { rerender } = renderUi(<StreamGrid rows={rows(open('cam0'), open('cam1'))} />);
+    await userEvent.setup().hover(within(card('cam0')).getByRole('link', { name: 'cam0' }));
+    await waitFor(() => expect(running().map((e) => e.url)).toEqual([TS('cam0')]));
+    rerender(<StreamGrid rows={rows(open('cam1'))} />);
+    await waitFor(() => expect(running()).toHaveLength(0));
+    const name = within(card('cam1')).getByRole('link', { name: 'cam1' });
+    const media = card('cam1').querySelector('.stream-card-media') as HTMLElement;
+    fireEvent.mouseOut(name, { relatedTarget: media });
+    fireEvent.mouseOver(media, { relatedTarget: name });
+    await waitFor(() => expect(running().map((e) => e.url)).toEqual([TS('cam1')]));
+  });
+
   it('with the pointer still resting on a card, it plays again when the tab is shown again', async () => {
     pointer();
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
