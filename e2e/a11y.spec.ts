@@ -113,6 +113,29 @@ const PAGES: {
         .getByText('Degraded'),
   },
   {
+    // The grid of cards (2026-12-20): a card's lamp comes with the first status read.
+    name: 'the stream grid',
+    path: () => '/streams?view=grid',
+    ready: (p) => p.locator(`.stream-card[data-name="${streams.open()}"] .lamp`),
+  },
+  {
+    name: 'the stream grid with Exhausted and Degraded cards',
+    path: () => '/streams?view=grid',
+    before: (p) => relabel(p, '/api/v1/status', { [streams.open()]: exhausted, [streams.edit()]: degraded }),
+    ready: (p) => p.locator(`.stream-card[data-name="${streams.edit()}"]`).getByText('Degraded'),
+  },
+  {
+    // The open stream's card plays its live preview, pointed at.
+    name: 'the stream grid, a card previewing',
+    path: () => '/streams?view=grid',
+    open: async (p) => {
+      const c = p.locator(`.stream-card[data-name="${streams.open()}"]`);
+      await expect(c.locator('.lamp')).toContainText('running', { timeout: 30_000 });
+      await c.locator('.stream-card-media').hover();
+    },
+    ready: (p) => p.locator('.stream-card[data-previewing] .card-preview[data-phase="playing"] video'),
+  },
+  {
     name: 'an Exhausted stream page',
     path: () => `/streams/${streams.open()}`,
     before: (p) => relabel(p, `/api/v1/streams/${streams.open()}/status`, { [streams.open()]: exhausted }),

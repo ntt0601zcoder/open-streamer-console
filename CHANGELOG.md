@@ -72,7 +72,19 @@ follow `vMAJOR.MINOR.PATCH`.
   A server of another major version is marked with a warning ("versions
   differ") on the menu button and in the menu; a server behind the
   console in the same major gets a softer note ("This console is newer
-  than the server: some actions may not work.").
+  than the server: some actions may not work."). Its version lines keep
+  the versions as written.
+- **A Streams grid.** **View: Grid** shows the streams as cards (kept in
+  the address, `?view=grid`, and in this browser): a thumbnail, the state
+  with Exhausted or Degraded, the last error, protocol and track chips, and
+  Open and Edit. An open stream plays live, muted, in its card while you
+  point at it or focus it, one card at a time; with Autoplay previews off,
+  reduced motion or a touch screen, its **Preview** button plays it. A
+  protected stream never plays there and no token is minted. One column on
+  a phone, more as the window widens.
+- **Streams** counts the running streams, those that need attention and
+  all of them in its header, shows **REC** beside the protocols of a stream
+  that is recording, and shows placeholder rows (or cards) while it loads.
 - **A 404 page** for an unknown address, with **Go to the dashboard**.
 
 ### Changed

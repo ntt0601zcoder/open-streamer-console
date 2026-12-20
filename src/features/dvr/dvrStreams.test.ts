@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { status, streamList } from '../../test/streams';
 import { parseMetrics } from '../metrics/parse';
-import { DVR_FAMILY, DVR_RECORDING_FAMILY, dvrRows } from './dvrStreams';
+import { DVR_FAMILY, DVR_RECORDING_FAMILY, dvrRows, recordingNow } from './dvrStreams';
 
 /** An exposition with one open recording per name: bytes always, the recording gauge when given. */
 function recordings(open: Record<string, 0 | 1 | undefined>) {
@@ -89,5 +89,20 @@ describe('dvrRows', () => {
     ]);
     const rows = dvrRows(list, [status('own'), status('inh')], null);
     expect(rows).toEqual([{ name: 'own', kind: 'configured', dvr: 'own', recording: null, state: 'running' }]);
+  });
+});
+
+describe('recordingNow', () => {
+  it('names the streams whose recording gets media now', () => {
+    const families = parseMetrics(
+      [
+        '# TYPE openstreamer_dvr_recording gauge',
+        'openstreamer_dvr_recording{stream="cam1"} 1',
+        'openstreamer_dvr_recording{stream="cam2"} 0',
+        '',
+      ].join('\n'),
+    );
+    expect([...recordingNow(families)]).toEqual(['cam1']);
+    expect(recordingNow(null).size).toBe(0);
   });
 });

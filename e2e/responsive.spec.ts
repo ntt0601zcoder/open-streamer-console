@@ -63,6 +63,11 @@ const PAGES: {
     ready: (p) => p.getByRole('table', { name: 'Streams' }).locator('tbody tr td').first(),
   },
   {
+    name: 'streams, grid',
+    path: () => '/streams?view=grid',
+    ready: (p) => p.getByRole('list', { name: 'Streams' }).locator('.stream-card .lamp').first(),
+  },
+  {
     name: 'a stream page',
     path: () => `/streams/${streams.open()}`,
     ready: (p) => p.getByRole('table', { name: `Sessions of ${streams.open()}` }),
@@ -389,7 +394,7 @@ for (const size of WIDTHS) {
       if (name !== '') await otherEditor.request.delete(`/api/v1/streams/${name}`);
     });
 
-    test('Degraded with a 63-character name: the list, its page, Kick and the editor review fit', async ({
+    test('Degraded with a 63-character name: the list, the grid, its page, Kick and the editor review fit', async ({
       page,
       otherEditor,
       media,
@@ -409,6 +414,22 @@ for (const size of WIDTHS) {
       // Full width at every size (the user's rule): the page is the window less the shell's gutters.
       const pageBox = await page.locator('.os-page').boundingBox();
       expect(pageBox?.width ?? 0).toBeGreaterThan(size.width - 64);
+
+      // The grid: its card wraps the name and shows Degraded within it. One column on a phone,
+      // more as the window widens; a wide screen gains columns, never cards wider than 30rem.
+      await go(page, '/streams?view=grid');
+      const card = page.locator(`.stream-card[data-name="${name}"]`);
+      await expect(card.getByText('Degraded')).toBeVisible({ timeout: 60_000 });
+      await fits(page, 'the stream grid');
+      expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), 'the card scrolls sideways').toBe(0);
+      const cols = await page
+        .locator('.stream-grid')
+        .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+      if (size.width < 576) expect(cols).toBe(1);
+      else expect(cols).toBeGreaterThanOrEqual(2);
+      if (size.width >= 1440) expect(cols).toBeGreaterThanOrEqual(4);
+      if (size.width >= 2560) expect(cols).toBeGreaterThanOrEqual(7);
+      expect((await card.boundingBox())?.width ?? 0).toBeLessThanOrEqual(480);
 
       if (size.width >= 1200) {
         // The VOD folder lists this stream under Used by: the table still fits its card.

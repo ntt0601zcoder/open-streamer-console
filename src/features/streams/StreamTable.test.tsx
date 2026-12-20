@@ -245,6 +245,51 @@ describe('StreamTable', () => {
     expect(chips('cam2')).toEqual([]);
   });
 
+  it('REC follows the protocols of a stream whose recording gets media', async () => {
+    await signInAs('viewer');
+    renderUi(
+      <StreamTable rows={[row('cam1', { outputs: ['hls'], recording: true }), row('cam2', { outputs: ['hls'] })]} />,
+    );
+    const cell = (name: string) =>
+      (screen.getByRole('link', { name }).closest('tr') as HTMLElement).querySelector('td.st-protocols') as HTMLElement;
+    expect(within(cell('cam1')).getByText('REC', { selector: '.badge' })).toHaveAttribute('title', 'Recording (DVR)');
+    expect(within(cell('cam2')).queryByText('REC')).toBeNull();
+  });
+
+  it('in the grid: the same filters and count, a card per stream, and the empty states', async () => {
+    await signInAs('viewer');
+    mockFetch(() => json(404, {}));
+    const user = userEvent.setup();
+    const { rerender } = renderUi(<StreamTable rows={ROWS} view="grid" onView={() => {}} />);
+    expect(screen.queryByRole('table')).toBeNull();
+    const cards = () =>
+      within(screen.getByRole('list', { name: 'Streams' }))
+        .getAllByRole('listitem')
+        .map((li) => li.getAttribute('data-name'));
+    expect(cards()).toEqual(['cam2', 'cam1', 'lobby', 'live-a', 'cam10']);
+    await user.type(screen.getByRole('searchbox', { name: 'Filter streams' }), 'CAM1');
+    await waitFor(() => expect(cards()).toEqual(['cam1', 'cam10']));
+    expect(screen.getByText('2 of 5 streams', { selector: 'p' })).toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox', { name: 'Filter streams' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Filter streams' }), 'nothing-here');
+    await waitFor(() => expect(screen.getByText('No stream matches this filter.')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Clear the filter' }));
+    await waitFor(() => expect(cards()).toHaveLength(5));
+    rerender(<StreamTable rows={[]} view="grid" onView={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'No streams yet.' })).toBeInTheDocument();
+  });
+
+  it('the View switch calls onView; without onView there is none', async () => {
+    await signInAs('viewer');
+    const onView = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = renderUi(<StreamTable rows={ROWS} view="list" onView={onView} />);
+    await user.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'Grid' }));
+    expect(onView).toHaveBeenCalledWith('grid');
+    rerender(<StreamTable rows={ROWS} />);
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
+  });
+
   it('the thumbnail column fetches nothing without IntersectionObserver', async () => {
     await signInAs('viewer');
     expect('IntersectionObserver' in window).toBe(false);

@@ -15,6 +15,8 @@ export interface Prefs {
   idleMinutes: 0 | 15 | 30 | 60 | 120;
   /** Whether an open stream's page starts its preview on its own, muted (Settings, on by default). */
   autoplay: boolean;
+  /** The Streams page's view when its URL names none: the list (the default) or the grid of cards. */
+  streamsView?: 'list' | 'grid';
 }
 
 export const PREFS_KEY = 'osc.prefs';
@@ -49,6 +51,7 @@ function clean(p: Partial<Record<keyof Prefs, unknown>>): Prefs {
   const user = str(p.lastUser, 256);
   if (user !== undefined) out.lastUser = user;
   if (p.theme === 'light' || p.theme === 'dark') out.theme = p.theme;
+  if (p.streamsView === 'list' || p.streamsView === 'grid') out.streamsView = p.streamsView;
   return out;
 }
 

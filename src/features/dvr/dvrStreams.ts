@@ -31,6 +31,13 @@ function byStream(families: MetricFamily[] | null, family: string): Map<string, 
   return out;
 }
 
+/** The streams whose open recording gets media now (DVR_RECORDING_FAMILY at 1): the Streams page's REC chip. */
+export function recordingNow(families: MetricFamily[] | null): Set<string> {
+  const out = new Set<string>();
+  for (const [name, v] of byStream(families, DVR_RECORDING_FAMILY)) if (v === 1) out.add(name);
+  return out;
+}
+
 /**
  * The streams that record, in natural name order. /streams holds raw
  * records (no template merge) and /status has no DVR field, so a

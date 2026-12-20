@@ -95,8 +95,8 @@ export function Settings({ open, onClose }: { open: boolean; onClose(): void }) 
             <span className="form-check-label">Autoplay previews</span>
           </label>
           <p className="field-hint" id={autoplayHint}>
-            Open streams start playing, muted, when you open their page. Streams that need a token never start on their
-            own.
+            Open streams start playing, muted, when you open their page, and in the Streams grid when you point at or
+            focus their card. Streams that need a token never start on their own.
           </p>
         </div>
         <p className="settings-note">These settings apply at once and are kept in this browser only.</p>

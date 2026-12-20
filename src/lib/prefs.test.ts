@@ -72,6 +72,20 @@ describe('prefs', () => {
     expect(JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}').autoplay).toBe(true);
   });
 
+  it('streamsView keeps only list or grid', () => {
+    expect(readPrefs().streamsView).toBeUndefined();
+    for (const v of ['table', 1, null, true, {}]) {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ streamsView: v }));
+      expect(readPrefs().streamsView).toBeUndefined();
+    }
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ streamsView: 'grid' }));
+    expect(readPrefs().streamsView).toBe('grid');
+    writePrefs({ ...readPrefs(), streamsView: 'list' });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}').streamsView).toBe('list');
+    writePrefs({ ...readPrefs(), streamsView: 'cards' as unknown as 'grid' });
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}').streamsView).toBeUndefined();
+  });
+
   it('keeps only recent addresses exactly as parseAddress writes them', () => {
     localStorage.setItem(
       PREFS_KEY,

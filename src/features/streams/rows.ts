@@ -30,6 +30,8 @@ export interface StreamRow {
   failed?: readonly number[];
   /** Exhausted or Degraded, or no label (health.ts). */
   health?: Health;
+  /** Its open recording gets media (/metrics' openstreamer_dvr_recording): the REC chip. */
+  recording?: boolean;
 }
 
 /** Notes a status in the shared input memory and returns the stream's memo (useInputMemos().note). */
@@ -56,6 +58,15 @@ export const STATE_ORDER: readonly RowState[] = ['no_input', 'backoff', 'startin
 /** Where state falls in STATE_ORDER. */
 export function stateRank(state: RowState): number {
   return STATE_ORDER.indexOf(state);
+}
+
+/**
+ * Whether a stream wants a look: labelled Exhausted or Degraded, or in
+ * backoff or with no input. A disabled stream never does.
+ */
+export function needsAttention(r: StreamRow): boolean {
+  if (r.disabled) return false;
+  return (r.health !== undefined && r.health.label !== null) || r.state === 'backoff' || r.state === 'no_input';
 }
 
 /** The live play sessions of a status, over every output. */
@@ -102,9 +113,15 @@ function base(name: string, kind: StreamRow['kind'], disabled: boolean, template
  * does (an auto-publish between the two reads) is shown; a configured
  * name that /streams no longer lists (deleted between them) is not.
  * note, when given, feeds each status to the shared input memory, whose
- * memo gives the row its failed inputs and its Exhausted label.
+ * memo gives the row its failed inputs and its Exhausted label. recording
+ * names the streams whose recording gets media.
  */
-export function buildRows(list: StreamList, statuses: Status[], note?: NoteStatus): StreamRow[] {
+export function buildRows(
+  list: StreamList,
+  statuses: Status[],
+  note?: NoteStatus,
+  recording?: ReadonlySet<string>,
+): StreamRow[] {
   const byName = new Map<string, Status>();
   for (const st of statuses) byName.set(st.name, st);
   const rows: StreamRow[] = [];
@@ -125,5 +142,6 @@ export function buildRows(list: StreamList, statuses: Status[], note?: NoteStatu
     seen.add(st.name);
     rows.push(fromStatus(base(st.name, 'runtime', false, st.template), st, note));
   }
+  if (recording !== undefined) for (const r of rows) if (recording.has(r.name)) r.recording = true;
   return rows.sort((a, b) => nameOrder.compare(a.name, b.name));
 }

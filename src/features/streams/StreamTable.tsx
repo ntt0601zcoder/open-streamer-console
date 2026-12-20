@@ -11,6 +11,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatCount, formatDateTime, formatSince } from '../../ui/format';
 import { Icon } from '../../ui/icons';
+import { Segmented } from '../../ui/Segmented';
 import { StatusLamp } from '../../ui/StatusLamp';
 import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce, useToast } from '../../ui/Toasts';
@@ -19,14 +20,24 @@ import { HealthBadge } from './HealthBadge';
 import { InputDots } from './InputDots';
 import { LastError } from './LastError';
 import { PushStates } from './PushStates';
+import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
 import { nameOrder, OUTPUT_LABEL, type RowState, type StreamRow, stateRank } from './rows';
+import { StreamGrid } from './StreamGrid';
+import { sameRow } from './same';
 
 type SortKey = 'name' | 'state' | 'viewers';
 type SortDir = 'ascending' | 'descending';
 /** '' is every state; trouble is no_input and backoff. */
 type StateFilter = '' | 'trouble' | RowState;
 type KindFilter = '' | StreamRow['kind'];
+/** The Streams page's two views: the table, or a grid of cards. */
+export type StreamsView = 'list' | 'grid';
+
+const VIEW_OPTIONS: readonly { value: StreamsView; label: string }[] = [
+  { value: 'list', label: 'List' },
+  { value: 'grid', label: 'Grid' },
+];
 
 const STATE_OPTIONS: readonly { value: StateFilter; label: string }[] = [
   { value: '', label: 'All states' },
@@ -63,57 +74,6 @@ const haystack = (r: StreamRow) => [r.name, r.template ?? '', ...r.served].join(
 function countText(shown: number, total: number): string {
   const noun = total === 1 ? 'stream' : 'streams';
   return shown === total ? `${formatCount(total)} ${noun}` : `${formatCount(shown)} of ${formatCount(total)} ${noun}`;
-}
-
-const sameList = <T,>(a: readonly T[] | undefined, b: readonly T[] | undefined, eq = (x: T, y: T) => x === y) =>
-  a === b || (a !== undefined && b !== undefined && a.length === b.length && a.every((x, i) => eq(x, b[i] as T)));
-
-type StatusPush = NonNullable<Status['pushes']>[number];
-const samePush = (a: StatusPush, b: StatusPush) =>
-  a.id === b.id &&
-  a.target === b.target &&
-  a.state === b.state &&
-  a.connects === b.connects &&
-  a.failures === b.failures &&
-  a.last_error === b.last_error;
-
-/** Whether two reads show the same in the State, Input and Health cells. */
-function sameStatus(a: Status | undefined, b: Status | undefined): boolean {
-  if (a === b) return true;
-  if (a === undefined || b === undefined) return false;
-  return (
-    a.since === b.since &&
-    a.restarts === b.restarts &&
-    a.rebuilds === b.rebuilds &&
-    a.last_error === b.last_error &&
-    a.last_error_at === b.last_error_at &&
-    a.active_input === b.active_input &&
-    a.input_switches === b.input_switches &&
-    sameList(a.inputs, b.inputs) &&
-    sameList(a.pushes, b.pushes, samePush)
-  );
-}
-
-function sameRow(a: StreamRow, b: StreamRow): boolean {
-  return (
-    a === b ||
-    (a.name === b.name &&
-      a.kind === b.kind &&
-      a.disabled === b.disabled &&
-      a.template === b.template &&
-      a.state === b.state &&
-      a.activeInput === b.activeInput &&
-      a.viewers === b.viewers &&
-      a.lastError === b.lastError &&
-      a.served.length === b.served.length &&
-      a.served.every((s, i) => s === b.served[i]) &&
-      a.outputs.length === b.outputs.length &&
-      a.outputs.every((o, i) => o === b.outputs[i]) &&
-      sameStatus(a.status, b.status) &&
-      sameList(a.failed, b.failed) &&
-      a.health?.label === b.health?.label &&
-      sameList(a.health?.reasons, b.health?.reasons))
-  );
 }
 
 const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -199,6 +159,7 @@ const Row = memo(
                 {OUTPUT_LABEL[o]}
               </span>
             ))}
+            {r.recording === true && <RecChip />}
           </span>
         </td>
         <td className="num">{formatCount(r.viewers)}</td>
@@ -270,8 +231,19 @@ function SortHeader({
  * clock read each minute. Editors get Delete on a configured
  * stream; a runtime stream has no record to delete. New stream is the
  * page's action (Streams).
+ *
+ * view grid shows the same filtered streams as cards (StreamGrid), under
+ * the same filter bar; onView, when given, adds the List / Grid switch.
  */
-export function StreamTable({ rows }: { rows: StreamRow[] }) {
+export function StreamTable({
+  rows,
+  view = 'list',
+  onView,
+}: {
+  rows: StreamRow[];
+  view?: StreamsView;
+  onView?(v: StreamsView): void;
+}) {
   const can = useCan();
   const announce = useAnnounce();
   const [text, setText] = useState('');
@@ -325,41 +297,71 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
   };
 
   const cols = can.write ? 8 : 7;
+  const empty = filtered ? (
+    <span className="table-empty-line">
+      No stream matches this filter.
+      <Button variant="secondary" onClick={clear}>
+        Clear the filter
+      </Button>
+    </span>
+  ) : (
+    <EmptyState title="No streams yet." icon="streams">
+      {can.write ? 'Add one with New stream.' : 'An editor adds them.'}
+    </EmptyState>
+  );
+  const toolbar = (
+    <div className={view === 'grid' ? 'card-body toolbar' : 'card-body border-bottom toolbar'}>
+      <input
+        type="search"
+        className="input toolbar-search"
+        aria-label="Filter streams"
+        placeholder="Name, template or served name"
+        autoComplete="off"
+        spellCheck={false}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <label className="toolbar-field">
+        <span>State</span>
+        <select className="input" value={state} onChange={(e) => setState(e.target.value as StateFilter)}>
+          {STATE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="toolbar-field">
+        <span>Kind</span>
+        <select className="input" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
+          {KIND_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {onView !== undefined && (
+        <Segmented label="View" options={VIEW_OPTIONS} value={view} onChange={onView} className="toolbar-view" />
+      )}
+      <p className="toolbar-count toolbar-end">{count}</p>
+    </div>
+  );
+
+  if (view === 'grid')
+    return (
+      <div className="streams-grid-view">
+        <Card flush className="streams">
+          {toolbar}
+          {shown.length === 0 && <div className="card-body border-top table-empty">{empty}</div>}
+        </Card>
+        {shown.length > 0 && <StreamGrid rows={shown} />}
+      </div>
+    );
+
   return (
     <Card flush className="streams">
-      <div className="card-body border-bottom toolbar">
-        <input
-          type="search"
-          className="input toolbar-search"
-          aria-label="Filter streams"
-          placeholder="Name, template or served name"
-          autoComplete="off"
-          spellCheck={false}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <label className="toolbar-field">
-          <span>State</span>
-          <select className="input" value={state} onChange={(e) => setState(e.target.value as StateFilter)}>
-            {STATE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="toolbar-field">
-          <span>Kind</span>
-          <select className="input" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
-            {KIND_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="toolbar-count toolbar-end">{count}</p>
-      </div>
+      {toolbar}
 
       <TableScroll label="Streams">
         <table className="table table-vcenter card-table table-sm stream-table">
@@ -392,18 +394,7 @@ export function StreamTable({ rows }: { rows: StreamRow[] }) {
             {shown.length === 0 ? (
               <tr>
                 <td colSpan={cols} className="table-empty">
-                  {filtered ? (
-                    <span className="table-empty-line">
-                      No stream matches this filter.
-                      <Button variant="secondary" onClick={clear}>
-                        Clear the filter
-                      </Button>
-                    </span>
-                  ) : (
-                    <EmptyState title="No streams yet." icon="streams">
-                      {can.write ? 'Add one with New stream.' : 'An editor adds them.'}
-                    </EmptyState>
-                  )}
+                  {empty}
                 </td>
               </tr>
             ) : (

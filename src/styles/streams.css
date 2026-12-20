@@ -309,6 +309,219 @@
   }
 }
 
+/* REC: a red dot and the word, in the tally tone's word colour on its tint (as Exhausted). */
+.badge.rec-chip {
+  --rec-word: color-mix(in srgb, var(--os-tally) 75%, #000);
+  --tblr-badge-color: var(--rec-word);
+  gap: 0.25rem;
+  letter-spacing: 0.02em;
+  background: color-mix(in srgb, var(--os-tally) 12%, transparent);
+}
+
+[data-bs-theme="dark"] .badge.rec-chip {
+  --rec-word: color-mix(in srgb, var(--os-tally) 85%, #fff);
+}
+
+.rec-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+/* ---- The Streams header's counts. ---- */
+
+.page-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  color: var(--tblr-secondary-color);
+  font-size: 0.875rem;
+  list-style: none;
+}
+
+.page-counts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.page-counts strong {
+  color: var(--tblr-body-color);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Some stream needs attention: the standby tone's word colour and the warning icon, never colour alone. */
+.page-counts li[data-attention],
+.page-counts li[data-attention] strong {
+  color: color-mix(in srgb, var(--os-standby) 75%, #000);
+}
+
+[data-bs-theme="dark"] .page-counts li[data-attention],
+[data-bs-theme="dark"] .page-counts li[data-attention] strong {
+  color: color-mix(in srgb, var(--os-standby) 85%, #fff);
+}
+
+/* ---- The Streams grid: the filter bar's card, then a card per stream. ---- */
+
+.streams-grid-view {
+  display: grid;
+  gap: var(--tblr-page-padding, 1rem);
+}
+
+/* As many columns of at least 17rem as fit: one on a phone, two on a tablet, four
+   at 1440 and eight or more at 2560, so a wide screen gains columns, not wider cards. */
+.stream-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stream-card {
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+}
+
+.stream-card[data-previewing] {
+  border-color: var(--tblr-primary);
+}
+
+/* The shot, 16:9, edge to edge at the card's top; a live preview over it. */
+.stream-card-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--tblr-bg-surface-tertiary);
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.row-thumb.row-thumb--card {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.row-thumb--card .icon {
+  --tblr-icon-size: 2rem;
+}
+
+.card-preview {
+  position: absolute;
+  inset: 0;
+}
+
+/* The video shows once its picture plays: until then the shot stays, with a spinner. */
+.card-preview-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+  opacity: 0;
+}
+
+.card-preview[data-phase="playing"] .card-preview-video {
+  opacity: 1;
+}
+
+.card-preview-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.card-preview-wait .spinner-border {
+  padding: 0.5rem;
+  background: rgb(0 0 0 / 55%);
+  border-radius: 50%;
+  box-sizing: content-box;
+}
+
+.card-preview-note {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  color: #fff;
+  font-size: 0.8125rem;
+  background: rgb(0 0 0 / 75%);
+}
+
+.stream-card-body {
+  display: grid;
+  align-content: start;
+  gap: 0.375rem;
+  padding: 0.75rem 1rem;
+}
+
+.stream-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+}
+
+.stream-card .st-link {
+  max-width: 100%;
+}
+
+.stream-card .st-sub {
+  max-width: 100%;
+}
+
+.stream-card-state {
+  flex-wrap: wrap;
+}
+
+.stream-card .last-error--compact .last-error-text {
+  max-width: 100%;
+}
+
+.stream-card-chips {
+  flex-wrap: wrap;
+}
+
+.stream-card-chips .icon {
+  --tblr-icon-size: 0.875rem;
+}
+
+.stream-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+}
+
+.stream-card-preview {
+  margin-inline-start: auto;
+}
+
+/* Placeholder cards: the shot's box, then three bars. */
+.stream-card-ghost-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stream-card-ghost .placeholder:not(.stream-card-ghost-shot) {
+  display: block;
+  min-height: 0.875rem;
+}
+
 /* ---- One stream: the header, the player beside Now, the configuration, the documents. ---- */
 
 /* The pretitle as a way back up: Tabler's small caps, a link's colour; a stream name keeps its case. */

@@ -8,8 +8,9 @@ export const ROW_THUMB_MS = 60_000;
 const pageVisible = () => document.visibilityState === 'visible';
 
 /**
- * A stream's thumbnail in the Streams list: 64×36, decorative (the row's
- * link names the stream), or a placeholder with the streams icon.
+ * A stream's thumbnail in the Streams list: 64×36 (size card: the width
+ * of a grid card, 16:9), decorative (the row's or card's link names the
+ * stream), or a placeholder with the streams icon.
  *
  * A list can hold 1000 streams, so a row reads its shot only while it is
  * on screen (IntersectionObserver) and the tab is visible, and again every
@@ -18,7 +19,7 @@ const pageVisible = () => document.visibilityState === 'visible';
  * placeholder. Each replaced object URL is revoked, and unmounting aborts
  * the read in flight and revokes the last one.
  */
-export function RowThumb({ name }: { name: string }): JSX.Element {
+export function RowThumb({ name, size = 'row' }: { name: string; size?: 'row' | 'card' }): JSX.Element {
   const box = useRef<HTMLSpanElement | null>(null);
   const [onScreen, setOnScreen] = useState(false);
   const [visible, setVisible] = useState(pageVisible);
@@ -92,7 +93,12 @@ export function RowThumb({ name }: { name: string }): JSX.Element {
   );
 
   return (
-    <span ref={box} className="row-thumb" data-name={name} data-state={url === null ? 'none' : 'shot'}>
+    <span
+      ref={box}
+      className={size === 'card' ? 'row-thumb row-thumb--card' : 'row-thumb'}
+      data-name={name}
+      data-state={url === null ? 'none' : 'shot'}
+    >
       {url === null ? <Icon name="streams" /> : <img src={url} alt="" width={64} height={36} decoding="async" />}
     </span>
   );
