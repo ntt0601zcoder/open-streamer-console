@@ -247,19 +247,59 @@ describe('StreamGrid', () => {
     expect(engines).toHaveLength(0);
   });
 
-  it('the pointer leaving a card stops it even with focus still in it (a click left it there)', async () => {
+  it('a click leaves focus there, and the mouse leaving stops the preview', async () => {
     pointer();
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
     mockFetch(() => json(404, {}));
     renderUi(<StreamGrid rows={rows(open('cam1'))} />);
     const user = userEvent.setup();
+    const link = within(card('cam1')).getByRole('link', { name: 'cam1' });
     await user.hover(card('cam1'));
-    act(() => within(card('cam1')).getByRole('link', { name: 'cam1' }).focus());
-    await waitFor(() => expect(running()).toHaveLength(1));
+    await user.click(link);
+    expect(link).toHaveFocus();
+    await waitFor(() => expect(card('cam1')).toHaveAttribute('data-previewing'));
     await user.unhover(card('cam1'));
-    await waitFor(() => expect(running()).toHaveLength(0));
+    await waitFor(() => expect(card('cam1')).not.toHaveAttribute('data-previewing'));
+    expect(running()).toHaveLength(0);
+    // Focus stays on the link, but a click's focus does not play the card on its own.
+    expect(link).toHaveFocus();
     await new Promise((r) => setTimeout(r, FOCUS_MS * 1.5));
     expect(running()).toHaveLength(0);
+  });
+
+  it('keyboard focus in a card keeps its preview when the mouse crosses the card', async () => {
+    pointer();
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+    const user = userEvent.setup();
+    // Focus by keyboard: no pointerdown.
+    await user.tab();
+    expect(within(card('cam1')).getByRole('link', { name: 'cam1' })).toHaveFocus();
+    await waitFor(() => expect(card('cam1')).toHaveAttribute('data-previewing'), { timeout: FOCUS_MS * 3 });
+    // The mouse passes over the card and out again.
+    await user.hover(card('cam1'));
+    await user.unhover(card('cam1'));
+    await new Promise((r) => setTimeout(r, FOCUS_MS * 1.5));
+    expect(card('cam1')).toHaveAttribute('data-previewing');
+    expect(running()).toHaveLength(1);
+  });
+
+  it('a keyboard move after a click hands the card to the keyboard', async () => {
+    pointer();
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+    const user = userEvent.setup();
+    await user.hover(card('cam1'));
+    await user.click(within(card('cam1')).getByRole('link', { name: 'cam1' }));
+    // Tab on to Open, in the same card: focus now rests there by keyboard.
+    await user.tab();
+    expect(within(card('cam1')).getByRole('link', { name: 'Open cam1' })).toHaveFocus();
+    await user.unhover(card('cam1'));
+    await waitFor(() => expect(card('cam1')).toHaveAttribute('data-previewing'), { timeout: FOCUS_MS * 3 });
+    await new Promise((r) => setTimeout(r, FOCUS_MS * 1.5));
+    expect(card('cam1')).toHaveAttribute('data-previewing');
   });
 
   it('with the pointer still resting on a card, it plays again when the tab is shown again', async () => {

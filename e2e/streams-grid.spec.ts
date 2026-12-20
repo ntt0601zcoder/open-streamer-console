@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, go, streams, test } from './fixtures';
+import { expect, go, type OtherEditor, streams, test } from './fixtures';
 
 /**
  * The Streams grid (2026-12-20; v1 inventory item 4): a List / Grid switch
@@ -57,16 +57,37 @@ test('List / Grid: the grid is kept in the URL, a card per stream, the counts in
   await expect(page.getByRole('table', { name: 'Streams' })).toBeVisible();
 });
 
-test('pointing at the open stream plays it live and muted in its card; leaving stops it', async ({ page }) => {
+/** The ids of the open HTTP-TS viewer sessions of name, as the server lists them. */
+async function httptsSessions(other: OtherEditor, name: string): Promise<string[]> {
+  const doc = (await other.get(`/api/v1/sessions?stream=${name}&output=httpts`)).data as {
+    sessions: { id: string }[];
+  };
+  return doc.sessions.map((s) => s.id);
+}
+
+test('pointing at the open stream plays it live and muted in its card; leaving stops it', async ({
+  page,
+  otherEditor,
+}) => {
   const name = streams.open();
   const c = await runningCard(page, name);
+  // Other specs play the same stream meanwhile: the card's sessions are the ones that are new after it plays.
+  const before = new Set(await httptsSessions(otherEditor, name));
   await c.locator('.stream-card-media').hover();
   await previewPlays(c, name);
   await expect(c).toHaveAttribute('data-previewing', '');
+  const mine = (await httptsSessions(otherEditor, name)).filter((id) => !before.has(id));
+  expect(mine.length, 'the preview is a viewer session').toBeGreaterThan(0);
   // Away from every card: the page's header.
   await page.getByRole('heading', { level: 1, name: 'Streams' }).hover();
   await expect(c.locator('video')).toHaveCount(0);
   await expect(c).not.toHaveAttribute('data-previewing', '');
+  // Stopping the preview ends its session on the server.
+  await expect
+    .poll(async () => (await httptsSessions(otherEditor, name)).filter((id) => mine.includes(id)), {
+      timeout: 10_000,
+    })
+    .toEqual([]);
 });
 
 test('keyboard focus in the open card plays it; focus leaving the card stops it', async ({ page }) => {

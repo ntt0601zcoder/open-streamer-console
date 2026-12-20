@@ -79,6 +79,10 @@ const StreamCard = memo(
     const [focus, setFocus] = useState(false);
     // Counts focus moves into and within the card: each one restarts FOCUS_MS.
     const [moves, setMoves] = useState(0);
+    // Whether focus in the card came from a press (true) or the keyboard. pressed marks a pointerdown
+    // whose focus has not come yet: the focus that follows it (same task) is the press's, any other is not.
+    const pointerFocus = useRef(false);
+    const pressed = useRef(false);
     const [onScreen, setOnScreen] = useState(true);
     const playable = src !== null;
     const name = r.name;
@@ -125,12 +129,22 @@ const StreamCard = memo(
         data-name={name}
         data-previewing={active && playable ? '' : undefined}
         onMouseEnter={() => setHover(true)}
-        // The pointer leaving stops the card even with focus still in it (a click left it there).
+        // The pointer leaving stops a preview that a click focused; keyboard focus keeps its own.
         onMouseLeave={() => {
           setHover(false);
-          setFocus(false);
+          if (pointerFocus.current) setFocus(false);
+        }}
+        onPointerDown={() => {
+          pointerFocus.current = true;
+          pressed.current = true;
+          // A press that moves no focus (on the picture, or on what already has it) is not left pending.
+          setTimeout(() => {
+            pressed.current = false;
+          }, 0);
         }}
         onFocus={() => {
+          pointerFocus.current = pressed.current;
+          pressed.current = false;
           setFocus(true);
           setMoves((n) => n + 1);
         }}
@@ -232,10 +246,12 @@ const StreamCard = memo(
  * mode); else only after its Preview button is pressed, which is how a
  * touch screen previews: a tap on Preview, never on the card, so a tap on
  * the name still opens the stream. A protected stream never plays here
- * and never mints a token. A preview stops when the pointer or focus
- * leaves, the card scrolls out of view (one IntersectionObserver for the
- * grid), or the tab is hidden; a card still pointed at plays again when the
- * tab is shown. A failed preview is said through the polite region.
+ * and never mints a token. A preview stops when focus leaves, when the
+ * pointer leaves (unless keyboard focus rests in the card: a click's focus
+ * goes with the pointer), when the card scrolls out of view (one
+ * IntersectionObserver for the grid), or when the tab is hidden; a card
+ * still pointed at plays again when the tab is shown. A failed preview is
+ * said through the polite region.
  */
 export function StreamGrid({ rows }: { rows: StreamRow[] }): JSX.Element {
   const can = useCan();

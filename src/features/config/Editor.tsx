@@ -575,7 +575,7 @@ export function ConfigEditor() {
           )}
           <Card
             title="Config YAML"
-            subtitle="The server's whole config in one document. Secrets show as xxxxx."
+            subtitle="The server's whole config in one document, as the server sends it: what it masks shows as xxxxx."
             actions={actions}
             className="cfg-card"
             flush

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
 import { hangUntilAborted, headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
-import { ROW_THUMB_MS, RowThumb } from './RowThumb';
+import { ROW_THUMB_MAX_MS, ROW_THUMB_MS, RowThumb, thumbDelay } from './RowThumb';
 
 /** A stand-in IntersectionObserver: each instance remembers its targets; show() reports them on screen. */
 class FakeObserver {
@@ -24,17 +24,19 @@ class FakeObserver {
   takeRecords() {
     return [];
   }
-  report(on: boolean) {
-    const entries = this.targets.map((target) => ({ target, isIntersecting: on }) as IntersectionObserverEntry);
-    this.cb(entries, this as unknown as IntersectionObserver);
+  /** Reports the targets that pick keeps (all by default) on screen or off it. */
+  report(on: boolean, pick: (t: Element) => boolean = () => true) {
+    const entries = this.targets
+      .filter(pick)
+      .map((target) => ({ target, isIntersecting: on }) as IntersectionObserverEntry);
+    if (entries.length > 0) this.cb(entries, this as unknown as IntersectionObserver);
   }
 }
 
-/** Reports every observed thumb whose name is in names as on screen. */
+/** Reports every observed thumb whose name is in names as on screen (the rows share one observer). */
 function show(names: string[]) {
   act(() => {
-    for (const o of FakeObserver.all)
-      if (o.targets.some((t) => names.includes(t.getAttribute('data-name') ?? ''))) o.report(true);
+    for (const o of FakeObserver.all) o.report(true, (t) => names.includes(t.getAttribute('data-name') ?? ''));
   });
 }
 
@@ -45,6 +47,17 @@ function urlApi() {
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: create });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revoke });
   return { create, revoke };
+}
+
+const notFound = () => json(404, { error: { code: 'not_found', message: 'no thumbnail' } });
+
+/** Advances the fake clock by ms, and checks the read count is still n just before it and n + 1 at it. */
+async function nextReadAfter(calls: unknown[], ms: number) {
+  const n = calls.length;
+  await vi.advanceTimersByTimeAsync(ms - 1_000);
+  expect(calls).toHaveLength(n);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await waitFor(() => expect(calls).toHaveLength(n + 1));
 }
 
 const jpeg = () =>
@@ -204,5 +217,110 @@ describe('RowThumb', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it('thumbDelay doubles from ROW_THUMB_MS and stops at ROW_THUMB_MAX_MS', () => {
+    expect(ROW_THUMB_MAX_MS).toBe(600_000);
+    expect([0, 1, 2, 3, 4, 5, 40].map(thumbDelay)).toEqual([
+      60_000, 120_000, 240_000, 480_000, 600_000, 600_000, 600_000,
+    ]);
+  });
+
+  it('a 404 backs off: 120 s, then 240 s, capped at 10 min; a shot resets it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await signInAs('viewer');
+      urlApi();
+      let shot = false;
+      const { calls } = mockFetch(() => (shot ? jpeg() : notFound()));
+      const { container } = renderUi(<RowThumb name="a" />);
+      show(['a']);
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await nextReadAfter(calls, 120_000);
+      await nextReadAfter(calls, 240_000);
+      await nextReadAfter(calls, 480_000);
+      await nextReadAfter(calls, 600_000);
+      await nextReadAfter(calls, 600_000);
+      // The stream starts making shots: the next 404-free read resets the wait to ROW_THUMB_MS.
+      shot = true;
+      await nextReadAfter(calls, 600_000);
+      await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
+      await nextReadAfter(calls, ROW_THUMB_MS);
+      // And a 404 after a shot starts the back-off from its first step again.
+      shot = false;
+      await nextReadAfter(calls, ROW_THUMB_MS);
+      await nextReadAfter(calls, 120_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('any other failure keeps ROW_THUMB_MS', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await signInAs('viewer');
+      urlApi();
+      const { calls } = mockFetch(() => json(503, { error: { code: 'unavailable', message: 'busy' } }));
+      renderUi(<RowThumb name="a" />);
+      show(['a']);
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await nextReadAfter(calls, ROW_THUMB_MS);
+      await nextReadAfter(calls, ROW_THUMB_MS);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the back-off survives a remount', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await signInAs('viewer');
+      urlApi();
+      const { calls } = mockFetch(notFound);
+      const first = renderUi(<RowThumb name="a" />);
+      show(['a']);
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(10_000);
+      first.unmount();
+      // The list re-rendered the row (a filter, a sort, a page change): no read at once.
+      renderUi(<RowThumb name="a" />);
+      show(['a']);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(calls).toHaveLength(1);
+      // Still 120 s after the 404, not 120 s after the remount.
+      await nextReadAfter(calls, 109_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('signing out forgets the back-off', async () => {
+    await signInAs('viewer');
+    urlApi();
+    const first = mockFetch(notFound);
+    const view = renderUi(<RowThumb name="a" />);
+    show(['a']);
+    await waitFor(() => expect(first.calls).toHaveLength(1));
+    view.unmount();
+    act(() => signOut('user'));
+    await signInAs('viewer');
+    const again = mockFetch(notFound);
+    renderUi(<RowThumb name="a" />);
+    show(['a']);
+    await waitFor(() => expect(again.calls).toHaveLength(1));
+  });
+
+  it('1000 rows create one IntersectionObserver', async () => {
+    await signInAs('viewer');
+    mockFetch(notFound);
+    const names = Array.from({ length: 1000 }, (_, i) => `s${i}`);
+    renderUi(
+      <div>
+        {names.map((name) => (
+          <RowThumb key={name} name={name} />
+        ))}
+      </div>,
+    );
+    expect(FakeObserver.all).toHaveLength(1);
+    expect(FakeObserver.all[0]?.targets).toHaveLength(1000);
   });
 });

@@ -174,6 +174,15 @@ follow `vMAJOR.MINOR.PATCH`.
   as the live bar has, and its caught-up notice with **Go live** stays on
   screen in full screen. Turning **Autoplay previews** off in Settings
   reaches an open stream page at once.
+- **Thumbnails in the list and the grid** share one on-screen watcher for
+  the whole page, and a stream that has no shot (404) is asked again less
+  often: 2 min, then 4, up to 10, until it has one. The wait outlives a
+  re-render of the row and ends at sign-out.
+- **A grid card that keyboard focus rests in** keeps its preview when the
+  mouse passes over it and away; a card focused by a click still stops when
+  the pointer leaves.
+- **The config editor's subtitle** says the document is as the server
+  sends it, and that what the server masks shows as xxxxx.
 
 ## v2.0.0 (2026-12-14)
 

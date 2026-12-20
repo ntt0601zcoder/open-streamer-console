@@ -500,6 +500,16 @@ describe('ConfigEditor', () => {
     expect(screen.queryByRole('region', { name: 'Applied' })).toBeNull();
   });
 
+  it('the subtitle says what is masked, and no more', async () => {
+    serve(server());
+    renderUi(<ConfigEditor />);
+    await editor();
+    const card = screen.getByRole('textbox', { name: 'Config YAML' }).closest('.card') as HTMLElement;
+    expect(card.querySelector('.card-subtitle')).toHaveTextContent(
+      /^The server's whole config in one document, as the server sends it: what it masks shows as xxxxx\.$/,
+    );
+  });
+
   it('xxxxx help', async () => {
     serve(server());
     const user = userEvent.setup();
