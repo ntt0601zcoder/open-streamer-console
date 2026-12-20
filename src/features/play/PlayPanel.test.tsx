@@ -993,6 +993,42 @@ describe('PlayPanel: the DVR tab', () => {
     expect(screen.queryByRole('slider')).toBeNull();
   });
 
+  it('in full screen, caught up and Go live are drawn inside the full-screen element', async () => {
+    // jsdom has no Fullscreen API: the stage's requestFullscreen is stubbed and records its element.
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    let full: Element | null = null;
+    Object.defineProperty(HTMLDivElement.prototype, 'requestFullscreen', {
+      configurable: true,
+      value(this: HTMLDivElement) {
+        full = this;
+        return Promise.resolve();
+      },
+    });
+    try {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      const n = NOW - 20_000;
+      serveDvr(() => rec(n, 2 * HOUR, true));
+      renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+      await chooseDvr();
+      fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+      expect(full).not.toBeNull();
+      await key('End');
+      await flush();
+      timeAt(n);
+      ended();
+      await flush();
+      await flush();
+      const over = document.querySelector('.player-caught-up[role="status"]') as HTMLElement;
+      expect(over).toHaveTextContent('Caught up with the recording.');
+      // Only the full-screen element and what is inside it is drawn in full screen.
+      expect(full).toContainElement(over);
+      expect(full).toContainElement(within(over).getByRole('button', { name: 'Go live' }));
+    } finally {
+      delete (HTMLDivElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
+      delete (document as { fullscreenEnabled?: unknown }).fullscreenEnabled;
+    }
+  });
+
   it('switching Live ↔ DVR keeps the player area', async () => {
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
     serveDvr(() => rec(NOW - HOUR));

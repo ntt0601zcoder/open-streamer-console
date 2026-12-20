@@ -169,9 +169,11 @@ follow `vMAJOR.MINOR.PATCH`.
 - **The DVR page mints on Play preview.** A protected stream's span no
   longer mints a token when it starts: an editor presses **Play preview
   (mints a 15-min token)** once, every span of the visit reuses that token,
-  and **Play again** mints anew only after it expired. The DVR tab's bar
-  has **Full screen**, as the live bar has, and turning **Autoplay
-  previews** off in Settings reaches an open stream page at once.
+  and **Play again** mints anew only after it expired; **Stop** shows once
+  the span plays. The DVR tab's bar has **Full screen** at its right edge,
+  as the live bar has, and its caught-up notice with **Go live** stays on
+  screen in full screen. Turning **Autoplay previews** off in Settings
+  reaches an open stream page at once.
 
 ## v2.0.0 (2026-12-14)
 

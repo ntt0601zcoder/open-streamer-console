@@ -188,21 +188,23 @@ export function DvrStage(p: {
         startMs={play.from * 1000}
         onTime={onTime}
         onEnded={ended}
+        overlay={
+          caughtUp && (
+            <div className="dvr-caught-up-layer">
+              <div className="player-caught-up" role="status">
+                <p>{info.recording ? CAUGHT_UP : END_OF_RECORDING}</p>
+                {p.onGoLive !== undefined && (
+                  <Button variant="primary" size="sm" icon="go-live" onClick={p.onGoLive}>
+                    Go live
+                  </Button>
+                )}
+              </div>
+            </div>
+          )
+        }
       >
         <DvrBar info={info} window={win} playhead={playhead ?? play.from * 1000} onSeek={seek} />
       </Player>
-      {caughtUp && (
-        <div className="dvr-caught-up-layer">
-          <div className="player-caught-up" role="status">
-            <p>{info.recording ? CAUGHT_UP : END_OF_RECORDING}</p>
-            {p.onGoLive !== undefined && (
-              <Button variant="primary" size="sm" icon="go-live" onClick={p.onGoLive}>
-                Go live
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
       <p className="dvr-play-more">
         <Link href={`/dvr/${encodeURIComponent(name)}`}>Open the DVR page</Link>
         <span>for recordings older than 6 h.</span>

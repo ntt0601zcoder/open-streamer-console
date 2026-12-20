@@ -328,6 +328,40 @@ describe('Timeline', () => {
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(mintCount(calls)).toBe(0);
     expect(screen.queryByTestId('player')).not.toBeInTheDocument();
+    // Nothing plays yet: Stop waits for the player.
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: PLAY_PREVIEW }));
+    await screen.findByTestId('player');
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  });
+
+  it('a failed mint says why, and Try again mints again and plays', async () => {
+    await signInAs('editor');
+    let fail = true;
+    const { calls } = mockFetch((url, init) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/v1/streams/cam1/token' && init.method === 'POST') {
+        if (fail) return json(500, { error: { code: 'internal', message: 'mint failed' } });
+        return json(200, { token: TOKEN, expires_at: new Date(Date.now() + 900_000).toISOString() });
+      }
+      if (path === '/api/v1/streams/cam1/resolved') return json(200, PROTECTED);
+      if (path === '/api/v1/streams/cam1/dvr') return json(200, dvr());
+      return json(404, { error: { code: 'not_found', message: 'no such route' } });
+    });
+    const user = userEvent.setup();
+    renderUi(<Timeline name="cam1" />);
+    const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+    await user.click(plays[0] as HTMLElement);
+    await user.click(await screen.findByRole('button', { name: PLAY_PREVIEW }));
+    expect(await screen.findByRole('alert')).not.toBeEmptyDOMElement();
+    expect(screen.queryByTestId('player')).not.toBeInTheDocument();
+    expect(mintCount(calls)).toBe(1);
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('player');
+    expect(mintCount(calls)).toBe(2);
+    expect(new URL(lastPlayer()?.src.url ?? '').searchParams.get('token')).toBe(TOKEN);
+    expect(document.body.textContent).not.toContain(TOKEN);
   });
 
   it('one mint per visit: a second selection reuses the token', async () => {

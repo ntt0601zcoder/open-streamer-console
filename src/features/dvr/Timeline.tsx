@@ -696,6 +696,8 @@ function Stage(p: {
     return <p className="page-note">Choose a span on the timeline, in the fields above, or in the table below.</p>;
   }
   const needsToken = p.needsToken;
+  // Stop only once something can play: before that the preview's own screen holds the action (Play preview, Try again).
+  const playable = p.token.state === 'open' || p.token.state === 'ready';
   return (
     <>
       <div className="play-controls">
@@ -707,7 +709,7 @@ function Stage(p: {
             Play
           </Button>
         ) : (
-          <Button onClick={p.onStop}>Stop</Button>
+          playable && <Button onClick={p.onStop}>Stop</Button>
         )}
       </div>
       {p.run > 0 && (

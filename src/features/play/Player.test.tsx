@@ -1174,12 +1174,33 @@ describe('Player', () => {
       expect(bar).toContainElement(child);
       // After the children: the DVR bar's slider, then full screen.
       expect(child.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // At the bar's right edge, as on the live bar: a fill pushes it there.
+      expect(button.previousElementSibling).toHaveClass('player-bar-fill');
+      expect(bar.lastElementChild).toBe(button);
       fireEvent.click(button);
       expect(full).toHaveBeenCalledTimes(1);
     } finally {
       delete (HTMLDivElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
       delete (document as { fullscreenEnabled?: unknown }).fullscreenEnabled;
     }
+  });
+
+  it('an overlay is drawn inside the stage, the element full screen shows', async () => {
+    withMse(true);
+    render(
+      <Player
+        src={{ type: 'hls', url: OPEN_URL }}
+        needsToken={false}
+        label="P"
+        bar="dvr"
+        overlay={<p data-testid="over">Caught up</p>}
+      />,
+    );
+    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    const over = screen.getByTestId('over');
+    const stage = document.querySelector('.player-stage') as HTMLElement;
+    expect(stage).toContainElement(over);
+    expect(stage.querySelector('.player-bar')).not.toContainElement(over);
   });
 
   it("the bar's icon buttons carry a visible title as well as their name", async () => {
