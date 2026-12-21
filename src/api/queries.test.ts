@@ -249,6 +249,32 @@ describe('queries', () => {
       second.unmount();
     });
 
+    it('a 404 the Policies page read first holds for the first useV201 mount', async () => {
+      await signInForTest();
+      mockFetch(() => plain404());
+      const page = renderHook(() => usePolicies(), { wrapper });
+      await waitFor(() => expect(page.result.current.isError).toBe(true));
+      page.unmount();
+      const { calls } = mockFetch((_url, init) => hangUntilAborted(init));
+      const editor = renderHook(() => useV201(status('a')), { wrapper });
+      expect(editor.result.current).toBe(false);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('the false answer holds while the Policies page reads again', async () => {
+      await signInForTest();
+      mockFetch(() => plain404());
+      const first = renderHook(() => useV201(status('a')), { wrapper });
+      await waitFor(() => expect(first.result.current).toBe(false));
+      first.unmount();
+      const { calls } = mockFetch((_url, init) => hangUntilAborted(init));
+      const { result, unmount } = renderHook(() => ({ p: usePolicies(), v: useV201(status('a')) }), { wrapper });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(result.current.p.fetchStatus).toBe('fetching');
+      expect(result.current.v).toBe(false);
+      unmount();
+    });
+
     it('sign-out forgets the answer: the next session reads again', async () => {
       await signInForTest();
       mockFetch(() => plain404());
