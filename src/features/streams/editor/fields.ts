@@ -52,7 +52,7 @@ export interface FieldSpec {
   control: Control;
   unit: Unit | null;
   secret?: 'mask' | 'url';
-  task: '8b' | '8c' | '8d';
+  task: '8b' | '8c' | '8d' | '13';
 }
 
 const spec = (
@@ -95,13 +95,19 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
   spec('outputs.push[].url', 'URL', 'mono', 'outputs', '8c', 'url'),
   spec(`${R}[].label`, 'Label', 'mono', R, '8d'),
   spec(`${R}[].copy`, 'Copy of the source (no encode)', 'switch', R, '8d'),
+  spec(`${R}[].codec`, 'Codec', 'select', R, '13'),
+  spec(`${R}[].encoder`, 'Encoder', 'select', R, '8d'),
+  spec(`${R}[].preset`, 'Encoder preset', 'select', R, '8d'),
+  spec(`${R}[].profile`, 'Profile', 'select', R, '13'),
+  spec(`${R}[].level`, 'Level', 'select', R, '13'),
+  spec(`${R}[].width`, 'Width (px)', 'number', R, '13'),
   spec(`${R}[].height`, 'Height (px)', 'number', R, '8d'),
+  spec(`${R}[].resize_mode`, 'Fit', 'select', R, '13'),
+  spec(`${R}[].framerate`, 'Frame rate', 'datalist', R, '13'),
   spec(`${R}[].bitrate_kbps`, 'Bitrate (kbit/s)', 'number', R, '8d'),
   spec(`${R}[].max_bitrate_kbps`, 'Peak bitrate (kbit/s)', 'number', R, '8d'),
-  spec(`${R}[].encoder`, 'Encoder', 'select', R, '8d'),
-  spec(`${R}[].preset`, 'Encoder preset', 'datalist', R, '8d'),
   spec(`${R}[].b_frames`, 'B-frames', 'select', R, '8d'),
-  spec(`${R}[].no_fallback`, 'Fail instead of falling back to x264', 'switch', R, '8d'),
+  spec(`${R}[].no_fallback`, 'Fail instead of falling back to software', 'switch', R, '8d'),
   spec(`${A}.copy`, "Copy the source's audio", 'switch', A, '8d'),
   spec(`${A}.bitrate_kbps`, 'Audio bitrate (kbit/s)', 'number', A, '8d'),
   spec(`${A}.channels`, 'Channels', 'select', A, '8d'),
@@ -229,7 +235,13 @@ const SHAPE: Shape = {
       {
         label: 's',
         copy: 'b',
+        codec: 's',
+        profile: 's',
+        level: 's',
+        width: 'n',
         height: 'n',
+        resize_mode: 's',
+        framerate: 's',
         bitrate_kbps: 'n',
         max_bitrate_kbps: 'n',
         encoder: 's',
@@ -257,11 +269,15 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
 const leafOk = (t: 'n' | 'b' | 's', v: unknown) =>
   t === 'n' ? typeof v === 'number' && Number.isInteger(v) : t === 'b' ? typeof v === 'boolean' : typeof v === 'string';
 
+/** A rung's fields that a server older than v2.0.1 does not take, by index path. */
+const V201_FIELD = /^transcode\.renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)$/;
+
 /**
- * What the form can't show of doc: unknown, every key outside the schema;
- * types, every value of another type than the schema's, by index path.
+ * What the form can't show of doc: unknown, every key outside the schema
+ * (v201 false: outside the older server's); types, every value of another
+ * type than the schema's, by index path.
  */
-export function formGaps(doc: unknown): { unknown: string[]; types: Record<string, string> } {
+export function formGaps(doc: unknown, v201 = true): { unknown: string[]; types: Record<string, string> } {
   const unknown: string[] = [];
   const types: Record<string, string> = {};
   const join = (p: string, k: string) => (p === '' ? k : `${p}.${k}`);
@@ -273,7 +289,7 @@ export function formGaps(doc: unknown): { unknown: string[]; types: Record<strin
     for (const [k, x] of Object.entries(v)) {
       const p = join(path, k);
       const s = shape[k];
-      if (s === undefined) unknown.push(p);
+      if (s === undefined || (!v201 && V201_FIELD.test(p))) unknown.push(p);
       else if (Array.isArray(s)) {
         if (!Array.isArray(x)) types[p] = TYPE_TEXT.list;
         else

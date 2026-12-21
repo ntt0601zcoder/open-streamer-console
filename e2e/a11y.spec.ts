@@ -14,6 +14,7 @@ import {
   serveSwitchable,
   serveWebhooks,
   signIn,
+  soleCard,
   streams,
   test,
 } from './fixtures';
@@ -130,15 +131,19 @@ const PAGES: {
     ready: (p) => p.locator(`.stream-card[data-name="${streams.edit()}"]`).getByText('Degraded'),
   },
   {
-    // The open stream's card plays its live preview, pointed at.
+    // The open stream's card plays its live preview, pointed at. The grid is filtered to it
+    // (soleCard): another spec's stream made or deleted meanwhile would move it from under the pointer.
     name: 'the stream grid, a card previewing',
     path: () => '/streams?view=grid',
     open: async (p) => {
-      const c = p.locator(`.stream-card[data-name="${streams.open()}"]`);
+      const c = await soleCard(p, streams.open());
       await expect(c.locator('.lamp')).toContainText('running', { timeout: 30_000 });
       await c.locator('.stream-card-media').hover();
     },
-    ready: (p) => p.locator('.stream-card[data-previewing] .card-preview[data-phase="playing"] video'),
+    ready: (p) =>
+      p.locator(
+        `.stream-card[data-name="${streams.open()}"][data-previewing] .card-preview[data-phase="playing"] video`,
+      ),
   },
   {
     name: 'an Exhausted stream page',

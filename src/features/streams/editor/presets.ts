@@ -2,9 +2,9 @@ import type { RungRow } from './draft';
 
 /**
  * The ladder's helpers (Task 8d): the quality presets a rung's height and
- * bitrate come from, the encoders' preset names (datalist suggestions, not
- * a list the field is held to), a new rung's label, and the clock
- * directives a watermark's text may hold.
+ * bitrate come from, the software encoders' preset names, a new rung's
+ * label, and the clock directives a watermark's text may hold. The choices
+ * per codec are codecs.ts's.
  */
 
 /** Height and bitrate together, from 2160p down to 360p (the inventory's ladder, v1's quality picker). */
@@ -19,20 +19,27 @@ export const QUALITY_PRESETS = [
 
 export type PresetId = (typeof QUALITY_PRESETS)[number]['id'];
 
-/** The preset whose height and bitrate the rung holds, both as typed; else custom. */
+/** The preset whose height and bitrate the rung holds, both as typed; custom for others, and with a width set. */
 export function presetOf(r: RungRow): PresetId | 'custom' {
+  if (r.width !== '') return 'custom';
   const p = QUALITY_PRESETS.find((q) => String(q.height) === r.height && String(q.bitrate_kbps) === r.bitrate);
   return p === undefined ? 'custom' : p.id;
 }
 
-/** The rung with the preset's height and bitrate; its label and every other field kept. */
+/**
+ * The rung with the preset's height and bitrate. Its width, and the fit
+ * that needs one, are cleared, so the picture keeps the source's shape
+ * (a kept 1280 would make 1080p 1280×1080); every other field is kept.
+ */
 export function applyPreset(r: RungRow, id: PresetId): RungRow {
   const p = QUALITY_PRESETS.find((q) => q.id === id);
-  return p === undefined ? r : { ...r, height: String(p.height), bitrate: String(p.bitrate_kbps) };
+  return p === undefined
+    ? r
+    : { ...r, width: '', resize: '', height: String(p.height), bitrate: String(p.bitrate_kbps) };
 }
 
-/** libx264's presets, fastest to slowest. */
-export const X264_PRESETS = [
+/** x264's and x265's presets, fastest to slowest; placebo is not one the server takes (D4). */
+export const SOFTWARE_PRESETS = [
   'ultrafast',
   'superfast',
   'veryfast',
@@ -42,11 +49,7 @@ export const X264_PRESETS = [
   'slow',
   'slower',
   'veryslow',
-  'placebo',
 ] as const;
-
-/** NVENC's presets: p1 (fastest) to p7 (best). */
-export const NVENC_PRESETS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] as const;
 
 /** A new rung's label: {height}p, or copy, made distinct in the ladder with -2, -3 and so on. */
 export function nextLabel(rows: readonly RungRow[], height?: number): string {

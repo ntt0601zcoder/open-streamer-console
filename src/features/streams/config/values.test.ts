@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
+import { PENDING_SERVER_PATHS } from '../../../test/schemaPaths';
 import { status } from '../../../test/streams';
 import { inputStat, renditionStat, statsStatus } from '../../../test/v201';
 import { formatDateTime } from '../../../ui/format';
@@ -13,6 +14,7 @@ import {
   type LiveFacts,
   PUSH_COLUMNS,
   RUNG_COLUMNS,
+  RUNG_V201_COLUMNS,
   rungNow,
   type SectionView,
   type ViewCell,
@@ -223,10 +225,13 @@ describe('viewOf', () => {
   });
 
   it('INPUT_COLUMNS, PUSH_COLUMNS and RUNG_COLUMNS carry the FIELD_PATHS of their fields', () => {
-    const paths = (cols: readonly { path?: string }[]) => cols.flatMap((c) => (c.path === undefined ? [] : [c.path]));
+    const paths = (cols: readonly { path?: string }[]) => cols.flatMap((c) => c.path?.split(' ') ?? []);
     expect(paths(INPUT_COLUMNS)).toEqual(FIELD_PATHS.filter((p) => p.startsWith('inputs[].')));
     expect(paths(PUSH_COLUMNS)).toEqual(['outputs.push[].url']);
-    expect(paths(RUNG_COLUMNS)).toEqual(FIELD_PATHS.filter((p) => p.startsWith('transcode.renditions[].')));
+    const rungPaths = FIELD_PATHS.filter((p) => p.startsWith('transcode.renditions[].'));
+    expect(paths(RUNG_V201_COLUMNS).sort()).toEqual([...rungPaths].sort());
+    // An older server's columns: the fields it has.
+    expect(paths(RUNG_COLUMNS).sort()).toEqual(rungPaths.filter((p) => !PENDING_SERVER_PATHS.includes(p)).sort());
     for (const p of [...paths(INPUT_COLUMNS), ...paths(RUNG_COLUMNS)]) expect(FIELD_PATHS).toContain(p);
   });
 
@@ -448,11 +453,69 @@ describe('viewOf with live statistics (server v2.0.1)', () => {
       EP,
     );
     expect(cell(own, 'codecs', 0)?.text).toBe('avc1.64001F,mp4a.40.2');
+    // The rung's own fields follow, v2.0.1's among them.
+    expect(v.table?.columns.map((c) => c.id).slice(3)).toEqual(RUNG_V201_COLUMNS.slice(1).map((c) => c.id));
     // A v2.0.0 status, or none: the columns as today.
     expect(viewOf('transcoder', s, { status: status('cam1'), failed: [] }, EP).table?.columns.map((c) => c.id)).toEqual(
       RUNG_COLUMNS.map((c) => c.id),
     );
     expect(viewOf('transcoder', s, NO_LIVE, EP).table?.columns.map((c) => c.id)).toEqual(RUNG_COLUMNS.map((c) => c.id));
+  });
+
+  it("the transcoder card's rung table gains Codec, Size, Frame rate, Profile and Level", () => {
+    const s: Stream = {
+      name: 'cam1',
+      transcode: {
+        renditions: [
+          { label: 'hd', height: 720, bitrate_kbps: 2500 },
+          {
+            label: 'pad',
+            width: 1280,
+            height: 720,
+            bitrate_kbps: 2500,
+            codec: 'h265',
+            profile: 'main10',
+            level: '5.1',
+          },
+          { label: 'crop', width: 1280, height: 720, bitrate_kbps: 2500, resize_mode: 'crop', framerate: '29.97' },
+          { label: 'wide', width: 640, bitrate_kbps: 900, codec: 'av1' },
+          { label: 'src', copy: true },
+        ],
+      },
+    };
+    const v = viewOf('transcoder', s, { status: statsStatus('cam1'), failed: [] }, EP);
+    expect(heads(v)).toEqual([
+      'Label',
+      'Copy',
+      'Codec',
+      'Size',
+      'Frame rate',
+      'Bitrate',
+      'Peak',
+      'Encoder',
+      'Preset',
+      'Profile',
+      'Level',
+      'B-frames',
+      'No fallback',
+    ]);
+    expect(col(v, 'codec')).toEqual(['H.264 (default)', 'H.265 (HEVC)', 'H.264 (default)', 'AV1', '—']);
+    expect(col(v, 'size')).toEqual([
+      'auto × 720',
+      '1280 × 720 · Pad (default)',
+      '1280 × 720 · Crop',
+      '640 × auto',
+      '—',
+    ]);
+    expect(col(v, 'framerate')).toEqual(['Source', 'Source', '29.97 fps', 'Source', '—']);
+    expect(col(v, 'profile')).toEqual(['Default (high)', 'Main 10 (10-bit)', 'Default (high)', 'Default (main)', '—']);
+    expect(col(v, 'level')).toEqual(['Auto', '5.1', 'Auto', 'Auto', '—']);
+    expect(col(v, 'encoder')).toEqual(['x264 (default)', 'x265 (default)', 'x264 (default)', 'SVT-AV1 (default)', '—']);
+    expect(col(v, 'preset')[3]).toBe('10 (default)');
+    // With no status, a rung that writes one of the fields shows them; a v2.0.0 ladder does not.
+    expect(heads(viewOf('transcoder', s, NO_LIVE, EP))).toContain('Codec');
+    const old: Stream = { name: 'a', transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 1 }] } };
+    expect(heads(viewOf('transcoder', old, { status: status('a'), failed: [] }, EP))).not.toContain('Codec');
   });
 
   it('rungNow is the rung line without its label and codec', () => {
@@ -509,6 +572,32 @@ describe('formatLeaf', () => {
     const nv: Stream = { name: 'a', transcode: { renditions: [{ label: 'x' }, { label: 'n', encoder: 'nvenc' }] } };
     expect(formatLeaf('transcode.renditions.1.preset', '', nv)).toBe('p4 (default)');
     expect(formatLeaf('transcode.renditions.0.preset', '', nv)).toBe('veryfast (default)');
+  });
+
+  it('formatLeaf words B-frames by codec and profile', () => {
+    const b = (v: number | undefined, rung: object) =>
+      formatLeaf('transcode.renditions.0.b_frames', v, {
+        name: 'a',
+        transcode: { renditions: [{ label: 'x', ...rung }] },
+      });
+    expect(b(0, {})).toBe('Encoder default (2)');
+    expect(b(0, { profile: 'high' })).toBe('Encoder default (2)');
+    expect(b(undefined, { codec: 'h265' })).toBe('Encoder default (2)');
+    expect(b(0, { profile: 'baseline' })).toBe('None (baseline has no B-frames)');
+    expect(b(0, { codec: 'av1' })).toBe('None (AV1 has no B-frames)');
+    expect(b(-1, { profile: 'baseline' })).toBe('None');
+    expect(b(3, {})).toBe('3');
+  });
+
+  it('formatLeaf words a size and a fit', () => {
+    const s = (rung: object): Stream => ({ name: 'a', transcode: { renditions: [{ label: 'x', ...rung }] } });
+    const at = 'transcode.renditions.0';
+    expect(formatLeaf(`${at}.width`, 1280, s({}))).toBe('1280 px');
+    expect(formatLeaf(`${at}.width`, undefined, s({}))).toBe('Not set');
+    expect(formatLeaf(`${at}.resize_mode`, undefined, s({ height: 720 }))).toBe('Not set');
+    expect(formatLeaf(`${at}.resize_mode`, undefined, s({ height: 720, width: 1280 }))).toBe('Pad (default)');
+    expect(formatLeaf(`${at}.resize_mode`, 'fit', s({ height: 720, width: 1280 }))).toBe('Fit inside');
+    expect(formatLeaf(`${at}.codec`, 'vp9', s({}))).toBe('vp9');
   });
 
   it('formatLeaf words an absent leaf as its zero value: audio_language undefined is "Not declared", outputs.hls undefined is "Off"', () => {

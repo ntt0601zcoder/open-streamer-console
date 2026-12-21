@@ -276,11 +276,17 @@ function pushLines(
 
 const RUNG_KEYS = [
   'copy',
-  'height',
-  'bitrate_kbps',
-  'max_bitrate_kbps',
+  'codec',
   'encoder',
   'preset',
+  'profile',
+  'level',
+  'width',
+  'height',
+  'resize_mode',
+  'framerate',
+  'bitrate_kbps',
+  'max_bitrate_kbps',
   'b_frames',
   'no_fallback',
 ] as const;

@@ -131,6 +131,10 @@ const StreamCard = memo(
         data-name={name}
         data-previewing={active && playable ? '' : undefined}
         onMouseEnter={() => setHover(true)}
+        // And any move over it: a card that slid under a resting pointer (the card there before
+        // was filtered out or deleted) may get no mouseenter, depending on how the browser
+        // reports the next move; a move within the card is what says it is pointed at.
+        onMouseOver={() => setHover(true)}
         // The pointer leaving stops a preview that a click focused; keyboard focus keeps its own.
         onMouseLeave={() => {
           setHover(false);

@@ -311,7 +311,10 @@ test.describe('the stream editor', () => {
     // 18: after a reload the rung's summary reads what was saved, and the server agrees.
     await page.reload();
     await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
-    await expect(tc.locator('summary').filter({ hasText: 'sd · 480p · 1200 kbit/s' })).toBeVisible();
+    // A server older than v2.0.1 has no policies route, and its summary names the height only.
+    const older = (await otherEditor.request.get('/api/v1/policies')).status() === 404;
+    const line = older ? 'sd · 480p · 1200 kbit/s' : 'sd · auto×480 · 1200 kbit/s';
+    await expect(tc.getByText(line, { exact: true })).toBeVisible();
     await expect(wm.getByRole('textbox', { name: 'Text' })).toHaveValue('osc %H:%M');
     await expect(wm.getByRole('radio', { name: 'Bottom right' })).toBeChecked();
     await expect(wm.getByRole('textbox', { name: 'Opacity (%)' })).toHaveValue('60');

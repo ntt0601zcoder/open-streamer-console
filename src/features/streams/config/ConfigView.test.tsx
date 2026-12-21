@@ -39,7 +39,13 @@ const FULL: Stream = {
       {
         label: 'hd',
         copy: false,
+        codec: 'h264',
+        profile: 'main',
+        level: '4.0',
+        width: 1280,
         height: 720,
+        resize_mode: 'crop',
+        framerate: '25',
         bitrate_kbps: 2500,
         max_bitrate_kbps: 3000,
         encoder: 'x264',
@@ -114,8 +120,8 @@ describe('ConfigView', () => {
     await signInAs('editor');
     const { container } = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
     const shown = new Set(
-      [...container.querySelectorAll('.datagrid-item[data-path], th[data-path]')].map((e) =>
-        norm(e.getAttribute('data-path') ?? ''),
+      [...container.querySelectorAll('.datagrid-item[data-path], th[data-path]')].flatMap((e) =>
+        norm(e.getAttribute('data-path') ?? '').split(' '),
       ),
     );
     for (const p of FIELD_PATHS) expect(shown, p).toContain(p);

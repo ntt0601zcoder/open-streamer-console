@@ -119,6 +119,13 @@ What the server must hold, besides the variables:
 - **Own fixtures over one worker** (N-2): each spec that writes has its own
   stream or template. `streams.spec`'s three edit-stream tests are one serial
   describe; `config.spec` runs alone in project `config`, after `main`.
+- **A grid card under the pointer is filtered to alone** (`soleCard`).
+  Specs make and delete streams in parallel (`osc-ed-…`, `osc-st-…`, …);
+  each one that sorts before a fixture moves the cards after it by a slot
+  in the whole Streams grid; the browser recomputes hover after a layout
+  change, so a pointer held still is then over a neighbour. A test that
+  points at a card, or waits for one to preview, first filters the grid to
+  that stream.
 - **Workers: 3 for every project together** (R4-2), WebKit included, so at
   most three editor feeds are open against the server's cap of 4.
 - **Projects:** `main` (Chromium: every spec but `config` and `a11y`),

@@ -737,6 +737,6 @@ describe('the editor sections', { timeout: 20_000 }, () => {
     await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
     typeJson({ ...RAW, transcode: { renditions: [{ label: 'r720', height: 720, bitrate_kbps: 2500 }] } });
     await u.click(screen.getByRole('button', { name: 'Back to the form' }));
-    expect(region('Transcoder')).toHaveTextContent('r720 · 720p · 2500 kbit/s');
+    expect(region('Transcoder')).toHaveTextContent('r720 · auto×720 · 2500 kbit/s');
   });
 });

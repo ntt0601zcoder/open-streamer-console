@@ -22,6 +22,8 @@ export function TextField({
   numeric = false,
   className,
   list,
+  placeholder,
+  describedBy,
 }: {
   label: ReactNode;
   hint?: ReactNode;
@@ -33,12 +35,16 @@ export function TextField({
   numeric?: boolean;
   className?: string;
   list?: string;
+  placeholder?: string;
+  /** The id of a hint this control shares with another. */
+  describedBy?: string;
 }) {
   return (
     <Field label={label} hint={hint} {...(error === undefined ? {} : { error })}>
       {(p) => (
         <input
           {...p}
+          aria-describedby={[p['aria-describedby'], describedBy].filter(Boolean).join(' ') || undefined}
           type="text"
           className={['input', mono ? 'input--mono' : '', className ?? ''].filter(Boolean).join(' ')}
           data-ekey={ekey}
@@ -46,6 +52,7 @@ export function TextField({
           spellCheck={false}
           inputMode={numeric ? 'numeric' : undefined}
           list={list}
+          placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />

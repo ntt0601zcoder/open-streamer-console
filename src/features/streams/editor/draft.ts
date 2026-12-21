@@ -1,8 +1,10 @@
+import type { Codec, ResizeMode } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import type { Unit } from '../../../lib/x13';
 import { canonical, clone } from '../inherit';
+import { MAX_H, MAX_W } from './codecs';
 import { asciiLower, type CheckContext } from './effective';
-import { headerNameCheck, headerValueCheck, TEXT, validate, warnings } from './validate';
+import { headerNameCheck, headerValueCheck, rungSide, TEXT, validate, warnings } from './validate';
 
 /**
  * The stream editor's local draft (the user's model of 2026-12-15: "it is
@@ -43,6 +45,13 @@ export interface RungRow {
   id: RowId;
   label: string;
   copy: boolean;
+  /** codec to framerate are server v2.0.1's; '' is not written (the server's default). */
+  codec: '' | Codec;
+  profile: string;
+  level: string;
+  width: string;
+  resize: '' | ResizeMode;
+  framerate: string;
   height: string;
   bitrate: string;
   peak: string;
@@ -161,6 +170,12 @@ function rungRow(r: Rendition): RungRow {
     id: newRowId(),
     label: strOf(r.label),
     copy: r.copy === true,
+    codec: strOf(r.codec) as RungRow['codec'],
+    profile: strOf(r.profile),
+    level: strOf(r.level),
+    width: numText(r.width),
+    resize: strOf(r.resize_mode) as RungRow['resize'],
+    framerate: strOf(r.framerate),
     height: numText(r.height),
     bitrate: numText(r.bitrate_kbps),
     peak: numText(r.max_bitrate_kbps),
@@ -296,7 +311,13 @@ function rungDoc(r: RungRow): Rendition {
     label: r.label,
     ...defined({
       copy: r.copy,
+      codec: r.codec,
+      profile: r.profile,
+      level: r.level,
+      width: toNum(r.width),
       height: toNum(r.height),
+      resize_mode: r.resize,
+      framerate: r.framerate,
       bitrate_kbps: toNum(r.bitrate),
       max_bitrate_kbps: toNum(r.peak),
       encoder: r.encoder,
@@ -508,9 +529,10 @@ export { asciiLower };
 /**
  * What a document can't carry, checked at Save: a number field whose text
  * is not a whole number, and a header row whose name is empty or repeated
- * within its input (ASCII case ignored). Keyed by draft keys.
+ * within its input (ASCII case ignored). Keyed by draft keys. v201 false
+ * words a rung's for the older server.
  */
-export function rowChecks(d: Draft): Record<string, string> {
+export function rowChecks(d: Draft, v201 = true): Record<string, string> {
   const out: Record<string, string> = {};
   const whole = (key: string, t: string, text = 'A whole number.', re = WHOLE) => {
     if (t !== '' && !re.test(t)) out[key] = text;
@@ -530,10 +552,11 @@ export function rowChecks(d: Draft): Record<string, string> {
   }
   for (const r of d.renditions ?? []) {
     const k = `transcode.renditions.@${r.id}`;
-    whole(`${k}.height`, r.height, TEXT.rungHeight);
+    whole(`${k}.width`, r.width, rungSide(r.codec, MAX_W));
+    whole(`${k}.height`, r.height, rungSide(r.codec, MAX_H));
     whole(`${k}.bitrate_kbps`, r.bitrate, TEXT.rungBitrate);
     whole(`${k}.max_bitrate_kbps`, r.peak, TEXT.zeroOrMore);
-    whole(`${k}.b_frames`, r.bframes, TEXT.bframes, SIGNED);
+    whole(`${k}.b_frames`, r.bframes, v201 ? TEXT.bframesRange : TEXT.bframes, SIGNED);
   }
   if (d.audio !== undefined) {
     whole('transcode.audio.bitrate_kbps', d.audio.bitrate, TEXT.zeroOrMore);
@@ -635,7 +658,7 @@ export interface Prepared {
  */
 export function prepare(d: Draft, ctx: CheckContext): Prepared {
   const rows = rowMap(d);
-  const own = { ...headerRowChecks(d, ctx), ...rowChecks(d) };
+  const own = { ...headerRowChecks(d, ctx), ...rowChecks(d, ctx.v201 !== false) };
   const doc = toDoc(d, ctx.base);
   const errors = { ...keyed(validate(doc, ctx, { headerRows: false }), rows, d), ...own };
   // A kind chosen with nothing filled in says so on its field; the document's "neither" is the same fault.

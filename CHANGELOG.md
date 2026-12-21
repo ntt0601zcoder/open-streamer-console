@@ -40,6 +40,12 @@ follow `vMAJOR.MINOR.PATCH`.
   Reset to template and Advanced (JSON). Header values, the passphrase and
   push stream keys are write-only: a stored one shows as xxxxx and is kept
   unless replaced. New stream uses the same page.
+- **Rendition fields** of Open Streamer v2.0.1 in the editor, the review
+  and the stream page: the codec (H.264, H.265 or AV1) with its own
+  encoders, presets, profiles and levels, the width and how the picture
+  fits when both sides are set, and the frame rate. Changing the codec
+  resets what the new one lacks, and says so. On an older server a
+  rendition keeps the controls it had, with a note.
 - **Stream health.** **Streams** and the stream page show the last error
   with the part it came from and how long ago, restarts and rebuilds,
   uptime, input dots (the active one filled, "Input 2 of 3", the
@@ -78,8 +84,10 @@ follow `vMAJOR.MINOR.PATCH`.
   the address, `?view=grid`, and in this browser): a thumbnail, the state
   with Exhausted or Degraded, the viewers, the last error, protocol and track
   chips, and Open and Edit. An open stream plays live, muted, in its card
-  while you point at it or while keyboard focus rests in it (tabbing across
-  the grid plays nothing), one card at a time; with Autoplay previews off,
+  while you point at it (a card that moves under a pointer at rest, as the
+  grid is filtered or a stream goes, plays once the pointer moves) or while
+  keyboard focus rests in it (tabbing across the grid plays nothing), one
+  card at a time; with Autoplay previews off,
   reduced motion or a touch screen, its **Preview** button plays it. A
   protected stream never plays there and no token is minted. One column on
   a phone, more as the window widens.

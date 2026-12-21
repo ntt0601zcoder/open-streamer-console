@@ -71,6 +71,19 @@ describe('draft', () => {
     expect(p.errors[`inputs.@${row.id}.timeout_sec`]).toBe('A whole number from 0 to 300.');
   });
 
+  it('prepare: B-frames that are no whole number get the text of the server they go to', () => {
+    const base: Stream = {
+      name: 'a',
+      inputs: [{ url: 'x' }],
+      transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] },
+    };
+    const d = fromDoc(base);
+    const bad = { ...d, renditions: (d.renditions ?? []).map((r) => ({ ...r, bframes: '1.5' })) };
+    const key = `transcode.renditions.@${d.renditions?.[0]?.id}.b_frames`;
+    expect(prepare(bad, ctx(base)).errors[key]).toBe('-1 to 3.');
+    expect(prepare(bad, { ...ctx(base), v201: false }).errors[key]).toBe('B-frames go from none to 3.');
+  });
+
   it('prepare: an empty URL gives "Give this input a URL, or remove it." on that row\'s key', () => {
     const base = { name: 'a', inputs: [{ url: 'x' }] };
     const d = fromDoc(base);
@@ -290,6 +303,57 @@ describe('draft', () => {
     expect(toDoc({ ...plain, renditions: [] }, { name: 'a' }).transcode).toBeUndefined();
     expect(toDoc({ ...plain, renditions: [] }, { name: 'a', transcode: { renditions: [] } }).transcode).toEqual({
       renditions: [],
+    });
+  });
+
+  it('a rung with every new field round-trips; framerate stays a string and width a number', () => {
+    const base: Stream = {
+      name: 'a',
+      transcode: {
+        renditions: [
+          {
+            label: 'hd',
+            codec: 'h265',
+            encoder: 'nvenc',
+            preset: 'p5',
+            profile: 'main10',
+            level: '5.1',
+            width: 1920,
+            height: 1080,
+            resize_mode: 'crop',
+            framerate: '25',
+            bitrate_kbps: 6000,
+          },
+          { label: 'sd', codec: 'av1', width: 854, framerate: '30000/1001', bitrate_kbps: 900 },
+        ],
+      },
+    };
+    const d = fromDoc(base);
+    expect(d.renditions?.[0]).toMatchObject({
+      codec: 'h265',
+      profile: 'main10',
+      level: '5.1',
+      width: '1920',
+      resize: 'crop',
+      framerate: '25',
+    });
+    expect(toDoc(d, base)).toEqual(base);
+    const r = toDoc(d, base).transcode?.renditions?.[0];
+    expect([r?.framerate, r?.width]).toEqual(['25', 1920]);
+    // Empty fields are left out.
+    const plain: Stream = { name: 'a', transcode: { renditions: [{ label: 'x', height: 720, bitrate_kbps: 1 }] } };
+    expect(toDoc(fromDoc(plain), plain)).toEqual(plain);
+  });
+
+  it("a side that is no number is refused in its codec's words", () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'x' }] };
+    const d = fromDoc({ ...base, transcode: { renditions: [{ label: 'x', codec: 'h265', bitrate_kbps: 1 }] } });
+    const [r] = d.renditions ?? [];
+    if (r === undefined) throw new Error('no rung');
+    const p = prepare({ ...d, renditions: [{ ...r, width: '12a', height: '72o' }] }, ctx(base));
+    expect(p.errors).toEqual({
+      [`transcode.renditions.@${r.id}.width`]: 'An even whole number from 64 to 7680.',
+      [`transcode.renditions.@${r.id}.height`]: 'An even whole number from 64 to 4320.',
     });
   });
 

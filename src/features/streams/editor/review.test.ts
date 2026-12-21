@@ -142,6 +142,27 @@ describe('changeLines', () => {
     expect(l).toContain('Rendition 2 added: sd');
     expect(l.some((x) => x.startsWith('Rendition 1: Height (px):'))).toBe(true);
   });
+
+  it("a rung's v2.0.1 fields are named, with the defaults that change with the codec", () => {
+    const base: Stream = { name: 'a', transcode: { renditions: [{ label: 'hd', height: 720 }] } };
+    const doc: Stream = {
+      name: 'a',
+      transcode: {
+        renditions: [
+          { label: 'hd', codec: 'h265', profile: 'main10', level: '5.1', width: 1280, height: 720, framerate: '25' },
+        ],
+      },
+    };
+    expect(lines(changeLines(base, doc, NONE))).toEqual([
+      'Rendition 1: Codec: H.264 (default) → H.265 (HEVC)',
+      'Rendition 1: Encoder: x264 (default) → x265 (default)',
+      'Rendition 1: Profile: Default (high) → Main 10 (10-bit)',
+      'Rendition 1: Level: Auto → 5.1',
+      'Rendition 1: Width (px): Not set → 1280 px',
+      'Rendition 1: Fit: Not set → Pad (default)',
+      'Rendition 1: Frame rate: Source → 25 fps',
+    ]);
+  });
 });
 
 describe('effectsOf', () => {
