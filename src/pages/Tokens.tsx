@@ -45,7 +45,10 @@ export function Tokens() {
           <Card title="How tokens work" className="tokens-help">
             <dl className="tokens-facts">
               <dt>Play token</dt>
-              <dd>Lets a viewer play a protected stream, one with outputs.play_auth on.</dd>
+              <dd>
+                Lets a viewer play a protected stream: one with outputs.play_auth on, or one under a playback policy
+                that requires a token.
+              </dd>
               {editor && (
                 <>
                   <dt>Publish token</dt>

@@ -20,16 +20,21 @@ export function grownReasons(before: PolicyStatus | undefined, after: PolicyStat
 
 /**
  * The stage's text for a refused play: the policy that refused it and the
- * reasons, when some grew; without a policy, what the player says itself.
+ * reasons that grew; null while its counts are not read again (or could
+ * not be); [] when none grew, so something the policy does not count
+ * refused it (a kick, or the token). Without a policy, what the player says
+ * itself.
  */
 export function refusalText(
   code: string | undefined,
-  reasons: readonly RefusalReason[],
+  reasons: readonly RefusalReason[] | null,
   viewerNeedsToken: boolean,
 ): string {
   if (code === undefined || code === '') return REFUSED;
+  if (reasons?.length === 0)
+    return `${REFUSED} Its playback policy ${code} counted no refusal: the viewer may have been kicked, or the token refused.`;
   const by = `The media server refused this stream: its playback policy ${code}`;
-  if (reasons.length === 0) return `${by} does not allow this browser.`;
+  if (reasons === null) return `${by} does not allow this browser.`;
   const why = `${by} refused it (${reasons.map(reasonWords).join(', ')}).`;
   return viewerNeedsToken && reasons.includes('missing')
     ? `${why} A token from an editor or a token user would let it play.`

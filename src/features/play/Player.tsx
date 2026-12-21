@@ -51,7 +51,8 @@ interface Saved {
  * gives up on; onRefused, once, that the server refused the stream (HTTP
  * 401 or 403), whose reason refusal then replaces: a page that knows the
  * stream's playback policy says more than the status; onPlaying each time
- * the picture plays (again).
+ * the picture plays (again); onStart each time the engine starts, before
+ * it asks the server for anything.
  *
  * It says "Connecting…" until the picture plays. An engine that stops on
  * an error is retried on its own (3 s, then 5 s, then every 10 s, for a
@@ -78,6 +79,7 @@ export function Player(p: {
   onRefused?(status: 401 | 403): void;
   /** Why the server refused the stream, shown in place of the engine's words; it may change while shown. */
   refusal?: string | undefined;
+  onStart?(): void;
   onPlaying?(): void;
   onTime?(wallMs: number): void;
   onEnded?(): void;
@@ -120,6 +122,7 @@ export function Player(p: {
     onError: p.onError,
     onFailed: p.onFailed,
     onRefused: p.onRefused,
+    onStart: p.onStart,
     onPlaying: p.onPlaying,
     onTime: p.onTime,
     onEnded: p.onEnded,
@@ -173,6 +176,7 @@ export function Player(p: {
       setRetryIn(null);
     }
     endReported.current = false;
+    live.current.onStart?.();
     const ac = new AbortController();
     const url = src.url;
     const key = restartKey;

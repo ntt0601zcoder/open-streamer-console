@@ -172,8 +172,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
               host={host}
               endpoints={endpoints}
               pageHttps={pageHttps}
-              onRefused={policy.onRefused}
-              refusal={policy.refusal}
+              policy={policy}
               resumeAt={dvrPlayhead.current}
               onPlayhead={(ms) => {
                 dvrPlayhead.current = ms;
@@ -201,6 +200,8 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
             bar="live"
             autoStart={token.state === 'open' ? autoplay : true}
             restartKey={cameUp}
+            onStart={policy.onStart}
+            onPlaying={policy.onPlaying}
             onRefused={policy.onRefused}
             refusal={policy.refusal}
           />

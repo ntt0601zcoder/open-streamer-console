@@ -34,9 +34,15 @@ describe('refusalText', () => {
     expect(refusalText('', ['missing'], true)).toBe('The media server refused this stream (HTTP 403).');
   });
 
-  it('with a policy and no reason that grew: the policy alone', () => {
-    expect(refusalText('geo-vn', [], true)).toBe(
+  it('with a policy whose counts are not read again: the policy alone', () => {
+    expect(refusalText('geo-vn', null, true)).toBe(
       'The media server refused this stream: its playback policy geo-vn does not allow this browser.',
+    );
+  });
+
+  it('read again with no reason that grew: the policy counted none, so something else refused it', () => {
+    expect(refusalText('geo-vn', [], true)).toBe(
+      'The media server refused this stream (HTTP 403). Its playback policy geo-vn counted no refusal: the viewer may have been kicked, or the token refused.',
     );
   });
 

@@ -1338,6 +1338,58 @@ describe('PlayPanel: a playback policy', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('refused it (address denied).');
   });
 
+  it('a status read between the start of the play and its refusal does not hide the reason', async () => {
+    // A play that is refused never starts: its promise waits.
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockReturnValue(new Promise(() => {}));
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let refused: Partial<PolicyStatus['refused']> = { country_denied: 40 };
+    const { calls } = servePolicy({ code: 'geo-vn', status: () => refusedBy('geo-vn', refused) });
+    const { client } = renderUi(<PlayPanel name="cam1" resolved={under('geo-vn')} status={status()} />);
+    await vi.waitFor(() => expect(engines).toHaveLength(1));
+    // dash.js asks three times before it gives up: a session.refused event reads the status meanwhile.
+    refused = { country_denied: 40, domain_not_allowed: 1 };
+    await act(() => client.invalidateQueries({ predicate: (q) => q.queryKey.includes('policy-status') }));
+    await flush();
+    expect(statusReads(calls)).toHaveLength(2);
+    act(() => engines[0]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('refused it (page domain not allowed).');
+  });
+
+  it('a stream refused while it plays blames no refusal from before: the policy counted none', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let refused: Partial<PolicyStatus['refused']> = {};
+    servePolicy({ code: 'geo-vn', status: () => refusedBy('geo-vn', refused) });
+    const { client } = renderUi(<PlayPanel name="cam1" resolved={under('geo-vn')} status={status()} />);
+    await vi.waitFor(() => expect(engines).toHaveLength(1));
+    fireEvent(video() as HTMLVideoElement, new Event('playing'));
+    // Other viewers are refused meanwhile, and the page reads it.
+    refused = { ip_denied: 9 };
+    await act(() => client.invalidateQueries({ predicate: (q) => q.queryKey.includes('policy-status') }));
+    await flush();
+    act(() => engines[0]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The media server refused this stream (HTTP 403). Its playback policy geo-vn counted no refusal: the viewer may have been kicked, or the token refused.',
+    );
+  });
+
+  it("nothing plays before the policy's counts are read once, and a failed read holds nothing up", async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    let answer: (r: Response) => void = () => {};
+    servePolicy({ code: 'geo', status: () => new Promise<Response>((r) => (answer = r)) });
+    renderUi(<PlayPanel name="cam1" resolved={under('geo')} status={status()} />);
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.getByText(READING_POLICY_TEXT)).toBeInTheDocument();
+    expect(engines).toHaveLength(0);
+    await act(async () => answer(json(500, { error: { code: 'internal', message: 'no' } })));
+    await waitFor(() => expect(engines).toHaveLength(1));
+  });
+
   it('a refused token preview says why and mints nothing more', async () => {
     await signInAs('editor', undefined, { endpoints: ENDPOINTS });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });

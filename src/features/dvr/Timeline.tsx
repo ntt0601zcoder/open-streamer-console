@@ -22,7 +22,7 @@ import { type Served, servedCodecs } from '../play/codecs';
 import { Player } from '../play/Player';
 import { liveBlockedText } from '../play/protocols';
 import { dvrUrl, type Endpoints, mediaHost, playUrls } from '../play/urls';
-import { READING_POLICY, usePlaybackPolicy } from '../play/usePlaybackPolicy';
+import { type PlaybackPolicy, READING_POLICY, usePlaybackPolicy } from '../play/usePlaybackPolicy';
 import { type PlayToken, usePlayToken } from '../play/usePlayToken';
 import { NEEDS_TOKEN, PLAY_PREVIEW, PREVIEW_ENDED } from '../play/usePreviewToken';
 import { ANCHOR_MS, DVR_LIMIT, MAX_DUR_SEC, type Selection, selectionOf, TEXT } from './limits';
@@ -363,8 +363,7 @@ function DvrPreview(p: {
   endpoints: Endpoints;
   pageHttps: boolean;
   onReplay(): void;
-  onRefused(): void;
-  refusal: string | undefined;
+  policy: PlaybackPolicy;
 }) {
   const t = p.token;
   const [failed, setFailed] = useState(false);
@@ -423,9 +422,13 @@ function DvrPreview(p: {
         recorded
         label={`Recording of ${p.name} from ${formatDateTime(new Date(p.sel.from * 1000))}`}
         onFailed={() => setFailed(true)}
-        onPlaying={() => setFailed(false)}
-        onRefused={p.onRefused}
-        refusal={p.refusal}
+        onStart={p.policy.onStart}
+        onPlaying={() => {
+          setFailed(false);
+          p.policy.onPlaying();
+        }}
+        onRefused={p.policy.onRefused}
+        refusal={p.policy.refusal}
       />
       <p className="play-now">
         <span>{failed ? 'Stopped:' : 'Playing'}</span> <code className="dvr-url">{redactUrl(url)}</code>
@@ -684,8 +687,7 @@ export function Timeline({ name }: { name: string }) {
                 run={run}
                 onRun={() => setRun((n) => n + 1)}
                 onStop={() => setRun(0)}
-                onRefused={policy.onRefused}
-                refusal={policy.refusal}
+                policy={policy}
               />
             </div>
           </Card>
@@ -711,8 +713,7 @@ function Stage(p: {
   run: number;
   onRun(): void;
   onStop(): void;
-  onRefused(): void;
-  refusal: string | undefined;
+  policy: PlaybackPolicy;
 }) {
   const blocked = p.blocked;
   if (blocked !== null) {
@@ -755,8 +756,7 @@ function Stage(p: {
           endpoints={p.endpoints}
           pageHttps={p.pageHttps}
           onReplay={p.onRun}
-          onRefused={p.onRefused}
-          refusal={p.refusal}
+          policy={p.policy}
         />
       )}
     </>
