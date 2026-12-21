@@ -19,6 +19,7 @@ async function pressed(answer: Response | null) {
   const ui = renderUi(<DeletePolicy policy={policy('geo-vn')} etag={'"p7"'} onDone={onDone} />, {
     path: '/policies/geo-vn',
   });
+  const invalidated = vi.spyOn(ui.client, 'invalidateQueries');
   const dlg = () => screen.getByRole('dialog', { name: 'Delete policy geo-vn?' });
   expect(dlg()).toHaveTextContent(
     'This cannot be undone. A stream or template that names it must stop naming it first.',
@@ -26,7 +27,7 @@ async function pressed(answer: Response | null) {
   const go = within(dlg()).getByRole('button', { name: 'Delete' });
   expect(go).toHaveClass('btn-danger');
   await user.click(go);
-  return { user, srv, onDone, dlg, ...ui };
+  return { user, srv, onDone, dlg, invalidated, ...ui };
 }
 
 describe('DeletePolicy', () => {
@@ -92,8 +93,12 @@ describe('DeletePolicy', () => {
   });
 
   it('404: it was already deleted', async () => {
-    const { history, onDone } = await pressed(refusal(404, 'not_found', 'no such policy'));
+    const { history, onDone, invalidated } = await pressed(refusal(404, 'not_found', 'no such policy'));
     expect(await screen.findByText('Policy geo-vn was already deleted.')).toBeInTheDocument();
+    // The list forgets it now, not at its next read.
+    expect(invalidated.mock.calls.map((c) => c[0]?.queryKey?.slice(2))).toEqual(
+      expect.arrayContaining([['policies'], ['policy', 'geo-vn'], ['policy-status', 'geo-vn']]),
+    );
     expect(history.at(-1)).toBe('/policies');
     expect(onDone).toHaveBeenCalledTimes(1);
   });

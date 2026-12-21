@@ -464,6 +464,20 @@ describe('attention', () => {
       expect(items).toEqual([]);
     });
 
+    it("a policy label that holds a URL's credentials is redacted in the line", () => {
+      const code = 'rtmp://u:secret@h/x';
+      const items = attention({
+        ...quietStreams,
+        metrics: {
+          before: refused([code, 'geoip_unavailable', 1]),
+          now: refused([code, 'geoip_unavailable', 2]),
+        },
+      });
+      expect(items).toHaveLength(1);
+      expect(items[0]?.text).toMatch(/^Playback policy .* refused 1 play since the last read/);
+      expect(items[0]?.text).not.toContain('secret');
+    });
+
     it('metrics: null, or no metrics at all, adds nothing', () => {
       expect(attention({ ...quietStreams, metrics: null })).toEqual([]);
       expect(attention(quietStreams)).toEqual([]);

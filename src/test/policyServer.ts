@@ -10,10 +10,10 @@ export interface PolicyServer {
   etag: string;
   /** Answers the next DELETE; 204, and the policy gone, without one. */
   deleteAnswer: Response | null;
-  /** Answers each PUT in turn, before one is stored; a stored PUT moves etag on, as a write elsewhere does. */
-  putAnswers: Response[];
-  /** Answers each read of one policy in turn, before the stored one does. */
-  getAnswers: Response[];
+  /** Answers each PUT in turn, before one is stored (a promise holds it open); a stored PUT moves etag on, as a write elsewhere does. */
+  putAnswers: (Response | Promise<Response>)[];
+  /** Answers each read of one policy in turn (a promise holds it open), before the stored one does. */
+  getAnswers: (Response | Promise<Response>)[];
   /** Answers every status read, in place of status; the default without one. */
   statusAnswer: (() => Response) | null;
   /** body is a PUT's JSON. */

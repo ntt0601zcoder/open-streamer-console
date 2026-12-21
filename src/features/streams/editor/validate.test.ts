@@ -547,6 +547,11 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
     expect(validate({ ...raw, transcode: { renditions: copy } }, ctx(raw, res))).toEqual({
       [`${V}.keyframe_interval_sec`]: text,
     });
+    // The copy rung inherited, the interval the stream's own.
+    const resCopy: Stream = { ...raw, transcode: { renditions: copy } };
+    expect(validate({ ...raw, transcode: { video: { keyframe_interval_sec: 2 } } }, ctx(raw, resCopy))).toEqual({
+      [`${V}.keyframe_interval_sec`]: text,
+    });
   });
 
   it('video without a ladder fails, own or inherited; at its off value it passes', () => {
@@ -565,6 +570,8 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
   it('an older server: the video and carriage checks do not run', () => {
     const doc = lad([enc({ codec: 'av1' })], { video: { keyframe_interval_sec: 99 } });
     expect(validate({ ...doc, outputs: { srt: true } }, old)).toEqual({});
+    // AV1's bitrate cap is v2.0.1's too: a hand-typed codec is left to the older server.
+    expect(validate(lad([enc({ codec: 'av1', bitrate_kbps: 100001 })]), old)).toEqual({});
   });
 
   const av1 = (outputs: Stream['outputs']): Stream => ({

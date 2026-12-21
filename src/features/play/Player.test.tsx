@@ -957,6 +957,39 @@ describe('Player', () => {
     expect(onRefused).toHaveBeenCalledTimes(1);
   });
 
+  it('a refusal, then failures that are none until it gives up: the failed state says their reason', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withMse(true);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise<void>(() => {}));
+    const player = (
+      <Player
+        src={{ type: 'httpts', url: TS_URL }}
+        needsToken={false}
+        label="P"
+        bar="live"
+        refusal="Its policy refused it."
+      />
+    );
+    render(player);
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(1));
+    act(() => {
+      fakes.state.mpegts[0]?.emit('error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 403 });
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Its policy refused it.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    // Each engine fails on the connection, which is retried until the budget is spent.
+    for (let i = 1; i < 12 && screen.queryByRole('alert') === null; i++) {
+      await waitFor(() => expect(fakes.state.mpegts).toHaveLength(i + 1));
+      act(() => {
+        fakes.state.mpegts[i]?.emit('error', 'NetworkError', 'Exception', {});
+      });
+      await tick(10_000);
+    }
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/the connection failed/);
+    expect(alert).not.toHaveTextContent('Its policy refused it.');
+  });
+
   it('a playing engine starts the retry waits afresh', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     withMse(true);

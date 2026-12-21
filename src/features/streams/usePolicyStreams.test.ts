@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POLL_MS } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { mockFetch } from '../../test/http';
 import { noRoute, policyServer, refusal } from '../../test/policyServer';
@@ -22,7 +23,10 @@ const settle = () => new Promise((r) => setTimeout(r, 50));
 beforeEach(async () => {
   await signInAs('viewer');
 });
-afterEach(() => signOut('user'));
+afterEach(() => {
+  vi.useRealTimers();
+  signOut('user');
+});
 
 describe('usePolicyStreams', () => {
   const geo = policy('geo');
@@ -74,6 +78,19 @@ describe('usePolicyStreams', () => {
     policyServer({ policies: many.slice(1) });
     const r20 = read();
     await waitFor(() => expect(r20.current).not.toBeNull());
+  });
+
+  it('the list and each status are read again every POLL_MS', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const st = policyServer({ policies: [geo], status: { geo: policyStatus('geo', { streams: ['cam1'] }) } });
+    const r = read();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(r.current?.streams.get('cam1')).toEqual(geo);
+    const lists = () => st.calls.filter((c) => c.path === '/api/v1/policies').length;
+    const statuses = () => st.calls.filter((c) => c.path === '/api/v1/policies/geo/status').length;
+    expect([lists(), statuses()]).toEqual([1, 1]);
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 10));
+    expect([lists(), statuses()]).toEqual([2, 2]);
   });
 
   it('a status that cannot be read: null', async () => {

@@ -515,5 +515,8 @@ describe('Menu placement clamped', () => {
     render(<Clamped />);
     await user.click(switchToggle());
     expect((panelOf() as HTMLElement).style.width).toBe('max-content');
+    // Never wider than the window, less EDGE on each side.
+    // (jsdom writes the calc() as -16px + 100vw.)
+    expect((panelOf() as HTMLElement).style.maxWidth).toMatch(/^calc\((100vw - 16px|-16px \+ 100vw)\)$/);
   });
 });

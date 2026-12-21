@@ -293,6 +293,24 @@ describe('StreamGrid', () => {
     expect(running()).toHaveLength(1);
   });
 
+  it('a press that moves no focus is not left pending: a later Tab into the card is the keyboard', async () => {
+    pointer();
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(404, {}));
+    renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+    const user = userEvent.setup();
+    // A press on the picture: nothing there takes focus.
+    fireEvent.pointerDown(card('cam1').querySelector('.stream-card-media') as HTMLElement);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    await user.tab();
+    expect(within(card('cam1')).getByRole('link', { name: 'cam1' })).toHaveFocus();
+    await waitFor(() => expect(card('cam1')).toHaveAttribute('data-previewing'), { timeout: FOCUS_MS * 3 });
+    await user.hover(card('cam1'));
+    await user.unhover(card('cam1'));
+    await new Promise((r) => setTimeout(r, FOCUS_MS * 1.5));
+    expect(card('cam1')).toHaveAttribute('data-previewing');
+  });
+
   it('a keyboard move after a click hands the card to the keyboard', async () => {
     pointer();
     await signInAs('editor', undefined, { endpoints: ENDPOINTS });

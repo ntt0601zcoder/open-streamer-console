@@ -439,6 +439,14 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(field(1, 'Width (px)')).toHaveFocus();
   });
 
+  it('with the width kept and the height gone, the focus goes to Height', async () => {
+    const { u } = await openRung({ width: 1920, resize_mode: 'crop' });
+    await u.clear(field(1, 'Height (px)'));
+    await u.selectOptions(select(1, 'Fit'), '');
+    expect(has('combobox', 'Fit')).toBe(false);
+    expect(field(1, 'Height (px)')).toHaveFocus();
+  });
+
   it('a stored pad is the default with both sides, and shows as stored once a side goes, so it can be cleared', async () => {
     const { srv, u } = await openRung({ width: 1920, resize_mode: 'pad' });
     expect(select(1, 'Fit')).toHaveValue('');

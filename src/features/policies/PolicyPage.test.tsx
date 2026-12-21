@@ -194,6 +194,20 @@ describe('PolicyPage', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('a first status read that fails: an error in each card, and no claim of a last good read', async () => {
+    await signInAs('viewer');
+    const srv = policyServer({ policies: [policy('geo-vn')] });
+    srv.statusAnswer = () => refusal(500, 'internal', 'the status could not be read');
+    open();
+    expect(await screen.findByRole('region', { name: 'Rules' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    for (const name of ['Used by', 'Refusals'])
+      expect(within(screen.getByRole('region', { name })).getByRole('alert')).toHaveTextContent(
+        'the status could not be read',
+      );
+    expect(screen.queryByText(/last good read/)).toBeNull();
+  });
+
   it('a missing policy says No policy named x', async () => {
     await signInAs('editor');
     policyServer();

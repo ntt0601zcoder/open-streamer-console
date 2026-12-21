@@ -216,6 +216,22 @@ describe('NowCard', () => {
       expect(card().querySelector('.now-ingest--none')).toBeNull();
     });
 
+    it('a rate in the first 10 s shows the rate, not Measuring…', async () => {
+      await signInAs('viewer');
+      renderUi(
+        <NowCard
+          name="cam1"
+          status={at(4500, ago(5_000))}
+          statusAt={Date.now()}
+          statusFailed={false}
+          failed={[]}
+          resolved={RESOLVED}
+        />,
+      );
+      expect(within(ingest()).getByText('4.5 Mbit/s')).toHaveClass('now-figure');
+      expect(ingest()).not.toHaveTextContent('Measuring…');
+    });
+
     it('a running stream whose active input delivers nothing shows an amber dash', async () => {
       await signInAs('viewer');
       renderUi(
@@ -231,6 +247,11 @@ describe('NowCard', () => {
       const dash = within(ingest()).getByText('—');
       expect(dash).toHaveAttribute('title', 'No media from the active input');
       expect(dash.closest('.now-ingest--none')).not.toBeNull();
+      // A screen reader hears the words, not the dash.
+      expect(dash).toHaveAttribute('aria-hidden', 'true');
+      expect(ingest().querySelector('.now-ingest--none .visually-hidden')).toHaveTextContent(
+        'No media from the active input',
+      );
       expect(ingest()).not.toHaveTextContent('Measuring…');
     });
 
@@ -261,7 +282,9 @@ describe('NowCard', () => {
       expect(within(card()).queryByRole('img', { name: /^Ingest bitrate/ })).toBeNull();
       rerender(el(2000, t0 + 5000));
       rerender(el(3000, t0 + 10_000));
-      expect(within(card()).getByRole('img', { name: 'Ingest bitrate, last 3 reads' })).toBeInTheDocument();
+      const spark = within(card()).getByRole('img', { name: 'Ingest bitrate, last 3 reads' });
+      // Green, as the dashboard's ingest card; the viewers line is azure.
+      expect(spark.querySelector('.sparkline-area')).toHaveAttribute('fill', 'var(--tblr-green)');
       // The same read again adds nothing.
       rerender(el(3000, t0 + 10_000));
       expect(within(card()).getByRole('img', { name: 'Ingest bitrate, last 3 reads' })).toBeInTheDocument();

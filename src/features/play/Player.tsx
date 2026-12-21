@@ -399,8 +399,8 @@ export function Player(p: {
   const waiting = !autoStart && !requested;
   const trouble = phase === 'reconnecting' || phase === 'failed';
   const why = wasRefused && p.refusal !== undefined ? p.refusal : reason;
-  const overlay = !pausedHidden && !trouble && (waiting || blocked);
-  const connecting = run && !pausedHidden && !overlay && phase === 'connecting';
+  const playOverlay = !pausedHidden && !trouble && (waiting || blocked);
+  const connecting = run && !pausedHidden && !playOverlay && phase === 'connecting';
   const retryNow = () => {
     refocus.current = true;
     retried.current = true;
@@ -410,7 +410,7 @@ export function Player(p: {
     playing,
     muted,
     // Nothing to pause while it reconnects or has given up: Retry is the action then.
-    showPlay: !overlay && !trouble,
+    showPlay: !playOverlay && !trouble,
     onPlayPause: playPause,
     onMute: toggleMute,
   };
@@ -428,7 +428,7 @@ export function Player(p: {
           // A live or DVR source keeps its own bar: no "Show controls" to bring the browser's seek bar back.
           onContextMenu={bar === 'native' ? undefined : (e) => e.preventDefault()}
         />
-        {overlay && (
+        {playOverlay && (
           <button
             type="button"
             className="player-overlay"

@@ -387,6 +387,15 @@ describe('carriageLines', () => {
     ]);
   });
 
+  it('a copy rung is no AV1 rung, whatever codec it names', () => {
+    const doc: Stream = {
+      ...one,
+      transcode: { renditions: [{ label: 'src', copy: true, codec: 'av1' }] },
+      outputs: { httpts: true, hls: true },
+    };
+    expect(carriageLines(doc, ctx(doc))).toEqual({ errors: [], notes: [] });
+  });
+
   it('an unknown effective unit adds nothing', () => {
     const doc: Stream = { ...one, template: 't', transcode: { renditions: [av1] } };
     expect(carriageLines(doc, { isNew: true, base: {}, resolved: undefined })).toEqual({ errors: [], notes: [] });

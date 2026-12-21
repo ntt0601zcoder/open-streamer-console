@@ -18,7 +18,9 @@ const shared = new Map<string, Shared>();
  * Watches el on the page's observer for rootMargin (default '120px 0px':
  * a little before it scrolls into view) and calls onChange with whether it
  * is on screen; returns the unwatch. Without IntersectionObserver it
- * watches nothing.
+ * watches nothing. An element has one watcher: a second watch of el takes
+ * it over (the first's unwatch then does nothing), and gets no entry of
+ * its own until el next crosses the margin.
  */
 export function observeVisible(
   el: Element,

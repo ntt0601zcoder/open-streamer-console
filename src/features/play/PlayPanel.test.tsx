@@ -1469,14 +1469,30 @@ describe('PlayPanel: a playback policy', () => {
 
   it('a policy that cannot be read counts as no token, and reading it again never stops the player', async () => {
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
-    const { calls } = servePolicy({ code: 'geo', document: () => json(404, { error: { code: 'not_found' } }) });
+    // The first read answers at once, a read again only after 80 ms: long enough to render while pending.
+    let first = true;
+    const notFound = () => json(404, { error: { code: 'not_found' } });
+    const { calls } = servePolicy({
+      code: 'geo',
+      document: () => {
+        if (first) {
+          first = false;
+          return notFound();
+        }
+        return new Promise<Response>((r) => setTimeout(() => r(notFound()), 80));
+      },
+    });
     const { client } = renderUi(<PlayPanel name="cam1" resolved={under('geo')} status={status()} />);
     await waitFor(() => expect(engines).toHaveLength(1));
     const reads = () => calls.filter((c) => c.url.endsWith(`${POLICIES}geo`)).length;
     expect(reads()).toBe(1);
     // What config.applied or a window focus does: a failed read starts over as pending.
-    await act(() => client.invalidateQueries());
+    act(() => {
+      void client.invalidateQueries();
+    });
     await waitFor(() => expect(reads()).toBe(2));
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+    expect(screen.queryByText(READING_POLICY_TEXT)).toBeNull();
     expect(engines).toHaveLength(1);
     expect(engines[0]?.destroyed).toBe(false);
   });
