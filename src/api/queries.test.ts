@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -141,12 +141,20 @@ describe('queries', () => {
     expect(shouldRetry(0, new Error('x'))).toBe(false);
   });
 
-  it('usePolicy and usePolicyStatus do not fetch for an empty code', async () => {
+  it("usePolicy('') does not fetch", async () => {
     await signInForTest();
     const { calls } = mockFetch(() => json(200, {}));
-    const { result } = renderHook(() => ({ p: usePolicy(''), s: usePolicyStatus('') }), { wrapper });
-    expect(result.current.p.fetchStatus).toBe('idle');
-    expect(result.current.s.fetchStatus).toBe('idle');
+    const { result } = renderHook(() => usePolicy(''), { wrapper });
+    expect(result.current.fetchStatus).toBe('idle');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toHaveLength(0);
+  });
+
+  it("usePolicyStatus('') does not fetch", async () => {
+    await signInForTest();
+    const { calls } = mockFetch(() => json(200, {}));
+    const { result } = renderHook(() => usePolicyStatus(''), { wrapper });
+    expect(result.current.fetchStatus).toBe('idle');
     await new Promise((r) => setTimeout(r, 20));
     expect(calls).toHaveLength(0);
   });
@@ -216,6 +224,44 @@ describe('queries', () => {
       await waitFor(() => expect(calls).toHaveLength(1));
       expect(result.current).toBe(true);
       unmount();
+    });
+
+    it('the false answer survives a remount and a window focus, with one request', async () => {
+      await signInForTest();
+      const { calls } = mockFetch(() => plain404());
+      const first = renderHook(() => useV201(status('a')), { wrapper });
+      await waitFor(() => expect(first.result.current).toBe(false));
+      first.unmount();
+      const second = renderHook(() => useV201(status('a')), { wrapper });
+      expect(second.result.current).toBe(false);
+      try {
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+        expect(second.result.current).toBe(false);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(second.result.current).toBe(false);
+      } finally {
+        focusManager.setFocused(undefined);
+      }
+      expect(calls).toHaveLength(1);
+      second.unmount();
+    });
+
+    it('sign-out forgets the answer: the next session reads again', async () => {
+      await signInForTest();
+      mockFetch(() => plain404());
+      const first = renderHook(() => useV201(status('a')), { wrapper });
+      await waitFor(() => expect(first.result.current).toBe(false));
+      first.unmount();
+      signOut('user');
+      await signInForTest();
+      const { calls } = mockFetch(() => json(200, { policies: [] }));
+      const { result } = renderHook(() => ({ list: usePolicies(), v: useV201(status('a')) }), { wrapper });
+      await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+      expect(result.current.v).toBe(true);
+      expect(calls).toHaveLength(1);
     });
 
     it('two callers make one request', async () => {

@@ -83,7 +83,8 @@ function rateText(kbps: number | undefined, target?: number): string | null {
   return unitOf(a) === unitOf(b) ? `${numberOf(a)} of ${b}` : `${a} of ${b}`;
 }
 
-const join = (parts: readonly (string | null)[]) => parts.filter((p): p is string => p !== null).join(SEP);
+/** The known parts joined by SEP; a null or empty part (an empty codec or label) is left out. */
+const join = (parts: readonly (string | null)[]) => parts.filter((p): p is string => p !== null && p !== '').join(SEP);
 
 /** A track's line: "H.264 · 1920×1080 · 29.97 fps · 4.5 Mbit/s", "AAC · 48 kHz · 2 ch · 128 kbit/s"; unknown parts are left out. */
 export function trackLine(t: TrackStat): string {

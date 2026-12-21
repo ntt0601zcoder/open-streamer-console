@@ -78,6 +78,17 @@ describe('stats', () => {
       trackLine({ track: 1, kind: 'audio', codec: 'aac', channels: 2, sample_rate: 44_100, bitrate_kbps: 128 }),
     ).toBe('AAC · 44.1 kHz · 2 ch · 128 kbit/s');
     expect(trackLine({ track: 0, kind: 'video', codec: 'av1' })).toBe('AV1');
+    expect(
+      trackLine({ track: 1, kind: 'audio', codec: 'aac', channels: 1, sample_rate: 22_050, bitrate_kbps: 64 }),
+    ).toBe('AAC · 22.1 kHz · 1 ch · 64 kbit/s');
+  });
+
+  it('an empty codec leaves no empty part and no leading separator', () => {
+    expect(trackLine(trackStat({ codec: '' }))).toBe('1920×1080 · 29.97 fps · 4.5 Mbit/s');
+    expect(trackLine({ track: 1, kind: 'audio', codec: '', sample_rate: 48_000 })).toBe('48 kHz');
+    const r = renditionStat('720p', { speed: null, tracks: [trackStat({ codec: '', width: 1280, height: 720 })] });
+    expect(renditionLine(r).startsWith('720p · 1280×720')).toBe(true);
+    expect(renditionLine({ ...r, label: '' }).startsWith('1280×720')).toBe(true);
   });
 
   it('renditionLine writes a rung with its rate against its target', () => {
