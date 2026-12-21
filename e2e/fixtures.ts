@@ -53,6 +53,12 @@ export const streams = {
   events: () => need('OSC_E2E_EVENTS_STREAM'),
   config: () => need('OSC_E2E_CONFIG_STREAM'),
   runtime: () => maybe('OSC_E2E_RUNTIME_STREAM'),
+  // The v2.0.1 fixtures: undefined on an older server, and ladder and hevc without a transcoder too.
+  switch: () => maybe('OSC_E2E_SWITCH_STREAM'),
+  policy: () => maybe('OSC_E2E_POLICY_STREAM'),
+  reqtok: () => maybe('OSC_E2E_REQTOKEN_STREAM'),
+  ladder: () => maybe('OSC_E2E_LADDER_STREAM'),
+  hevc: () => maybe('OSC_E2E_HEVC_STREAM'),
 };
 
 export interface Creds {

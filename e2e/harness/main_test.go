@@ -4,7 +4,11 @@ import (
 	"crypto/pbkdf2"
 	"crypto/sha256"
 	"encoding/base64"
+	"maps"
 	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -53,7 +57,7 @@ func TestRandText(t *testing.T) {
 func TestConfigTextQuotes(t *testing.T) {
 	users := []user{{name: "e2e-editor", role: "editor", password: "pw-0123456789"}}
 	dirs := map[string]string{"assets": `/tmp/a "b"`, "media": "/tmp/m", "dvr": "/tmp/d"}
-	text, err := configText(users, []string{"http://127.0.0.1:1"}, "secret-0123456789abcdef", "pass-0123456789", "hdr", dirs)
+	text, err := configText(users, []string{"http://127.0.0.1:1"}, "secret-0123456789abcdef", "pass-0123456789", "hdr", dirs, options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +74,155 @@ func TestConfigTextQuotes(t *testing.T) {
 	}
 	if strings.Contains(text, "pw-0123456789") {
 		t.Error("the config holds a password, not its hash")
+	}
+}
+
+// goldenConfig is configText with fixed arguments and opt, each password hash replaced by HASH.
+func goldenConfig(t *testing.T, opt options) string {
+	t.Helper()
+	users := []user{
+		{name: "e2e-editor", role: "editor", password: "pw-0123456789"},
+		{name: "e2e-token", role: "token", password: "pw-9876543210", streams: []string{openStream, protStream}},
+	}
+	dirs := map[string]string{"assets": "/w/assets", "media": "/w/media", "dvr": "/w/dvr"}
+	text, err := configText(users, []string{"http://127.0.0.1:1", "https://127.0.0.1:2"},
+		"secret-0123456789abcdef", "pass-0123456789", "hdr", dirs, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return regexp.MustCompile(`pbkdf2-sha256\$[^"]*`).ReplaceAllString(text, "HASH")
+}
+
+// entry is the lines of the list entry "- <key>: <name>" under the
+// top-level section, dedented; "" without one.
+func entry(text, section, key, name string) string {
+	_, body, ok := strings.Cut("\n"+text, "\n"+section+":\n")
+	if !ok {
+		return ""
+	}
+	var out []string
+	in := false
+	for _, line := range strings.Split(body, "\n") {
+		if line == "" || line[0] != ' ' {
+			break
+		}
+		if strings.HasPrefix(line, "  - ") {
+			in = line == "  - "+key+": "+name
+		}
+		if in {
+			out = append(out, line[2:])
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// TestConfigV201 checks the v2.0.1 fixtures. Without -v201 the config is
+// byte for byte the golden one, made by the writer before it had the flag;
+// with it, the two policies and three streams are added; with a transcoder
+// too, the two ladder streams and server.transcoder.binary.
+func TestConfigV201(t *testing.T) {
+	golden, err := os.ReadFile("testdata/config.golden.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := goldenConfig(t, options{}); got != string(golden) {
+		t.Errorf("without -v201 the config is not today's:\n%s", got)
+	}
+
+	const bin = `/w/ostranscoder-amd64/ostranscoder`
+	plain, ladder := goldenConfig(t, options{v201: true}), goldenConfig(t, options{v201: true, transcoder: bin})
+
+	vod := "- url: \"media://h264_aac.mp4\"\n"
+	oneInput := "  inputs:\n    " + vod
+	always := []struct{ section, key, name, want string }{
+		{"policies", "code", "osc-deny", "- code: osc-deny\n  deny_ips: [\"127.0.0.0/8\", \"::1/128\"]"},
+		{"policies", "code", "osc-require", "- code: osc-require\n  require_token: true"},
+		{"streams", "name", "osc-switch", "- name: osc-switch\n" + oneInput +
+			"    - url: \"media://h264_aac_loop.ts\"\n  outputs:\n    hls: true\n    httpts: true"},
+		{"streams", "name", "osc-policy", "- name: osc-policy\n" + oneInput +
+			"  outputs:\n    hls: true\n    httpts: true\n  playback_policy: osc-deny"},
+		{"streams", "name", "osc-reqtok", "- name: osc-reqtok\n" + oneInput +
+			"  outputs:\n    hls: true\n    httpts: true\n  playback_policy: osc-require"},
+	}
+	for _, text := range []string{plain, ladder} {
+		for _, e := range always {
+			if got := entry(text, e.section, e.key, e.name); got != e.want {
+				t.Errorf("%s %s:\n%s\nwant:\n%s", e.section, e.name, got, e.want)
+			}
+		}
+	}
+
+	for _, no := range []string{"osc-ladder", "osc-hevc", "transcoder:", "transcode:"} {
+		if strings.Contains(plain, no) {
+			t.Errorf("without a transcoder the config holds %s", no)
+		}
+	}
+	if !strings.Contains(ladder, "  transcoder:\n    binary: \""+bin+"\"\n") {
+		t.Error("the config lacks server.transcoder.binary")
+	}
+	out := "\n  outputs:\n    hls: true\n    dash: true\n    httpts: true"
+	for name, want := range map[string]string{
+		"osc-ladder": "- name: osc-ladder\n" + oneInput + "  transcode:\n    renditions:\n" +
+			"      - label: 720p\n        codec: h264\n        height: 720\n        bitrate_kbps: 2500\n" +
+			"      - label: 360p\n        codec: h264\n        profile: main\n        height: 360\n        bitrate_kbps: 800\n" +
+			"    video:\n      keyframe_interval_sec: 2" + out,
+		"osc-hevc": "- name: osc-hevc\n" + oneInput + "  transcode:\n    renditions:\n" +
+			"      - label: 540p\n        codec: h265\n        profile: main\n        encoder: x265\n        preset: ultrafast\n        height: 540\n        bitrate_kbps: 1200\n" +
+			"      - label: 360p\n        codec: h264\n        height: 360\n        bitrate_kbps: 800" + out,
+	} {
+		if got := entry(ladder, "streams", "name", name); got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", name, got, want)
+		}
+	}
+	for text, n := range map[string]int{string(golden): 7, plain: 10, ladder: 12} {
+		_, streams, _ := strings.Cut(text, "\nstreams:\n")
+		if got := strings.Count("\n"+streams, "\n  - name: "); got != n {
+			t.Errorf("%d streams, want %d", got, n)
+		}
+	}
+}
+
+// TestV201Env checks the v2.0.1 names of the env contract: none without
+// -v201, and the ladder streams only with a transcoder.
+func TestV201Env(t *testing.T) {
+	if got := v201Env(options{}); len(got) != 0 {
+		t.Errorf("without -v201: %v", got)
+	}
+	want := map[string]string{
+		"OSC_E2E_V201":            "1",
+		"OSC_E2E_SWITCH_STREAM":   "osc-switch",
+		"OSC_E2E_POLICY_STREAM":   "osc-policy",
+		"OSC_E2E_REQTOKEN_STREAM": "osc-reqtok",
+		"OSC_E2E_DENY_POLICY":     "osc-deny",
+		"OSC_E2E_REQUIRE_POLICY":  "osc-require",
+	}
+	if got := v201Env(options{v201: true}); !maps.Equal(got, want) {
+		t.Errorf("with -v201: %v", got)
+	}
+	want["OSC_E2E_LADDER_STREAM"], want["OSC_E2E_HEVC_STREAM"] = "osc-ladder", "osc-hevc"
+	if got := v201Env(options{v201: true, transcoder: "/w/t"}); !maps.Equal(got, want) {
+		t.Errorf("with -v201 and a transcoder: %v", got)
+	}
+}
+
+// TestMediaFixtures checks the files the media mount holds, and that the
+// server under test has each one (OSV2_SERVER_DIR: a v2.0.1 checkout).
+func TestMediaFixtures(t *testing.T) {
+	if got := mediaFixtures(false); !slices.Equal(got, []string{"h264_aac.mp4"}) {
+		t.Errorf("without -v201: %v", got)
+	}
+	all := mediaFixtures(true)
+	if !slices.Equal(all, []string{"h264_aac.mp4", "h264_aac_loop.ts"}) {
+		t.Errorf("with -v201: %v", all)
+	}
+	server := os.Getenv("OSV2_SERVER_DIR")
+	if server == "" {
+		t.Skip("OSV2_SERVER_DIR is not set: no server checkout to look for the fixtures in")
+	}
+	for _, name := range all {
+		if _, err := os.Stat(filepath.Join(server, "testdata", "fixtures", name)); err != nil {
+			t.Errorf("the server has no fixture %s", name)
+		}
 	}
 }
 
