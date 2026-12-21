@@ -12,6 +12,7 @@ import { restartIdle, stopIdle } from './idleControl';
 import { clearKeptRoute } from './kept';
 import { settleRescues, useLeaveGuardHost } from './leaveGuard';
 import { Nav } from './Nav';
+import { PageBoundary } from './PageBoundary';
 import { Go, GoAfterSignIn, RequireRole, ToLogin } from './RequireRole';
 import { landingFor, matchPath } from './routes';
 import { Settings } from './Settings';
@@ -155,7 +156,7 @@ function Shell({ session }: { session: Session }) {
               )
             ) : (
               <RequireRole key={m.route.path} roles={m.route.roles}>
-                {m.route.render(m.params)}
+                <PageBoundary at={location}>{m.route.render(m.params)}</PageBoundary>
               </RequireRole>
             )}
           </div>

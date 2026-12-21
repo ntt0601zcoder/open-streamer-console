@@ -309,6 +309,23 @@ describe('RowThumb', () => {
     await waitFor(() => expect(again.calls).toHaveLength(1));
   });
 
+  it("a back-off is one server's: the same name on another server is read at once", async () => {
+    await signInAs('viewer');
+    urlApi();
+    const first = mockFetch(notFound);
+    const view = renderUi(<RowThumb name="a" />);
+    show(['a']);
+    await waitFor(() => expect(first.calls).toHaveLength(1));
+    view.unmount();
+    // A sign-in to another server, with no sign-out between: the map is not cleared.
+    await signInAs('viewer', { name: 'Edge', url: 'http://10.0.0.6:8081', sameOrigin: false, kind: 'listed' });
+    const again = mockFetch(notFound);
+    renderUi(<RowThumb name="a" />);
+    show(['a']);
+    await waitFor(() => expect(again.calls).toHaveLength(1));
+    expect(again.calls[0]?.url).toContain('10.0.0.6');
+  });
+
   it('1000 rows create one IntersectionObserver', async () => {
     await signInAs('viewer');
     mockFetch(notFound);

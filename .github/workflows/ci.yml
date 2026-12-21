@@ -160,23 +160,51 @@ jobs:
           OSC_E2E_OSCONSOLE_BIN: .e2e-bin/osconsole
           OSC_E2E_FIXTURES: .e2e-server/testdata/fixtures
         run: npx playwright test
-      # The older-server rule, on the last server without v2.0.1's routes: only its own spec, which skips on the server above.
+
+  # The older-server rule: the console works on server v2.0.0, the last one
+  # without v2.0.1's routes, as console v2.0.0 did. Every Chromium spec but
+  # config and a11y, on the same site. OSC_E2E_OLDER_SERVER makes
+  # older-server.spec.ts fail, not skip, if the server is a newer one; the
+  # specs that need v2.0.1 skip.
+  e2e-older-server:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ntt0601zcoder/open-streamer
           ref: v2.0.0
-          path: .e2e-server-older
-      - name: build openstreamer v2.0.0
+          path: .e2e-server
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site/
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: npm ci
+        run: npm ci --ignore-scripts
+      - name: build openstreamer v2.0.0, osconsole and the harness
         env:
           CGO_ENABLED: "0"
           GOFLAGS: -buildvcs=false
-        run: cd .e2e-server-older && go build -trimpath -o ../.e2e-bin/openstreamer-older ./cmd/openstreamer
-      - name: playwright test (standalone, on server v2.0.0)
+        run: |
+          mkdir -p .e2e-bin
+          (cd .e2e-server && go build -trimpath -o ../.e2e-bin/openstreamer ./cmd/openstreamer)
+          go build -trimpath -o .e2e-bin/osconsole ./cmd/osconsole
+          go build -trimpath -o .e2e-bin/harness ./e2e/harness
+      - name: playwright test --project=main (standalone, on server v2.0.0)
         env:
           OSC_E2E_MODE: standalone
           OSC_E2E_HARNESS: .e2e-bin/harness
-          OSC_E2E_SERVER_BIN: .e2e-bin/openstreamer-older
+          OSC_E2E_SERVER_BIN: .e2e-bin/openstreamer
           OSC_E2E_OSCONSOLE_BIN: .e2e-bin/osconsole
-          OSC_E2E_FIXTURES: .e2e-server-older/testdata/fixtures
+          OSC_E2E_FIXTURES: .e2e-server/testdata/fixtures
           OSC_E2E_OLDER_SERVER: "1"
-        run: npx playwright test --project=main e2e/older-server.spec.ts
+        run: npx playwright test --project=main

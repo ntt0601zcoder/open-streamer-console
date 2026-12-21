@@ -6,6 +6,7 @@ import {
   expect,
   go,
   inputSwitches,
+  maybe,
   menu,
   mode,
   need,
@@ -39,6 +40,26 @@ async function noSeriousViolation(page: Page, what: string): Promise<void> {
 async function unfoldNav(p: Page): Promise<void> {
   const toggler = p.getByRole('button', { name: 'Navigation' });
   if (await toggler.isVisible()) await toggler.click();
+}
+
+/** Serves name's own and resolved documents, both reads of its page, as a disabled stream's. */
+async function disable(p: Page, name: string): Promise<void> {
+  const own = `/api/v1/streams/${name}`;
+  await p.route(
+    (url) => url.pathname === own || url.pathname === `${own}/resolved`,
+    async (route: Route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), disabled: true } });
+    },
+  );
+}
+
+/** Opens the menu of toggle once scrolled to, the scroll's event past: a fixed panel closes on any scroll. */
+async function openFixed(p: Page, toggle: Locator): Promise<void> {
+  await toggle.scrollIntoViewIfNeeded();
+  await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await toggle.click();
 }
 
 type StatusDoc = Record<string, unknown> & { name: string };
@@ -87,6 +108,7 @@ async function relabel(p: Page, path: string, edit: Record<string, (s: StatusDoc
 /**
  * Each page by its route, and what shows once it has loaded; before sets up
  * routes before it is opened, and minWidth is the narrowest viewport that has it.
+ * v201 pages read the v2.0.1 fixtures, and are skipped on an older server.
  */
 const PAGES: {
   name: string;
@@ -95,6 +117,7 @@ const PAGES: {
   open?: (p: Page) => Promise<void>;
   ready: (p: Page) => Locator;
   minWidth?: number;
+  v201?: true;
 }[] = [
   { name: 'the dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
   {
@@ -152,6 +175,13 @@ const PAGES: {
     ready: (p) => p.locator('.sd-meta').getByText('Exhausted'),
   },
   {
+    // Its state is a badge in the muted tone.
+    name: 'a disabled stream page',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => disable(p, streams.open()),
+    ready: (p) => p.locator('.sd-meta .lamp.badge[data-tone="muted"]'),
+  },
+  {
     name: 'the open stream',
     path: () => `/streams/${streams.open()}`,
     ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
@@ -166,17 +196,22 @@ const PAGES: {
     ready: (p) => p.getByRole('button', { name: /^Back to automatic/ }),
   },
   {
+    // The server's own statistics: the media summary, each input's rate in the menu.
+    name: 'a stream page with its media summary, its Switch input menu open',
+    path: () => `/streams/${need('OSC_E2E_SWITCH_STREAM')}`,
+    open: async (p) => {
+      await expect(p.locator('.now-grid .media-summary')).toBeVisible({ timeout: 30_000 });
+      await p.getByRole('button', { name: 'Switch input', exact: true }).click();
+    },
+    ready: (p) => p.locator('.input-switch-menu').getByRole('button', { name: /^Input 2\b/ }),
+    v201: true,
+  },
+  {
     // The compact one, in the list's Input column.
     name: 'the stream list, a Switch input menu open',
     path: () => '/streams',
     before: (p) => serveSwitchable(p, () => ({ active_input: 0, pinned_input: 0 })),
-    // Scrolled to first, its scroll event past: the fixed panel closes on any scroll.
-    open: async (p) => {
-      const toggle = p.getByRole('button', { name: `Switch input of ${streams.open()}` });
-      await toggle.scrollIntoViewIfNeeded();
-      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await toggle.click();
-    },
+    open: (p) => openFixed(p, p.getByRole('button', { name: `Switch input of ${streams.open()}` })),
     ready: (p) => p.getByRole('button', { name: /^Back to automatic/ }),
     minWidth: 1200,
   },
@@ -216,6 +251,34 @@ const PAGES: {
     path: () => `/streams/${streams.edit()}/edit?section=transcoder`,
     open: (p) => p.getByRole('button', { name: 'Add rendition' }).click(),
     ready: (p) => p.getByLabel('Quality preset').first(),
+  },
+  {
+    // A rung whose codec, both sides and encoder show every field of v2.0.1: the profile, the level,
+    // the fit, the frame rate, the B-frames and NVENC's fallback; with them the Video settings.
+    name: 'the stream editor, a rung with every field, and the Video settings',
+    path: () => `/streams/${streams.edit()}/edit?section=transcoder`,
+    open: async (p) => {
+      const card = p.getByRole('region', { name: 'Transcoder' });
+      await card.getByRole('button', { name: 'Add rendition' }).click();
+      await card.getByRole('combobox', { name: 'Codec' }).selectOption('h265');
+      await card.getByRole('combobox', { name: 'Encoder', exact: true }).selectOption('nvenc');
+      await card.getByRole('textbox', { name: 'Width (px)' }).fill('1280');
+      for (const name of ['Profile', 'Level', 'Fit', 'B-frames', 'Deinterlace'])
+        await expect(card.getByRole('combobox', { name, exact: true }), name).toBeVisible();
+      for (const name of ['Frame rate', 'Key frame every'])
+        await expect(card.getByLabel(name, { exact: true }), name).toBeVisible();
+    },
+    ready: (p) => p.getByRole('region', { name: 'Transcoder' }).getByLabel(/^Fail instead of falling back/),
+    v201: true,
+  },
+  {
+    name: 'the stream editor, a playback policy chosen',
+    path: () => `/streams/${streams.edit()}/edit?section=policy`,
+    open: async (p) => {
+      await p.getByRole('combobox', { name: 'Playback policy' }).selectOption(need('OSC_E2E_REQUIRE_POLICY'));
+    },
+    ready: (p) => p.getByRole('link', { name: `Open policy ${need('OSC_E2E_REQUIRE_POLICY')}` }),
+    v201: true,
   },
   {
     // Not confirmed: the page is left with the leave guard's Leave.
@@ -286,6 +349,54 @@ const PAGES: {
     ready: (p) => p.getByRole('table', { name: 'Recorded ranges, newest first' }),
   },
   { name: 'tokens', path: () => '/tokens', ready: (p) => p.getByRole('heading', { level: 2, name: 'Mint a token' }) },
+  {
+    name: 'playback policies',
+    path: () => '/policies',
+    ready: (p) => p.getByRole('table', { name: 'Playback policies' }),
+    v201: true,
+  },
+  {
+    name: "playback policies, the last row's actions open",
+    path: () => '/policies',
+    open: (p) =>
+      openFixed(
+        p,
+        p
+          .getByRole('table', { name: 'Playback policies' })
+          .getByRole('button', { name: /^Actions for / })
+          .last(),
+      ),
+    ready: (p) => p.locator('.pol-actions .dropdown-menu').getByRole('link', { name: 'Edit', exact: true }),
+    v201: true,
+  },
+  {
+    name: "a policy's page",
+    path: () => `/policies/${need('OSC_E2E_DENY_POLICY')}`,
+    ready: (p) => p.getByRole('list', { name: 'Denied addresses' }),
+    v201: true,
+  },
+  {
+    name: 'the policy editor with its error summary',
+    path: () => '/policies/new',
+    open: async (p) => {
+      await p.getByRole('textbox', { name: 'Denied addresses' }).fill('not an address');
+      await p.getByRole('button', { name: 'Create policy' }).click();
+    },
+    ready: (p) => p.getByRole('heading', { name: /problems? to fix before saving$/ }),
+    v201: true,
+  },
+  {
+    // Not confirmed: nothing is made.
+    name: "the policy editor's review",
+    path: () => '/policies/new',
+    open: async (p) => {
+      await p.getByRole('textbox', { name: 'Code' }).fill('osc-a11y');
+      await p.getByRole('textbox', { name: 'Denied addresses' }).fill('10.0.0.0/8');
+      await p.getByRole('button', { name: 'Create policy' }).click();
+    },
+    ready: (p) => p.getByRole('region', { name: 'Review the new policy' }).locator('.diff .cm-editor').first(),
+    v201: true,
+  },
   { name: 'assets', path: () => '/assets', ready: (p) => p.getByRole('table', { name: 'Assets' }) },
   { name: 'the VOD library', path: () => '/vod', ready: (p) => p.getByRole('table', { name: 'VOD mounts' }) },
   {
@@ -401,6 +512,7 @@ test.describe("the open stream's recent events, more than its list shows", () =>
 
 for (const pg of PAGES) {
   test(`axe: ${pg.name}`, async ({ page }, testInfo) => {
+    test.skip(pg.v201 === true && !maybe('OSC_E2E_V201'), 'needs server v2.0.1');
     test.skip(
       (page.viewportSize()?.width ?? 1280) < (pg.minWidth ?? 0),
       "the streams list has its Input column, and so its switch menu, from 1200 px (streams.css); this project checks the stream page's Switch input menu instead",

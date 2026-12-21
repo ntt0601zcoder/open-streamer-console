@@ -103,6 +103,22 @@ describe('observeVisible', () => {
     offC();
   });
 
+  it("a second watch of an element takes it over: the first watch's unwatch leaves it watched", () => {
+    const [a] = two();
+    const first = vi.fn();
+    const second = vi.fn();
+    const offFirst = observeVisible(a, first);
+    const offSecond = observeVisible(a, second);
+    const io = FakeObserver.all[0] as FakeObserver;
+    offFirst();
+    expect(io.targets).toContain(a);
+    io.report([a], true);
+    expect(second).toHaveBeenCalledWith(true);
+    expect(first).not.toHaveBeenCalled();
+    offSecond();
+    expect(io.disconnected).toBe(1);
+  });
+
   it('without IntersectionObserver it watches nothing', () => {
     // biome-ignore lint/suspicious/noExplicitAny: jsdom has none; this test runs without the stub.
     delete (window as any).IntersectionObserver;

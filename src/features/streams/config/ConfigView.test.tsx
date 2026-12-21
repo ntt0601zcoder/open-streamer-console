@@ -1,9 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { signOut } from '../../../api/session';
-import { mockFetch } from '../../../test/http';
+import { json, mockFetch } from '../../../test/http';
 import { noRoute, policyServer, refusal } from '../../../test/policyServer';
 import { renderUi, signInAs } from '../../../test/render';
 import { status } from '../../../test/streams';
@@ -208,6 +208,33 @@ describe('ConfigView', () => {
     expect(card).not.toHaveTextContent('—');
   });
 
+  it('a later read that fails keeps the policies read before', async () => {
+    await signInAs('viewer');
+    let ok = true;
+    const { calls } = mockFetch(() =>
+      ok
+        ? json(200, { policies: [policy('geo', { require_token: true })] })
+        : json(500, { error: { code: 'internal', message: 'no', errors: [] } }),
+    );
+    const { client } = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const card = screen.getByRole('region', { name: 'Playback policy' });
+    expect(await within(card).findByText('Required, server secret')).toBeInTheDocument();
+    ok = false;
+    const before = calls.length;
+    await act(() => client.invalidateQueries());
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .getAll()
+          .some((q) => q.state.status === 'error'),
+      ).toBe(true),
+    );
+    expect(calls.length).toBeGreaterThan(before);
+    expect(card).toHaveTextContent('Required, server secret');
+    expect(card).not.toHaveTextContent('The policies could not be read.');
+  });
+
   it("an older server's Playback policy card says it has none, and marks no source", async () => {
     await signInAs('editor');
     mockFetch(() => noRoute());
@@ -288,7 +315,7 @@ describe('ConfigView', () => {
     expect(screen.getByText('Values as the stream runs them.')).toBeInTheDocument();
   });
 
-  it('recent errors open with the keyboard', async () => {
+  it('recent errors are a native details that the keyboard reaches', async () => {
     await signInAs('viewer');
     const user = userEvent.setup();
     const at = new Date(Date.now() - 3 * 60_000).toISOString();
@@ -319,10 +346,11 @@ describe('ConfigView', () => {
     // Tab reaches the summary: a native <details>, no title-only content.
     for (let n = 0; n < 40 && document.activeElement !== summary; n++) await user.tab();
     expect(summary).toHaveFocus();
-    await user.keyboard('{Enter}');
-    // A browser activates a focused <summary> on Enter with a click; user-event
-    // leaves that to the browser, so the click below stands for it.
-    if (!(summary.parentElement as HTMLDetailsElement).open) await user.click(summary);
+    // A browser opens a focused <summary> of a native <details> on Enter or Space; jsdom does not,
+    // so this proves the element, and a click opens it here.
+    expect(summary.closest('details')).toBeInstanceOf(HTMLDetailsElement);
+    expect(summary.closest('details')?.firstElementChild).toBe(summary);
+    await user.click(summary);
     expect(line).toBeVisible();
     expect(within(table).getByText(/dial rtmp:\/\/xxxxx@h\/app refused$/)).toBeVisible();
     expect(table.innerHTML).not.toContain('secret');

@@ -291,7 +291,8 @@ fieldset {
   color: var(--os-off);
 }
 
-.lamp[data-tone="muted"] {
+/* A badge has its own word colour, below: this one is under 4.5:1 on its tint. */
+.lamp[data-tone="muted"]:not(.badge) {
   color: var(--tblr-secondary-color);
 }
 
@@ -331,7 +332,6 @@ fieldset {
 
 .lamp.badge[data-tone="muted"] {
   --lamp-tone: var(--tblr-secondary-color);
-  --lamp-word: var(--tblr-secondary-color);
 }
 
 /* A plain Tabler badge ("Runtime", a metric's type) draws its word in

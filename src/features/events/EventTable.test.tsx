@@ -187,6 +187,12 @@ describe('EventTable', () => {
     );
     // A reason of a newer server shows as the server names it.
     expect(refused({ reason: 'moon_phase', policy: '' })).toBe('Refused hls play of cam1 from 192.0.2.4: moon_phase');
+    // A URL's credentials in what the server names are never shown.
+    for (const k of ['served', 'policy', 'output', 'remote']) {
+      const line = refused({ [k]: 'rtmp://u:secret@h/x' });
+      expect(line, k).toMatch(/^Refused /);
+      expect(line, k).not.toContain('secret');
+    }
     // Its family is the opt-in one.
     expect(familiesOf(['*']).has('session')).toBe(false);
   });

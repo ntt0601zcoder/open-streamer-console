@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Router } from 'wouter';
 import type { Policy } from '../../api/contract';
 import { signOut } from '../../api/session';
+import { navigateNow, useHashRoute } from '../../app/hashLocation';
 import { LeaveGuardHost } from '../../app/leaveGuard';
 import { MASK } from '../../lib/redact';
 import { mockFetch } from '../../test/http';
@@ -201,6 +203,40 @@ describe('PolicyEditor', () => {
     expect(await screen.findByText('Created policy y.')).toBeInTheDocument();
     expect(puts(srv)).toEqual([{ method: 'PUT', path: '/api/v1/policies/y', ifMatch: null, body: { code: 'y' } }]);
     expect(history.at(-1)).toBe('/policies/y');
+  });
+
+  it('while Save checks the code, the fields take no input', async () => {
+    let answer: (r: Response) => void = () => {};
+    await openNew({ getAnswers: [new Promise<Response>((r) => (answer = r))] });
+    type('Code', 'y');
+    await press('Create policy');
+    const fields = box('Name').closest('[inert]');
+    expect(fields).not.toBeNull();
+    expect(fields).toContainElement(box('Code'));
+    await act(async () => answer(refusal(404, 'not_found', 'no such policy')));
+    await review('Review the new policy');
+  });
+
+  it('a saved policy goes to its page on the app router, with no question', async () => {
+    await signInAs('editor');
+    const srv = policyServer({ policies: [GEO] });
+    // On the app's hash router, whose navigate() goes through the leave gate.
+    navigateNow('/policies/geo-vn/edit');
+    renderUi(
+      <Router hook={useHashRoute}>
+        <PolicyEditor code="geo-vn" />
+        <LeaveGuardHost />
+      </Router>,
+    );
+    await screen.findByRole('textbox', { name: 'Name' });
+    type('Allowed countries', 'vn');
+    await press('Save');
+    await review();
+    await press('Confirm save');
+    await waitFor(() => expect(location.hash).toBe('#/policies/geo-vn'));
+    expect(puts(srv)).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: 'Leave without saving?' })).toBeNull();
+    navigateNow('/');
   });
 
   it('a code taken while the review is open is not replaced', async () => {
@@ -487,6 +523,27 @@ describe('PolicyEditor', () => {
     expect(screen.getByText(back)).toBeInTheDocument();
     await press('Discard changes');
     type('Name', 'new');
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument();
+    expect(screen.queryByText(back)).toBeNull();
+  });
+
+  it('a kept draft that loses to theirs at a 412: what is typed next is a new edit', async () => {
+    const { unmount } = await openEdit();
+    type('Name', 'mine');
+    act(() => signOut('expired'));
+    unmount();
+    const { srv } = await openEdit(GEO, { putAnswers: [refusal(412, 'precondition_failed', 'changed')] });
+    const back = /^Your edits from before you were signed out are back\./;
+    expect(screen.getByText(back)).toBeInTheDocument();
+    await press('Save');
+    await review();
+    srv.policies = [{ ...GEO, name: 'theirs' }];
+    srv.etag = '"p7"';
+    await press('Confirm save');
+    const dlg = await screen.findByRole('dialog', { name: 'Someone saved policy geo-vn after you opened it.' });
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Load theirs' }));
+    await waitFor(() => expect(box('Name')).toHaveValue('theirs'));
+    type('Name', 'theirs2');
     expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument();
     expect(screen.queryByText(back)).toBeNull();
   });
