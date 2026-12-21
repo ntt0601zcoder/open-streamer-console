@@ -68,6 +68,16 @@ describe('the policy card', () => {
     }
   });
 
+  it('policies that could not be read say so, not a dash; a stream with none needs no policies', () => {
+    const p = { list: null, missing: false, failed: true };
+    const v = viewOf('policy', s, live(p), EP);
+    expect(v.rows.map((r) => r.text)).toEqual(['geo']);
+    expect(v.warnings).toEqual(['The policies could not be read.']);
+    expect(viewOf('policy', { name: 'a' }, live(p), EP)).toEqual({
+      rows: [{ path: 'playback_policy', label: 'Policy', text: 'None' }],
+    });
+  });
+
   it("an older server's policy card says it has none", () => {
     expect(viewOf('policy', { name: 'a' }, live({ list: null, missing: true }), EP)).toEqual({
       rows: [],

@@ -350,6 +350,20 @@ test.describe('375 px dialogs', () => {
   }
 });
 
+/** The links of the stream editor's policy section, the long code's wrapped in its card, are at least 24 px tall. */
+test('375 px: the policy section links are targets of 24 px, and a long code wraps', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await servePolicies(page);
+  await go(page, `/streams/${streams.edit()}/edit?section=policy`);
+  const card = page.getByRole('region', { name: 'Playback policy' });
+  await card.getByRole('combobox', { name: 'Playback policy' }).selectOption(LONG_POLICY.code);
+  const open = card.getByRole('link', { name: `Open policy ${LONG_POLICY.code}` });
+  await expect(open).toBeVisible();
+  for (const link of [open, card.getByRole('link', { name: 'Edit policies' })])
+    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
+  await fits(page, 'the policy section');
+});
+
 /**
  * A policy's delete dialogs with the longest code and stream names: the
  * confirm, that it changed, who still names the policy, and the toast once

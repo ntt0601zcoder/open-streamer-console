@@ -43,8 +43,8 @@ type StatusPush = components['schemas']['StatusPush'];
 export interface LiveFacts {
   status: Status | undefined;
   failed: readonly number[];
-  /** The server's playback policies, null until they are read; missing on a server older than v2.0.1. */
-  policies?: { list: readonly Policy[] | null; missing: boolean };
+  /** The server's playback policies, null until they are read; missing on a server older than v2.0.1, failed when the read did. */
+  policies?: { list: readonly Policy[] | null; missing: boolean; failed?: boolean };
 }
 
 export interface ViewRow {
@@ -678,10 +678,12 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
       const code = resolved.playback_policy ?? '';
       const row = leafRow(path, 'Policy', resolved, path, { mono: true });
       if (code === '') return { rows: [row] };
+      const linked = { ...row, link: { href: `/policies/${encodeURIComponent(code)}`, text: code } };
+      if (live.policies?.failed === true) return { rows: [linked], warnings: ['The policies could not be read.'] };
       const p = live.policies?.list?.find((x) => x.code === code);
       return {
         rows: [
-          { ...row, link: { href: `/policies/${encodeURIComponent(code)}`, text: code } },
+          linked,
           { path, label: 'Token', text: p === undefined ? '—' : tokenText(p) },
           { path, label: 'Rules', text: p === undefined ? '—' : redactText(rulesSummary(p)) },
         ],
