@@ -429,6 +429,34 @@ describe('the editor model', { timeout: 20_000 }, () => {
     expect(screen.getByRole('alert')).toHaveTextContent("The form can't show bogus. Fix them here, or save from here.");
   });
 
+  it("Back to the form refuses a rung's v2.0.1 fields on an older server, naming them", async () => {
+    const raw: Stream = {
+      name: 'cam1',
+      inputs: [{ url: 'x' }],
+      transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] },
+    };
+    const typed = {
+      ...raw,
+      transcode: { renditions: [{ label: 'hd', codec: 'av1', height: 720, bitrate_kbps: 2500 }] },
+    };
+    const older = await openEditor({ raw, resolved: raw, old: true });
+    await screen.findByText(/^This server is older than v2\.0\.1: codec, size/);
+    await older.u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+    typeJson(typed as Stream);
+    await older.u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "The form can't show transcode.renditions.0.codec. Fix them here, or save from here.",
+    );
+    older.unmount();
+    signOut('user');
+
+    const { u } = await openEditor({ raw, resolved: raw });
+    await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+    typeJson(typed as Stream);
+    await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect(await screen.findByRole('combobox', { name: 'Codec' })).toHaveValue('av1');
+  });
+
   it('in JSON with no edit, a refetch with a new stored record replaces the text and stays clean', async () => {
     const { srv, u, client } = await openEditor();
     await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));

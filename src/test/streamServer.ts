@@ -35,6 +35,8 @@ export interface FakeServer {
   calls: { method: string; path: string; ifMatch: string | null }[];
   /** Stores a saved body masked, as the server answers it (passphrase, header values, push keys), and resolves it. */
   maskOnSave?: boolean;
+  /** true answers GET /api/v1/policies as a server older than v2.0.1: a plain-text 404. */
+  old?: boolean;
   /** GET /api/v1/assets: the list, or the answer (409 assets_off, a 500). An asset of the list is served as PNG bytes. */
   assets: Asset[] | (() => Response);
 }
@@ -116,6 +118,8 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
         total: list.length,
       });
     }
+    if (path === '/api/v1/policies')
+      return st.old === true ? new Response('404 page not found\n', { status: 404 }) : json(200, { policies: [] });
     if (path === '/api/v1/assets')
       return typeof st.assets === 'function' ? st.assets() : json(200, { assets: st.assets });
     if (path.startsWith('/api/v1/assets/')) {

@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { act, configure, getConfig, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,7 @@ import { json, mockFetch } from '../test/http';
 import { EXPOSITION, ingestExposition, LADDERS } from '../test/metrics';
 import { renderUi, signInAs } from '../test/render';
 import { configStatus, status, webhooks } from '../test/streams';
+import { inputStat, statsStatus } from '../test/v201';
 import { bound, Dashboard, MAX_LOAD, MAX_SHOWN } from './Dashboard';
 
 // The rundown needs four reads (status, config status, webhooks, publishers) before it says
@@ -39,7 +41,7 @@ afterEach(() => {
 });
 
 type Answers = {
-  statuses?: ReturnType<typeof status>[];
+  statuses?: (ReturnType<typeof status> | ReturnType<typeof statsStatus>)[];
   config?: ReturnType<typeof configStatus>;
   hooks?: ReturnType<typeof webhooks>;
   publishers?: number;
@@ -56,6 +58,10 @@ const cardText = (name: string) => {
 
 const metricsText = (body: string) =>
   new Response(body, { status: 200, headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' } });
+
+/** Refetches one read, by its key's tail (keys start with the server and the user: keyOf). */
+const refetchOne = (client: QueryClient, tail: string) =>
+  client.refetchQueries({ predicate: (q) => q.queryKey[2] === tail && q.queryKey.length === 3 });
 
 /** Lets fetches, timers at zero and React settle while fake timers run. */
 async function flush() {
@@ -460,5 +466,77 @@ describe('Dashboard', () => {
       await within(card('Streams running')).findByRole('img', { name: 'Running streams, last 2 reads' }),
     ).toBeInTheDocument();
     expect(within(card('Viewers')).getByRole('img', { name: 'Viewers, last 2 reads' })).toBeInTheDocument();
+  });
+
+  it('with input_stats the ingest card sums the active inputs', async () => {
+    await signInAs('viewer');
+    let bytes = 0;
+    const { calls } = serve(() => ({
+      statuses: [
+        statsStatus('a'),
+        statsStatus('b', { input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 2000 })] }),
+        statsStatus('c', { state: 'stopped', input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 3000 })] }),
+      ],
+      // The /metrics counter moves too; the card must not take its rate.
+      metrics: ingestExposition(bytes),
+    }));
+    const { client } = renderUi(<Dashboard />);
+    await screen.findByRole('region', { name: 'Ingest bitrate' });
+    await waitFor(() => expect(cardText('Ingest bitrate')).toEqual(['6.5 Mbit/s', 'From 2 running streams']));
+    expect(within(card('Ingest bitrate')).queryByRole('img')).toBeNull();
+    // A /metrics read adds no point.
+    bytes = 3_750_000;
+    await new Promise((r) => setTimeout(r, 5));
+    await refetchOne(client, 'metrics');
+    await act(async () => {});
+    expect(calls.filter((c) => new URL(c.url).pathname === '/metrics')).toHaveLength(2);
+    expect(within(card('Ingest bitrate')).queryByRole('img')).toBeNull();
+    expect(cardText('Ingest bitrate')).toEqual(['6.5 Mbit/s', 'From 2 running streams']);
+    // A status read adds one.
+    await new Promise((r) => setTimeout(r, 5));
+    await refetchOne(client, 'status');
+    expect(
+      await within(card('Ingest bitrate')).findByRole('img', { name: 'Ingest bitrate, last 2 reads' }),
+    ).toBeInTheDocument();
+  });
+
+  it('one running stream with input_stats is singular', async () => {
+    await signInAs('viewer');
+    serve({ statuses: [statsStatus('a')] });
+    renderUi(<Dashboard />);
+    await screen.findByRole('region', { name: 'Ingest bitrate' });
+    await waitFor(() => expect(cardText('Ingest bitrate')).toEqual(['4.5 Mbit/s', 'From 1 running stream']));
+  });
+
+  it('a policy refusing for want of GeoIP between two /metrics reads needs attention', async () => {
+    await signInAs('viewer');
+    let refused = 3;
+    const geo = () =>
+      [
+        EXPOSITION.replace(/\n$/, ''),
+        '# HELP openstreamer_policy_refused_total Play requests a policy refused, by reason.',
+        '# TYPE openstreamer_policy_refused_total counter',
+        `openstreamer_policy_refused_total{policy="geo-vn",reason="geoip_unavailable"} ${refused}`,
+        '',
+      ].join('\n');
+    serve(() => ({ statuses: [statsStatus('cam1')], metrics: geo() }));
+    const { client } = renderUi(<Dashboard />);
+    expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
+    // The first /metrics read is in: alone, it raises nothing.
+    await waitFor(() => expect(cardText('Transcoders')).toEqual(['0', '0 streams have a ladder']));
+    expect(screen.getByText('All streams are on air.')).toBeInTheDocument();
+    refused = 5;
+    await new Promise((r) => setTimeout(r, 5));
+    await refetchOne(client, 'metrics');
+    expect(await screen.findByRole('heading', { name: 'Needs attention (1)' })).toBeInTheDocument();
+    const [line] = within(screen.getByRole('list', { name: 'Needs attention' })).getAllByRole('listitem');
+    expect(line).toHaveTextContent(
+      'Playback policy geo-vn refused 2 plays since the last read: no GeoIP database is in force (sessions.geoip_db).',
+    );
+    expect(line).toHaveAttribute('data-kind', 'policy');
+    // The next read with no growth clears it.
+    await new Promise((r) => setTimeout(r, 5));
+    await refetchOne(client, 'metrics');
+    expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
   });
 });

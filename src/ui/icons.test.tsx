@@ -27,6 +27,15 @@ describe('icons', () => {
     }
   });
 
+  it('exchange is Tabler arrows-exchange, for the manual input switch', () => {
+    expect(ICON_NAMES).toContain('exchange');
+    const { container } = render(<Icon name="exchange" />);
+    expect([...svgOf(container).querySelectorAll('path')].map((p) => p.getAttribute('d'))).toEqual([
+      'M7 10h14l-4 -4',
+      'M17 14h-14l4 4',
+    ]);
+  });
+
   it('video is Tabler movie, for the track chips', () => {
     expect(ICON_NAMES).toContain('video');
     const { container } = render(<Icon name="video" />);

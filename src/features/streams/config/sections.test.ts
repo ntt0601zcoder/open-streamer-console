@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import schemaText from '../../../api/schema.ts?raw';
-import { streamSchemaPaths } from '../../../test/schemaPaths';
+import { PENDING_SERVER_PATHS, streamSchemaPaths } from '../../../test/schemaPaths';
 import { FIELD_PATHS, SECTIONS, sectionOf } from './sections';
 
 describe('sections', () => {
-  it('FIELD_PATHS is exactly the Stream schema leaf paths', () => {
-    expect(FIELD_PATHS).toHaveLength(44);
-    expect(new Set(FIELD_PATHS).size).toBe(44);
-    expect([...FIELD_PATHS].sort()).toEqual(streamSchemaPaths(schemaText));
+  it('FIELD_PATHS is the Stream schema leaves plus PENDING_SERVER_PATHS, and no pending path is in the schema yet', () => {
+    const schema = streamSchemaPaths(schemaText);
+    expect(FIELD_PATHS).toHaveLength(44 + PENDING_SERVER_PATHS.length);
+    expect(new Set(FIELD_PATHS).size).toBe(FIELD_PATHS.length);
+    expect([...FIELD_PATHS].sort()).toEqual([...schema, ...PENDING_SERVER_PATHS].sort());
+    for (const p of PENDING_SERVER_PATHS) expect(schema).not.toContain(p);
   });
 
   it('the ten sections, in order', () => {

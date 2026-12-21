@@ -9,6 +9,7 @@ import {
   need,
   type OtherEditor,
   serveFeed,
+  serveSwitchable,
   serveWebhooks,
   signIn,
   streams,
@@ -472,6 +473,124 @@ for (const size of WIDTHS) {
     });
   });
 }
+
+/**
+ * The stream page's Switch input menu (the Now card): its panel is clamped
+ * 8 px inside the window, so it never widens the page, not even where the
+ * Now card is the right-hand column with its toggle near the window's
+ * right edge (1200 to 1366 px). It stays in the page, not fixed: a fixed
+ * panel closed when the scroll that brought the toggle into view landed
+ * after the click (768 and 1024 px). The status is served as a v2.0.1
+ * server's (serveSwitchable); nothing is switched.
+ */
+for (const size of [...WIDTHS, { width: 1280, height: 800 }, { width: 1366, height: 768 }]) {
+  test(`${size.width} px: the stream page's Switch input menu stays inside the window`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await serveSwitchable(page);
+    await go(page, `/streams/${streams.open()}`);
+    const toggle = page.getByRole('button', { name: 'Switch input', exact: true });
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+    await toggle.click();
+    const panel = page.locator('.input-switch-menu > .dropdown-menu');
+    const items = panel.locator('.dropdown-item');
+    await expect(items).toHaveCount(2);
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    if (box !== null) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+    }
+    await fits(page, 'the open Switch input menu');
+    // Each item is what is at its centre: nothing covers it.
+    const hit = await items.evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return at !== null && el.contains(at);
+      }),
+    );
+    expect(hit).toEqual([true, true]);
+    // In the page, moved sideways from the toggle's place (unclamped, it overflowed at 1200 to 1366 px).
+    expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe('absolute');
+    await expect(panel).toHaveAttribute('style', /left: -?\d+(\.\d+)?px/);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(toggle).toBeFocused();
+  });
+}
+
+/**
+ * The same menu, left open while a status read lengthens the words beside
+ * it (pinned, 12 switches): its toggle moves right, and the panel is placed
+ * again rather than carried past the window's edge.
+ */
+for (const size of [
+  { width: 1200, height: 800 },
+  { width: 1366, height: 768 },
+  { width: 1440, height: 900 },
+]) {
+  test(`${size.width} px: the open Switch input menu stays inside when its toggle moves`, async ({ page }) => {
+    await page.setViewportSize(size);
+    let grown = false;
+    await serveSwitchable(page, () => ({
+      active_input: 0,
+      pinned_input: grown ? 0 : -1,
+      input_switches: grown ? 12 : 0,
+    }));
+    await go(page, `/streams/${streams.open()}`);
+    const toggle = page.getByRole('button', { name: 'Switch input', exact: true });
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+    await toggle.click();
+    const panel = page.locator('.input-switch-menu > .dropdown-menu');
+    await expect(panel).toBeVisible();
+    grown = true;
+    // With the event feed open a status is read each 30 s only; the tab shown again reads it at once.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+    await expect(page.locator('.now-inputs .input-words')).toHaveText(/pinned · 12 switches/, { timeout: 30_000 });
+    // Open all along: the pin adds Back to automatic.
+    await expect(panel.locator('.dropdown-item')).toHaveCount(3);
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    if (box !== null) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    }
+    await fits(page, 'the Switch input menu after its toggle moved');
+  });
+}
+
+/**
+ * The list's compact menu on a row at the viewport's foot (1200 px, the
+ * narrowest with the Input column): it opens upward, its foot just above
+ * the toggle, inside the viewport.
+ */
+test("1200 px: the list's compact Switch input menu opens upward at the foot", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await serveSwitchable(page, () => ({ active_input: 0, pinned_input: 0 }));
+  await go(page, '/streams');
+  await page.getByRole('searchbox').fill(streams.open());
+  const toggle = page.getByRole('button', { name: `Switch input of ${streams.open()}` });
+  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('tr[data-name]')).toHaveCount(1);
+  const row = await toggle.boundingBox();
+  expect(row).not.toBeNull();
+  if (row === null) return;
+  await page.setViewportSize({ width: 1200, height: Math.ceil(row.y + row.height + 24) });
+  await toggle.click();
+  const panel = page.locator('.input-switch-menu > .dropdown-menu');
+  await expect(panel).toHaveAttribute('data-placement', 'top');
+  await expect(panel.locator('.dropdown-item')).toHaveCount(3);
+  const [p, t] = [await panel.boundingBox(), await toggle.boundingBox()];
+  expect(p).not.toBeNull();
+  expect(t).not.toBeNull();
+  if (p === null || t === null) return;
+  expect(p.y).toBeGreaterThanOrEqual(0);
+  expect(Math.abs(t.y - 2 - (p.y + p.height))).toBeLessThanOrEqual(1);
+  await fits(page, "the list's open Switch input menu");
+});
 
 /**
  * A table's header: while the table fits its card the box does not clip

@@ -1,8 +1,10 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { json, mockFetch, SERVER, signInForTest } from '../test/http';
+import { hangUntilAborted, json, mockFetch, SERVER, signInForTest } from '../test/http';
+import { status } from '../test/streams';
+import { statsStatus } from '../test/v201';
 import { ApiError } from './client';
 import {
   invalidate,
@@ -13,6 +15,9 @@ import {
   useConfig,
   useConfigStatus,
   useDvr,
+  usePolicies,
+  usePolicy,
+  usePolicyStatus,
   useResolved,
   useSession,
   useSessions,
@@ -20,6 +25,7 @@ import {
   useStatuses,
   useStream,
   useStreams,
+  useV201,
   useVodDir,
   useVodMounts,
   useWebhooks,
@@ -133,5 +139,140 @@ describe('queries', () => {
     expect(shouldRetry(0, new ApiError(404, 'not_found', 'x'))).toBe(false);
     expect(shouldRetry(0, new ApiError(0, 'signed-out', 'x'))).toBe(false);
     expect(shouldRetry(0, new Error('x'))).toBe(false);
+  });
+
+  it("usePolicy('') does not fetch", async () => {
+    await signInForTest();
+    const { calls } = mockFetch(() => json(200, {}));
+    const { result } = renderHook(() => usePolicy(''), { wrapper });
+    expect(result.current.fetchStatus).toBe('idle');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toHaveLength(0);
+  });
+
+  it("usePolicyStatus('') does not fetch", async () => {
+    await signInForTest();
+    const { calls } = mockFetch(() => json(200, {}));
+    const { result } = renderHook(() => usePolicyStatus(''), { wrapper });
+    expect(result.current.fetchStatus).toBe('idle');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toHaveLength(0);
+  });
+
+  it("usePolicy('geo-vn') reads /api/v1/policies/geo-vn and keeps its ETag", async () => {
+    await signInForTest();
+    const { calls } = mockFetch(() => json(200, { code: 'geo-vn' }, { ETag: '"p1"' }));
+    const { result } = renderHook(() => usePolicy('geo-vn'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual({ data: { code: 'geo-vn' }, etag: '"p1"' });
+    expect(calls.map((c) => c.url)).toEqual([`${SERVER.url}/api/v1/policies/geo-vn`]);
+  });
+
+  it('usePolicies and usePolicyStatus read their routes', async () => {
+    await signInForTest();
+    const { calls } = mockFetch((url) => json(200, url.endsWith('/status') ? { code: 'a b' } : { policies: [] }));
+    const { result } = renderHook(() => ({ list: usePolicies(), st: usePolicyStatus('a b') }), { wrapper });
+    await waitFor(() => expect(result.current.list.isSuccess && result.current.st.isSuccess).toBe(true));
+    expect(calls.map((c) => c.url.slice(SERVER.url.length)).sort()).toEqual([
+      '/api/v1/policies',
+      '/api/v1/policies/a%20b/status',
+    ]);
+  });
+
+  describe('useV201 is false only for a route the server lacks', () => {
+    const plain404 = () =>
+      new Response('404 page not found\n', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+
+    it('a plain-text 404 on the policies read: false with the older status, true with pinned_input', async () => {
+      await signInForTest();
+      mockFetch(() => plain404());
+      const { result } = renderHook(
+        () => ({ list: usePolicies(), old: useV201(status('a')), none: useV201(), v201: useV201(statsStatus('a')) }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.list.isError).toBe(true));
+      expect(result.current.old).toBe(false);
+      expect(result.current.none).toBe(false);
+      expect(result.current.v201).toBe(true);
+    });
+
+    it('a JSON list: true', async () => {
+      await signInForTest();
+      mockFetch(() => json(200, { policies: [] }));
+      const { result } = renderHook(() => ({ list: usePolicies(), v: useV201(status('a')) }), { wrapper });
+      await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+      expect(result.current.v).toBe(true);
+    });
+
+    it('a 500: true', async () => {
+      await signInForTest();
+      queryClient.setQueryDefaults(keyOf({ server: SERVER, user: 'alice' }, ['policies']), { retry: false });
+      try {
+        mockFetch(() => json(500, { error: { code: 'internal', message: 'x' } }));
+        const { result } = renderHook(() => ({ list: usePolicies(), v: useV201(status('a')) }), { wrapper });
+        await waitFor(() => expect(result.current.list.isError).toBe(true));
+        expect(result.current.v).toBe(true);
+      } finally {
+        queryClient.setQueryDefaults(keyOf({ server: SERVER, user: 'alice' }, ['policies']), {});
+      }
+    });
+
+    it('pending: true', async () => {
+      await signInForTest();
+      const { calls } = mockFetch((_url, init) => hangUntilAborted(init));
+      const { result, unmount } = renderHook(() => useV201(status('a')), { wrapper });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(result.current).toBe(true);
+      unmount();
+    });
+
+    it('the false answer survives a remount and a window focus, with one request', async () => {
+      await signInForTest();
+      const { calls } = mockFetch(() => plain404());
+      const first = renderHook(() => useV201(status('a')), { wrapper });
+      await waitFor(() => expect(first.result.current).toBe(false));
+      first.unmount();
+      const second = renderHook(() => useV201(status('a')), { wrapper });
+      expect(second.result.current).toBe(false);
+      try {
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+        expect(second.result.current).toBe(false);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(second.result.current).toBe(false);
+      } finally {
+        focusManager.setFocused(undefined);
+      }
+      expect(calls).toHaveLength(1);
+      second.unmount();
+    });
+
+    it('sign-out forgets the answer: the next session reads again', async () => {
+      await signInForTest();
+      mockFetch(() => plain404());
+      const first = renderHook(() => useV201(status('a')), { wrapper });
+      await waitFor(() => expect(first.result.current).toBe(false));
+      first.unmount();
+      signOut('user');
+      await signInForTest();
+      const { calls } = mockFetch(() => json(200, { policies: [] }));
+      const { result } = renderHook(() => ({ list: usePolicies(), v: useV201(status('a')) }), { wrapper });
+      await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+      expect(result.current.v).toBe(true);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('two callers make one request', async () => {
+      await signInForTest();
+      const { calls } = mockFetch(() => json(200, { policies: [] }));
+      const { result } = renderHook(() => ({ a: useV201(status('a')), b: useV201(), list: usePolicies() }), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+      expect(result.current.a && result.current.b).toBe(true);
+      expect(calls.map((c) => c.url)).toEqual([`${SERVER.url}/api/v1/policies`]);
+    });
   });
 });

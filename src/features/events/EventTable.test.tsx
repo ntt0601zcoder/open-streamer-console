@@ -111,6 +111,34 @@ describe('EventTable', () => {
         E(1, 'input.switched', { from: -1, to: 1, url: 'udp://x:1' }),
         'Switched to input 1 (the active input was removed)',
       ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'manual' }),
+        'Switched from input 0 to input 1 by hand: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'failover' }),
+        'Switched from input 0 to input 1 after a failure: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 1, to: 0, url: 'udp://x:1', reason: 'failback' }),
+        'Switched from input 1 to input 0 back to a preferred input: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'edit' }),
+        'Switched from input 0 to input 1 after an edit: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'unknown-later' }),
+        'Switched from input 0 to input 1: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: -1, to: 1, url: 'udp://x:1', reason: 'edit' }),
+        'Switched to input 1 (the active input was removed): udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { to: 1, url: 'udp://x:1', reason: 'manual' }),
+        'Switched to input 1 (the active input was removed): udp://x:1',
+      ],
       [E(1, 'transcoder.started', { child: 'thumbnailer', pid: 9, spawns: 3 }), 'Thumbnailer started again (start 3)'],
       [E(1, 'transcoder.exited', { child: 'transcoder', pid: 9, error: 'signal' }), 'Transcoder exited: signal'],
       [

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
-import { type Stream, useAssets } from '../../../api/queries';
+import { type Stream, useAssets, useV201 } from '../../../api/queries';
 import type { Unit } from '../../../lib/x13';
 import { SECTIONS, type SectionId, sectionOf } from '../config/sections';
 import { inheritedUnits, planSave, protectionLost, sameDoc, setUnit, unitValue, writes } from '../inherit';
@@ -192,10 +192,17 @@ function useModel(
     () => (Array.isArray(assetList?.assets) ? new Set(assetList.assets.map((a) => a.name)) : undefined),
     [assetList],
   );
+  // Whether the server takes v2.0.1's fields: the controls and the checks follow it.
+  const v201 = useV201();
   const ctxOf = useCallback(
-    (b: Stream, r: Stream | undefined): CheckContext =>
-      assets === undefined ? { isNew, base: b, resolved: r } : { isNew, base: b, resolved: r, assets },
-    [isNew, assets],
+    (b: Stream, r: Stream | undefined): CheckContext => ({
+      isNew,
+      base: b,
+      resolved: r,
+      v201,
+      ...(assets === undefined ? {} : { assets }),
+    }),
+    [isNew, assets, v201],
   );
   const ctx: CheckContext = useMemo(() => ctxOf(base, resolved), [ctxOf, base, resolved]);
   const inherited = useMemo(
@@ -482,7 +489,7 @@ function useModel(
       focusOn('json');
       return;
     }
-    const gaps = formGaps(p.doc);
+    const gaps = formGaps(p.doc, v201);
     const paths = [...gaps.unknown, ...Object.keys(gaps.types)];
     if (paths.length > 0) {
       setRefusal(`The form can't show ${paths.join(', ')}. Fix them here, or save from here.`);

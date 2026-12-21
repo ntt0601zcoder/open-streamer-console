@@ -68,7 +68,7 @@ export function Streams() {
   const rows = useMemo(
     () =>
       streams.data !== undefined && statuses.data !== undefined
-        ? buildRows(streams.data, statuses.data.streams, (st) => memos.note(st, at), recording)
+        ? buildRows(streams.data, statuses.data.streams, (st) => memos.note(st, at), recording, at)
         : undefined,
     [streams.data, statuses.data, memos, at, recording],
   );
@@ -96,7 +96,7 @@ export function Streams() {
       </PageHeader>
       {error !== null && <ErrorBanner error={error} onRetry={retry} />}
       {rows !== undefined ? (
-        <StreamTable rows={rows} view={view} onView={onView} />
+        <StreamTable rows={rows} statusAt={at} view={view} onView={onView} />
       ) : (
         error === null && <Ghost view={view} />
       )}

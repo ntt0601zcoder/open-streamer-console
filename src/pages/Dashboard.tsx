@@ -4,10 +4,16 @@ import { useConfigStatus, useMetricsText, useSession, useSessions, useStatuses, 
 import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
 import { type Attention, attention } from '../features/dashboard/attention';
-import { bitrate, ingestBytes, ladderCounts, METRICS_POLL_MS } from '../features/dashboard/metricsCards';
+import {
+  bitrate,
+  ingestBytes,
+  ingestFromStatuses,
+  ladderCounts,
+  METRICS_POLL_MS,
+} from '../features/dashboard/metricsCards';
 import { StatCard } from '../features/dashboard/StatCard';
 import { pushPoint } from '../features/dashboard/series';
-import { parseMetrics } from '../features/metrics/parse';
+import { type MetricFamily, parseMetrics } from '../features/metrics/parse';
 import { viewersOf } from '../features/streams/rows';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
@@ -88,6 +94,7 @@ const lastReads = (what: string, points: readonly number[]) => `${what}, last ${
 const TONE: Record<Attention['kind'], 'tally' | 'standby'> = {
   stream: 'tally',
   load: 'tally',
+  policy: 'tally',
   push: 'standby',
   stale: 'standby',
   restart: 'standby',
@@ -95,24 +102,39 @@ const TONE: Record<Attention['kind'], 'tally' | 'standby'> = {
   webhook: 'standby',
 };
 
-/** The series drawn from /status: one point per new read (its dataUpdatedAt). */
+/** The series drawn from /status: one point per new read (its dataUpdatedAt); ingest only from a list with input_stats. */
 interface StatusSeries {
   at: number;
   running: number[];
   viewers: number[];
+  ingest: number[];
 }
 
-/** The series drawn from /metrics: one point per new read; the ingest rate needs the read before. */
+/**
+ * The series drawn from /metrics: one point per new read; the ingest rate
+ * needs the read before, and so does the policy line (families and before:
+ * the parsed families of this read and of the one before).
+ */
 interface MetricSeries {
   at: number;
   last: { at: number; bytes: number } | null;
   rate: number | null;
   ingest: number[];
   transcoders: number[];
+  families: MetricFamily[] | null;
+  before: MetricFamily[] | null;
 }
 
-const NO_STATUS: StatusSeries = { at: 0, running: [], viewers: [] };
-const NO_METRICS: MetricSeries = { at: 0, last: null, rate: null, ingest: [], transcoders: [] };
+const NO_STATUS: StatusSeries = { at: 0, running: [], viewers: [], ingest: [] };
+const NO_METRICS: MetricSeries = {
+  at: 0,
+  last: null,
+  rate: null,
+  ingest: [],
+  transcoders: [],
+  families: null,
+  before: null,
+};
 
 /** A card's value when there is no figure to show: smaller and muted, so it doesn't read as one. */
 const none = (text: string) => <span className="stat-none">{text}</span>;
@@ -125,6 +147,19 @@ interface Shown {
 }
 
 /**
+ * The Ingest bitrate card from /metrics (an older server, whose status has
+ * no input_stats): the byte counter's rate between two reads.
+ */
+function metricsIngest(down: boolean, read: boolean, bytes: number | null, rate: number | null): Shown {
+  if (down) return { value: none('—'), sub: 'Metrics unavailable', spark: false };
+  if (!read) return { value: none('—'), sub: 'Reading metrics…', spark: false };
+  if (bytes === null)
+    return { value: none('Not reported'), sub: "This server doesn't report ingest bytes yet.", spark: false };
+  if (rate === null) return { value: none('—'), sub: 'Measuring: a rate needs two reads, 30 s apart.', spark: true };
+  return { value: formatBitrate(rate), sub: 'Averaged since the read before', spark: true };
+}
+
+/**
  * The dashboard (R-CN15 as amended 2026-12-14): four stat cards (streams
  * running, viewers, ingest bitrate, transcoders) with sparklines, then what
  * needs attention, most severe first. It is made for a wall display left
@@ -133,8 +168,12 @@ interface Shown {
  * - every read is replaced, never appended, when the live feed says
  *   something changed (every 5 s while the feed is down, and only while
  *   the tab is visible);
+ * - the ingest bitrate is the running streams' active input rates when
+ *   the status carries input_stats (v2.0.1), else a rate of /metrics'
+ *   ingest byte counter between two reads;
  * - /metrics, large on a big server, is read on mount, then every
- *   METRICS_POLL_MS, never while the tab is hidden;
+ *   METRICS_POLL_MS, never while the tab is hidden; its last two reads
+ *   also feed the GeoIP policy line;
  * - each sparkline keeps at most SERIES_MAX points, in this component's
  *   state only;
  * - the list shows at most MAX_SHOWN stream lines, and a change in the
@@ -154,6 +193,13 @@ export function Dashboard() {
   const updatedAt = statuses.dataUpdatedAt;
   const ready = statuses.data !== undefined && config.data !== undefined && hooks.data !== undefined;
 
+  // The policy line compares the last two /metrics reads (mSeries, below).
+  const [mSeries, setMSeries] = useState(NO_METRICS);
+  const metricReads = useMemo(
+    () => (mSeries.families === null ? null : { now: mSeries.families, before: mSeries.before }),
+    [mSeries.families, mSeries.before],
+  );
+
   const items = useMemo(
     () =>
       ready
@@ -162,9 +208,10 @@ export function Dashboard() {
             config: config.data,
             webhooks: hooks.data,
             now: new Date(updatedAt),
+            metrics: metricReads,
           })
         : [],
-    [ready, statuses.data, config.data, hooks.data, updatedAt],
+    [ready, statuses.data, config.data, hooks.data, updatedAt, metricReads],
   );
 
   const counts = useMemo(() => {
@@ -176,7 +223,7 @@ export function Dashboard() {
       else if (st.state === 'starting') starting++;
       viewers += viewersOf(st);
     }
-    return { running, starting, viewers };
+    return { running, starting, viewers, ingest: ingestFromStatuses(statuses.data?.streams ?? []) };
   }, [statuses.data]);
 
   // One point per new status read. The updater is pure and keyed on the
@@ -192,6 +239,7 @@ export function Dashboard() {
             at: updatedAt,
             running: pushPoint(s.running, counts.running),
             viewers: pushPoint(s.viewers, counts.viewers),
+            ingest: counts.ingest === null ? s.ingest : pushPoint(s.ingest, counts.ingest),
           },
     );
   }, [hasStatuses, updatedAt, counts]);
@@ -204,9 +252,8 @@ export function Dashboard() {
   const metricsAt = metrics.dataUpdatedAt;
   const bytes = families === null ? null : ingestBytes(families);
   const ladders = useMemo(() => (families === null ? null : ladderCounts(families)), [families]);
-  const [mSeries, setMSeries] = useState(NO_METRICS);
   useEffect(() => {
-    if (ladders === null || metricsAt === 0) return;
+    if (families === null || ladders === null || metricsAt === 0) return;
     setMSeries((s) => {
       if (s.at === metricsAt) return s;
       const next = bytes === null ? null : { at: metricsAt, bytes };
@@ -217,9 +264,11 @@ export function Dashboard() {
         rate,
         ingest: rate === null ? s.ingest : pushPoint(s.ingest, rate),
         transcoders: pushPoint(s.transcoders, ladders.running),
+        families,
+        before: s.families,
       };
     });
-  }, [ladders, bytes, metricsAt]);
+  }, [families, ladders, bytes, metricsAt]);
 
   const n = items.length;
   const view = useMemo(() => bound(items), [items]);
@@ -243,15 +292,16 @@ export function Dashboard() {
 
   // A /metrics read that fails is the two cards' trouble, not the page's: no alert.
   const metricsDown = metrics.error !== null;
-  const ingest: Shown = metricsDown
-    ? { value: none('—'), sub: 'Metrics unavailable', spark: false }
-    : families === null
-      ? { value: none('—'), sub: 'Reading metrics…', spark: false }
-      : bytes === null
-        ? { value: none('Not reported'), sub: "This server doesn't report ingest bytes yet.", spark: false }
-        : mSeries.rate === null
-          ? { value: none('—'), sub: 'Measuring: a rate needs two reads, 30 s apart.', spark: true }
-          : { value: formatBitrate(mSeries.rate), sub: 'Averaged since the read before', spark: true };
+  // A v2.0.1 server's status carries each input's rate: the card reads that, one point per status read.
+  const ingest: Shown & { points: readonly number[] } =
+    counts.ingest !== null
+      ? {
+          value: formatBitrate(counts.ingest),
+          sub: `From ${plural(counts.running, 'running stream', 'running streams')}`,
+          spark: true,
+          points: series.ingest,
+        }
+      : { ...metricsIngest(metricsDown, families !== null, bytes, mSeries.rate), points: mSeries.ingest };
   const transcoders: Shown = metricsDown
     ? { value: none('—'), sub: 'Metrics unavailable', spark: false }
     : ladders === null
@@ -316,7 +366,7 @@ export function Dashboard() {
                 value={ingest.value}
                 sub={ingest.sub}
                 {...(ingest.spark
-                  ? { points: mSeries.ingest, sparkLabel: lastReads('Ingest bitrate', mSeries.ingest) }
+                  ? { points: ingest.points, sparkLabel: lastReads('Ingest bitrate', ingest.points) }
                   : {})}
                 tone="azure"
               />

@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
+import type { SwitchReason } from '../../api/contract';
 import { familyOf, OPT_IN_FAMILIES } from '../../api/events';
 import type { FeedEvent } from '../../api/feedHub';
 import { useSession } from '../../api/queries';
@@ -59,6 +60,19 @@ export function filterOf(families: ReadonlySet<string>): string[] {
 type Data = Record<string, unknown>;
 const str = (d: Data, k: string): string => (typeof d[k] === 'string' ? (d[k] as string) : '');
 const num = (d: Data, k: string): number | undefined => (typeof d[k] === 'number' ? (d[k] as number) : undefined);
+
+/** E: the words of each input.switched reason, after "Switched from input a to input b". */
+export const SWITCH_REASON_TEXT: Record<SwitchReason, string> = {
+  manual: 'by hand',
+  failover: 'after a failure',
+  failback: 'back to a preferred input',
+  edit: 'after an edit',
+};
+
+/** " by hand" for a known reason; nothing for none (an older server) or one this console does not know. */
+function reasonText(reason: string): string {
+  return Object.hasOwn(SWITCH_REASON_TEXT, reason) ? ` ${SWITCH_REASON_TEXT[reason as SwitchReason]}` : '';
+}
 const err = (d: Data) => {
   const e = str(d, 'error');
   return e === '' ? '' : `: ${redactText(e)}`;
@@ -114,7 +128,7 @@ export function summaryOf(e: FeedEvent): string {
       const to = num(d, 'to') ?? '?';
       return from === undefined || from < 0
         ? `Switched to input ${to} (the active input was removed): ${url(d)}`
-        : `Switched from input ${from} to input ${to}: ${url(d)}`;
+        : `Switched from input ${from} to input ${to}${reasonText(str(d, 'reason'))}: ${url(d)}`;
     }
     case 'input.failed':
       return `Input ${num(d, 'input') ?? '?'} failed${err(d)}`;

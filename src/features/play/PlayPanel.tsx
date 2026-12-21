@@ -1,7 +1,7 @@
-import { type JSX, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Status, Stream } from '../../api/queries';
 import { useSession } from '../../api/queries';
-import { readPrefs } from '../../lib/prefs';
+import { readPrefs, subscribePrefs } from '../../lib/prefs';
 import { MASK, redactUrl } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -18,13 +18,11 @@ import { Player } from './Player';
 import { defaultProtocol, LIVE, type ProtocolId, protocolsFor } from './protocols';
 import { KIND_LABEL, mediaHost, type PlayKind, playUrls, servedOutputs } from './urls';
 import { usePlayToken } from './usePlayToken';
-import { NEEDS_TOKEN, PREVIEW_ENDED } from './usePreviewToken';
+import { NEEDS_TOKEN, PLAY_PREVIEW, PREVIEW_ENDED } from './usePreviewToken';
 import './play.css';
 
-export { NEEDS_TOKEN, PREVIEW_ENDED };
+export { NEEDS_TOKEN, PLAY_PREVIEW, PREVIEW_ENDED };
 
-/** The protected stream's button: it says what the click does before it does it. */
-export const PLAY_PREVIEW = 'Play preview (mints a 15-min token)';
 const ALL_OFF = "Every output of this stream is off, so it doesn't play anywhere.";
 const NO_HTTP = 'This server has no HTTP media listener (server.http.listen), so nothing plays in the page.';
 const NO_URL = "None of this stream's outputs has a listener on this server, so it has no play URL.";
@@ -52,6 +50,8 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   const as = names.includes(chosenName) ? chosenName : (names[0] ?? name);
   const support = useMemo(detectSupport, []);
   const token = usePlayToken(name, needsToken);
+  // Settings' Autoplay previews, heard as it changes (in this tab or another).
+  const autoplay = useSyncExternalStore(subscribePrefs, () => readPrefs().autoplay);
   const [chosen, setChosen] = useState<ProtocolId | undefined>(undefined);
   // The DVR tab's last playhead, so Play again after expiry resumes there; any other tab forgets it.
   const dvrPlayhead = useRef<number | null>(null);
@@ -166,7 +166,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
             needsToken={needsToken}
             label={`Preview of ${as}`}
             bar="live"
-            autoStart={token.state === 'open' ? readPrefs().autoplay : true}
+            autoStart={token.state === 'open' ? autoplay : true}
             restartKey={cameUp}
           />
         );

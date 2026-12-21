@@ -354,8 +354,9 @@
   white-space: nowrap;
 }
 
-/* The DVR tab's stage: the player, the caught-up notice over its picture,
-   and the way to older recordings below it. */
+/* The DVR tab's stage: the player, with the caught-up notice over its
+   picture inside the player's stage (so full screen shows it), and the way
+   to older recordings below it. */
 .dvr-play {
   position: relative;
   display: grid;
@@ -363,10 +364,9 @@
 }
 .dvr-caught-up-layer {
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0;
   display: grid;
   place-items: center;
-  aspect-ratio: 16 / 9;
   padding-bottom: 4.5rem;
   pointer-events: none;
 }

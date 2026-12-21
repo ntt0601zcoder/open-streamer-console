@@ -30,6 +30,7 @@ import { CAN_HOVER, isProtected, type PreviewMode, previewMode, previewSource, R
 import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
 import { OUTPUT_LABEL, type StreamRow } from './rows';
+import { IngestRate, LadderChip, QualityChip } from './StatChips';
 import { sameRow } from './same';
 
 /** How long the pointer rests on a card before it plays: a pass across the grid starts nothing. */
@@ -66,8 +67,9 @@ const sameSrc = (a: Source, b: Source) => a === b || (a !== null && b !== null &
 
 /**
  * One card: the thumbnail (and the live preview over it), the name and
- * template, the lamp with Exhausted or Degraded, the last error, the
- * protocol, REC and track chips, and Open, Edit and Preview. A refresh
+ * template, the lamp with Exhausted or Degraded, the active input's rate
+ * (a v2.0.1 server), the last error, the protocol, REC, quality, ladder
+ * and track chips, and Open, Edit and Preview. A refresh
  * with the same values keeps its elements (sameRow).
  */
 const StreamCard = memo(
@@ -79,6 +81,10 @@ const StreamCard = memo(
     const [focus, setFocus] = useState(false);
     // Counts focus moves into and within the card: each one restarts FOCUS_MS.
     const [moves, setMoves] = useState(0);
+    // Whether focus in the card came from a press (true) or the keyboard. pressed marks a pointerdown
+    // whose focus has not come yet: the focus that follows it (same task) is the press's, any other is not.
+    const pointerFocus = useRef(false);
+    const pressed = useRef(false);
     const [onScreen, setOnScreen] = useState(true);
     const playable = src !== null;
     const name = r.name;
@@ -129,12 +135,22 @@ const StreamCard = memo(
         // was filtered out or deleted) may get no mouseenter, depending on how the browser
         // reports the next move; a move within the card is what says it is pointed at.
         onMouseOver={() => setHover(true)}
-        // The pointer leaving stops the card even with focus still in it (a click left it there).
+        // The pointer leaving stops a preview that a click focused; keyboard focus keeps its own.
         onMouseLeave={() => {
           setHover(false);
-          setFocus(false);
+          if (pointerFocus.current) setFocus(false);
+        }}
+        onPointerDown={() => {
+          pointerFocus.current = true;
+          pressed.current = true;
+          // A press that moves no focus (on the picture, or on what already has it) is not left pending.
+          setTimeout(() => {
+            pressed.current = false;
+          }, 0);
         }}
         onFocus={() => {
+          pointerFocus.current = pressed.current;
+          pressed.current = false;
           setFocus(true);
           setMoves((n) => n + 1);
         }}
@@ -162,8 +178,13 @@ const StreamCard = memo(
               {`${formatCount(r.viewers)} ${r.viewers === 1 ? 'viewer' : 'viewers'}`}
             </span>
           </div>
+          <IngestRate status={r.status} measuring={r.measuring} />
           {r.status !== undefined && <LastError status={r.status} now={at} compact />}
-          {(r.outputs.length > 0 || r.recording === true || locked || tracks.length > 0) && (
+          {(r.outputs.length > 0 ||
+            r.recording === true ||
+            locked ||
+            tracks.length > 0 ||
+            (r.status?.renditions?.length ?? 0) > 0) && (
             <div className="st-chips stream-card-chips">
               {r.outputs.map((o) => (
                 <span key={o} className="badge os-chip">
@@ -171,6 +192,8 @@ const StreamCard = memo(
                 </span>
               ))}
               {r.recording === true && <RecChip />}
+              <QualityChip status={r.status} />
+              <LadderChip status={r.status} />
               {locked && (
                 <span className="badge os-chip">
                   <Icon name="lock" />
@@ -236,10 +259,12 @@ const StreamCard = memo(
  * mode); else only after its Preview button is pressed, which is how a
  * touch screen previews: a tap on Preview, never on the card, so a tap on
  * the name still opens the stream. A protected stream never plays here
- * and never mints a token. A preview stops when the pointer or focus
- * leaves, the card scrolls out of view (one IntersectionObserver for the
- * grid), or the tab is hidden; a card still pointed at plays again when the
- * tab is shown. A failed preview is said through the polite region.
+ * and never mints a token. A preview stops when focus leaves, when the
+ * pointer leaves (unless keyboard focus rests in the card: a click's focus
+ * goes with the pointer), when the card scrolls out of view (one
+ * IntersectionObserver for the grid), or when the tab is hidden; a card
+ * still pointed at plays again when the tab is shown. A failed preview is
+ * said through the polite region.
  */
 export function StreamGrid({ rows }: { rows: StreamRow[] }): JSX.Element {
   const can = useCan();

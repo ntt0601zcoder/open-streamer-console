@@ -76,3 +76,17 @@ export function streamSchemaPaths(schemaText: string): string[] {
   };
   return walk('Stream', '', []).sort();
 }
+
+/**
+ * The FIELD_PATHS entries (config/sections.ts) that the server v2.0.1 plans
+ * add and that schema.ts has not got yet. Tasks 11, 13 and 14 append to
+ * it; Task 16 regenerates schema.ts and deletes it.
+ */
+export const PENDING_SERVER_PATHS: readonly string[] = [
+  'transcode.renditions[].codec',
+  'transcode.renditions[].width',
+  'transcode.renditions[].resize_mode',
+  'transcode.renditions[].framerate',
+  'transcode.renditions[].profile',
+  'transcode.renditions[].level',
+];

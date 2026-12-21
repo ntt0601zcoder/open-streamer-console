@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EXPOSITION, ingestExposition, LADDERS } from '../../test/metrics';
+import { status } from '../../test/streams';
+import { inputStat, statsStatus } from '../../test/v201';
 import { parseMetrics } from '../metrics/parse';
-import { bitrate, INGEST_FAMILY, ingestBytes, ladderCounts, METRICS_POLL_MS } from './metricsCards';
+import { bitrate, INGEST_FAMILY, ingestBytes, ingestFromStatuses, ladderCounts, METRICS_POLL_MS } from './metricsCards';
 
 describe('metricsCards', () => {
   it('reads /metrics every 30 s, and the ingest family by its name', () => {
@@ -33,5 +35,23 @@ describe('metricsCards', () => {
 
   it('no frames_in family: 0 of 0', () => {
     expect(ladderCounts(parseMetrics(EXPOSITION))).toEqual({ running: 0, ladders: 0 });
+  });
+
+  it("ingestFromStatuses sums the running streams' active inputs", () => {
+    const list = [
+      statsStatus('a'),
+      statsStatus('b', { input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 2000 })] }),
+      statsStatus('c', { state: 'stopped', input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 3000 })] }),
+    ];
+    expect(ingestFromStatuses(list)).toBe(6_500_000);
+  });
+
+  it('ingestFromStatuses: a running stream with no active input adds nothing', () => {
+    expect(ingestFromStatuses([statsStatus('a'), statsStatus('b', { active_input: -1 })])).toBe(4_500_000);
+  });
+
+  it("ingestFromStatuses: an older server's list, or an empty one, is null", () => {
+    expect(ingestFromStatuses([status('a'), status('b')])).toBeNull();
+    expect(ingestFromStatuses([])).toBeNull();
   });
 });

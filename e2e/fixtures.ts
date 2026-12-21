@@ -505,3 +505,57 @@ export async function serveWebhooks(page: Page): Promise<void> {
     },
   );
 }
+
+/** What serveSwitchable changes further in each running stream's status. */
+type SwitchState = { active_input?: number; pinned_input?: number; input_switches?: number };
+
+/**
+ * Answers GET /api/v1/streams/{name}/status and GET /api/v1/status with the
+ * server's own answer as a v2.0.1 server would give it for each running
+ * stream: pinned_input -1 (automatic) unless the server sent one, a second
+ * input when it has one only, and each input's statistics. That turns on
+ * the Switch input menus on a v2.0.0 server, for their layout and names; no
+ * switch is ever posted. now, read at every answer, changes it further.
+ */
+export async function serveSwitchable(page: Page, now: () => SwitchState = () => ({})): Promise<void> {
+  type Doc = Record<string, unknown> & {
+    state?: string;
+    inputs?: string[];
+    active_input?: number;
+    streams?: Doc[];
+  };
+  const switchable = (body: Doc): Doc => {
+    if (body.state !== 'running') return body;
+    const had = body.inputs ?? [];
+    const inputs = had.length >= 2 ? had : [...had, 'http://127.0.0.1:9/a-backup-input.ts'];
+    const active = now().active_input ?? body.active_input ?? 0;
+    return {
+      pinned_input: -1,
+      input_stats: inputs.map((_, index) => ({
+        index,
+        state: index === active ? 'active' : 'standby',
+        bitrate_kbps: index === active ? 4500 : 1200,
+        errors: [],
+      })),
+      ...body,
+      inputs,
+      ...now(),
+    };
+  };
+  await page.route(
+    (url) => /^\/api\/v1\/(streams\/[^/]+\/)?status$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      try {
+        const res = await route.fetch();
+        const body = (await res.json()) as Doc;
+        const json = body.streams === undefined ? switchable(body) : { ...body, streams: body.streams.map(switchable) };
+        await route.fulfill({ response: res, json });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}

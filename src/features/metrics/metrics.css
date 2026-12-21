@@ -65,6 +65,19 @@
   width: 24ch;
 }
 
+/* The family groups: Tabler's segmented control of toggle buttons; the
+   chosen one is .active and aria-pressed. It wraps on a narrow card rather
+   than widen the page. */
+.mx-toolbar .mx-groups {
+  flex-wrap: wrap;
+}
+
+.mx-groups .mx-group {
+  min-height: 1.75rem;
+  justify-content: center;
+  white-space: nowrap;
+}
+
 .mx-toolbar .toolbar-count {
   font-variant-numeric: tabular-nums;
 }

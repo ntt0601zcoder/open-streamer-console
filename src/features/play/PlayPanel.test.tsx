@@ -365,6 +365,29 @@ describe('PlayPanel', () => {
     expect(document.querySelector('.player-overlay')).toBeNull();
   });
 
+  it('turning Autoplay previews off reaches an open stream page with no new status read', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(() => json(500, {}));
+    const statusReads = () => calls.filter((c) => new URL(c.url).pathname.endsWith('/status')).length;
+    const user = userEvent.setup();
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, dash: true })} status={status()} />);
+    await waitFor(() => expect(engines).toHaveLength(1));
+    expect(document.querySelector('.player-overlay')).toBeNull();
+    const reads = statusReads();
+    act(() => {
+      writePrefs({ ...readPrefs(), autoplay: false });
+    });
+    // The page hears the change at once: the open preview now waits for Play.
+    expect(document.querySelector('.player-overlay')).toHaveAccessibleName('Play');
+    expect(running()).toHaveLength(0);
+    await user.click(screen.getByRole('radio', { name: 'DASH' }));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    // The new Player gets autoStart false: no engine, its Play overlay shows.
+    expect(engines).toHaveLength(1);
+    expect(document.querySelector('.player-overlay')).toHaveAccessibleName('Play');
+    expect(statusReads()).toBe(reads);
+  });
+
   it('Autoplay previews off: a protected preview still starts on its one Play preview click', async () => {
     writePrefs({ ...readPrefs(), autoplay: false });
     await signInAs('editor', undefined, { endpoints: ENDPOINTS });
@@ -968,6 +991,42 @@ describe('PlayPanel: the DVR tab', () => {
     expect(screen.getByRole('radio', { name: 'HLS (fMP4)' })).toHaveFocus();
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it('in full screen, caught up and Go live are drawn inside the full-screen element', async () => {
+    // jsdom has no Fullscreen API: the stage's requestFullscreen is stubbed and records its element.
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    let full: Element | null = null;
+    Object.defineProperty(HTMLDivElement.prototype, 'requestFullscreen', {
+      configurable: true,
+      value(this: HTMLDivElement) {
+        full = this;
+        return Promise.resolve();
+      },
+    });
+    try {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      const n = NOW - 20_000;
+      serveDvr(() => rec(n, 2 * HOUR, true));
+      renderUi(<PlayPanel name="cam1" resolved={dvrStream()} status={status()} />);
+      await chooseDvr();
+      fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+      expect(full).not.toBeNull();
+      await key('End');
+      await flush();
+      timeAt(n);
+      ended();
+      await flush();
+      await flush();
+      const over = document.querySelector('.player-caught-up[role="status"]') as HTMLElement;
+      expect(over).toHaveTextContent('Caught up with the recording.');
+      // Only the full-screen element and what is inside it is drawn in full screen.
+      expect(full).toContainElement(over);
+      expect(full).toContainElement(within(over).getByRole('button', { name: 'Go live' }));
+    } finally {
+      delete (HTMLDivElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
+      delete (document as { fullscreenEnabled?: unknown }).fullscreenEnabled;
+    }
   });
 
   it('switching Live ↔ DVR keeps the player area', async () => {

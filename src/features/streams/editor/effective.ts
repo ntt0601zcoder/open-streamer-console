@@ -20,6 +20,8 @@ export interface CheckContext {
   resolved: Stream | undefined;
   /** The names in Assets, when the list was read; absent when it is off, failed or not read yet. */
   assets?: ReadonlySet<string>;
+  /** false when the server is older than v2.0.1 (useV201): the checks are then v2.0.0's. */
+  v201?: boolean;
 }
 
 export type Effective = { known: true; value: unknown } | { known: false };

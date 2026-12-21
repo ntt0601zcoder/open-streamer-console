@@ -5,7 +5,9 @@ import { signOut } from '../../api/session';
 import { mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
+import { inputStat, statsStatus } from '../../test/v201';
 import { formatDateTime } from '../../ui/format';
+import { inputWords } from './InputDots';
 import { NowCard } from './NowCard';
 
 afterEach(() => {
@@ -172,11 +174,188 @@ describe('NowCard', () => {
     expect(await screen.findByText('No thumbnail yet.')).toBeInTheDocument();
   });
 
+  describe('the Ingest item (a v2.0.1 status)', () => {
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const ingest = () => {
+      const t = within(card()).getByText('Ingest', { selector: '.datagrid-title' });
+      const item = t.closest('.datagrid-item');
+      if (!(item instanceof HTMLElement)) throw new Error('no Ingest item');
+      return item;
+    };
+    const at = (kbps: number, since = ago(60_000)) =>
+      statsStatus('cam1', { since, input_stats: [inputStat(0, { state: 'active', bitrate_kbps: kbps })] });
+
+    it("the Ingest item shows the active input's rate", async () => {
+      await signInAs('viewer');
+      renderUi(
+        <NowCard
+          name="cam1"
+          status={statsStatus('cam1', { since: ago(60_000) })}
+          statusAt={Date.now()}
+          statusFailed={false}
+          failed={[]}
+          resolved={RESOLVED}
+        />,
+      );
+      expect(within(ingest()).getByText('4.5 Mbit/s')).toHaveClass('now-figure');
+    });
+
+    it('a new generation says Measuring…, not an amber dash', async () => {
+      await signInAs('viewer');
+      renderUi(
+        <NowCard
+          name="cam1"
+          status={at(0, ago(5_000))}
+          statusAt={Date.now()}
+          statusFailed={false}
+          failed={[]}
+          resolved={RESOLVED}
+        />,
+      );
+      expect(ingest()).toHaveTextContent('Measuring…');
+      expect(card().querySelector('.now-ingest--none')).toBeNull();
+    });
+
+    it('a running stream whose active input delivers nothing shows an amber dash', async () => {
+      await signInAs('viewer');
+      renderUi(
+        <NowCard
+          name="cam1"
+          status={at(0)}
+          statusAt={Date.now()}
+          statusFailed={false}
+          failed={[]}
+          resolved={RESOLVED}
+        />,
+      );
+      const dash = within(ingest()).getByText('—');
+      expect(dash).toHaveAttribute('title', 'No media from the active input');
+      expect(dash.closest('.now-ingest--none')).not.toBeNull();
+      expect(ingest()).not.toHaveTextContent('Measuring…');
+    });
+
+    it('a stream that is not running shows no dash and no rate', async () => {
+      await signInAs('viewer');
+      renderUi(
+        <NowCard
+          name="cam1"
+          status={statsStatus('cam1', { state: 'no_input', active_input: -1, since: null })}
+          statusAt={Date.now()}
+          statusFailed={false}
+          failed={[]}
+          resolved={RESOLVED}
+        />,
+      );
+      expect(ingest()).toHaveTextContent('No input in use');
+      expect(card().querySelector('.now-ingest--none')).toBeNull();
+      expect(ingest()).not.toHaveTextContent('Measuring…');
+    });
+
+    it('one ingest point per new read', async () => {
+      await signInAs('viewer');
+      const t0 = Date.now();
+      const el = (kbps: number, t: number) => (
+        <NowCard name="cam1" status={at(kbps)} statusAt={t} statusFailed={false} failed={[]} resolved={RESOLVED} />
+      );
+      const { rerender } = renderUi(el(1000, t0));
+      expect(within(card()).queryByRole('img', { name: /^Ingest bitrate/ })).toBeNull();
+      rerender(el(2000, t0 + 5000));
+      rerender(el(3000, t0 + 10_000));
+      expect(within(card()).getByRole('img', { name: 'Ingest bitrate, last 3 reads' })).toBeInTheDocument();
+      // The same read again adds nothing.
+      rerender(el(3000, t0 + 10_000));
+      expect(within(card()).getByRole('img', { name: 'Ingest bitrate, last 3 reads' })).toBeInTheDocument();
+    });
+
+    it('a failed status read marks the ingest line stale, as the viewers line', async () => {
+      await signInAs('viewer');
+      const t0 = Date.now();
+      const el = (kbps: number, t: number, failedRead: boolean) => (
+        <NowCard name="cam1" status={at(kbps)} statusAt={t} statusFailed={failedRead} failed={[]} resolved={RESOLVED} />
+      );
+      const { rerender } = renderUi(el(1000, t0, false));
+      rerender(el(2000, t0 + 5000, false));
+      rerender(el(9000, t0 + 10_000, true));
+      const spark = within(card()).getByRole('img', { name: 'Ingest bitrate, last 2 reads' });
+      const badge = spark.closest('.now-spark')?.querySelector('.now-stale');
+      expect(badge).toHaveTextContent('stale');
+      expect(badge).toHaveAttribute('title', 'The last status read failed: the line stops at the last good read.');
+      rerender(el(3000, t0 + 15_000, false));
+      expect(within(card()).getByRole('img', { name: 'Ingest bitrate, last 3 reads' })).toBeInTheDocument();
+      expect(within(card()).queryByText('stale')).toBeNull();
+    });
+
+    it("the Tracks item becomes v1's media summary", async () => {
+      await signInAs('viewer');
+      renderUi(
+        <NowCard
+          name="cam1"
+          status={statsStatus('cam1', { since: ago(60_000) })}
+          statusAt={Date.now()}
+          statusFailed={false}
+          failed={[]}
+          resolved={RESOLVED}
+        />,
+      );
+      expect(within(card()).getByRole('heading', { name: 'Input media' })).toBeInTheDocument();
+      expect(within(card()).queryByText('Tracks', { selector: '.datagrid-title' })).toBeNull();
+    });
+  });
+
+  it("an older server's status shows no stats", async () => {
+    await signInAs('viewer');
+    const st = status('cam1', {
+      tracks: [
+        { track: 0, kind: 'video', codec: 'h264' },
+        { track: 1, kind: 'audio', codec: 'aac' },
+      ],
+    });
+    renderUi(
+      <NowCard name="cam1" status={st} statusAt={Date.now()} statusFailed={false} failed={[]} resolved={RESOLVED} />,
+    );
+    expect(within(card()).queryByText('Ingest')).toBeNull();
+    expect(within(card()).queryByRole('heading', { name: 'Input media' })).toBeNull();
+    expect(within(card()).getByText('Tracks', { selector: '.datagrid-title' })).toBeInTheDocument();
+    expect([...card().querySelectorAll('.badge.os-chip')].map((c) => c.textContent)).toEqual([
+      'Video H.264',
+      'Audio AAC',
+    ]);
+  });
+
   it('reading its status: a busy note', async () => {
     await signInAs('viewer');
     renderUi(
       <NowCard name="cam1" status={undefined} statusAt={0} statusFailed={false} failed={[]} resolved={RESOLVED} />,
     );
     expect(card()).toHaveTextContent('Reading its status…');
+  });
+
+  it('the Inputs item holds the Switch input menu for an editor', async () => {
+    await signInAs('editor');
+    const st = statsStatus('cam1', { inputs: ['rtmp://a.example/a', 'rtmp://b.example/b'] });
+    const { unmount } = renderUi(
+      <NowCard name="cam1" status={st} statusAt={Date.now()} statusFailed={false} failed={[]} resolved={RESOLVED} />,
+    );
+    const inputs = within(card()).getByText('Inputs', { selector: '.datagrid-title' }).parentElement as HTMLElement;
+    expect(within(inputs).getByRole('button', { name: 'Switch input' })).toBeInTheDocument();
+    unmount();
+    signOut('user');
+    await signInAs('viewer');
+    renderUi(
+      <NowCard name="cam1" status={st} statusAt={Date.now()} statusFailed={false} failed={[]} resolved={RESOLVED} />,
+    );
+    expect(within(card()).queryByRole('button', { name: 'Switch input' })).toBeNull();
+  });
+
+  it('inputWords says pinned', () => {
+    const st = statsStatus('cam1', {
+      inputs: ['rtmp://a', 'rtmp://b', 'rtmp://c'],
+      active_input: 1,
+      pinned_input: 1,
+      input_switches: 4,
+    });
+    expect(inputWords(st, [])).toBe('Input 2 of 3 · pinned · 4 switches');
+    // Pinned to an input not yet in use: not pinned in the words (the menu says Switching…).
+    expect(inputWords({ ...st, active_input: 0 }, [])).toBe('Input 1 of 3 · 4 switches');
   });
 });

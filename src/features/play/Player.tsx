@@ -3,7 +3,7 @@ import { redactText } from '../../lib/redact';
 import { Icon } from '../../ui/icons';
 import { chooseEngine, detectSupport, noEngineText, type PlayType } from './choose';
 import { type Fail, type Handle, startDash, startHls, startHttpTs } from './engines';
-import { LiveBar, PlayControls } from './LiveBar';
+import { FullScreenButton, LiveBar, PlayControls } from './LiveBar';
 import { retryDelay } from './live';
 import { useActiveWhileVisible } from './useVisibility';
 import './play.css';
@@ -76,6 +76,8 @@ export function Player(p: {
   onTime?(wallMs: number): void;
   onEnded?(): void;
   children?: ReactNode;
+  /** Drawn over the picture inside the stage, so full screen shows it too (the DVR tab's caught-up notice). */
+  overlay?: ReactNode;
 }): JSX.Element {
   const { src, needsToken, label, bar = 'native', autoStart = true, recorded = false, restartKey = 0 } = p;
   const support = useMemo(detectSupport, []);
@@ -460,6 +462,7 @@ export function Player(p: {
             </button>
           </div>
         )}
+        {p.overlay}
         {bar === 'live' && (
           <div className="player-bar">
             <LiveBar video={video} stage={stage} level={level} onAir={!trouble} {...controls} />
@@ -469,6 +472,8 @@ export function Player(p: {
           <div className="player-bar">
             <PlayControls {...controls} />
             {p.children}
+            <span className="player-bar-fill" />
+            <FullScreenButton stage={stage} />
           </div>
         )}
       </div>

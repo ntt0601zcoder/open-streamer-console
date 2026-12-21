@@ -40,6 +40,12 @@ follow `vMAJOR.MINOR.PATCH`.
   Reset to template and Advanced (JSON). Header values, the passphrase and
   push stream keys are write-only: a stored one shows as xxxxx and is kept
   unless replaced. New stream uses the same page.
+- **Rendition fields** of Open Streamer v2.0.1 in the editor, the review
+  and the stream page: the codec (H.264, H.265 or AV1) with its own
+  encoders, presets, profiles and levels, the width and how the picture
+  fits when both sides are set, and the frame rate. Changing the codec
+  resets what the new one lacks, and says so. On an older server a
+  rendition keeps the controls it had, with a note.
 - **Stream health.** **Streams** and the stream page show the last error
   with the part it came from and how long ago, restarts and rebuilds,
   uptime, input dots (the active one filled, "Input 2 of 3", the
@@ -168,6 +174,23 @@ follow `vMAJOR.MINOR.PATCH`.
 - **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
   16.4, for Tabler's stylesheet (`color-mix()`, relative colours and
   `:has()`).
+- **The DVR page mints on Play preview.** A protected stream's span no
+  longer mints a token when it starts: an editor presses **Play preview
+  (mints a 15-min token)** once, every span of the visit reuses that token,
+  and **Play again** mints anew only after it expired; **Stop** shows once
+  the span plays. The DVR tab's bar has **Full screen** at its right edge,
+  as the live bar has, and its caught-up notice with **Go live** stays on
+  screen in full screen. Turning **Autoplay previews** off in Settings
+  reaches an open stream page at once.
+- **Thumbnails in the list and the grid** share one on-screen watcher for
+  the whole page, and a stream that has no shot (404) is asked again less
+  often: 2 min, then 4, up to 10, until it has one. The wait outlives a
+  re-render of the row and ends at sign-out.
+- **A grid card that keyboard focus rests in** keeps its preview when the
+  mouse passes over it and away; a card focused by a click still stops when
+  the pointer leaves.
+- **The config editor's subtitle** says the document is as the server
+  sends it, and that what the server masks shows as xxxxx.
 
 ## v2.0.0 (2026-12-14)
 

@@ -247,6 +247,8 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
   });
   const R = 'transcode.renditions';
 
+  const old = { ...ctx(one), v201: false };
+
   it('height 4322 and an odd height fail; 4320 passes', () => {
     expect(validate(lad([enc({ height: 4322 })]), ctx(one))).toEqual({ [`${R}.0.height`]: TEXT.rungHeight });
     expect(validate(lad([enc({ height: 721 })]), ctx(one))).toEqual({ [`${R}.0.height`]: TEXT.rungHeight });
@@ -266,11 +268,11 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
     });
   });
 
-  it('a peak below 0 fails; an encoder other than x264 or nvenc fails', () => {
+  it('a peak below 0 fails; an encoder other than x264 or nvenc fails on an older server', () => {
     expect(validate(lad([enc({ max_bitrate_kbps: -1 })]), ctx(one))).toEqual({
       [`${R}.0.max_bitrate_kbps`]: TEXT.zeroOrMore,
     });
-    expect(validate(lad([enc({ encoder: 'qsv' as 'x264' })]), ctx(one))).toEqual({
+    expect(validate(lad([enc({ encoder: 'qsv' as 'x264' })]), old)).toEqual({
       [`${R}.0.encoder`]: TEXT.encoder,
     });
   });
@@ -388,24 +390,138 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
     expect(wm({ text: 'x', opacity_pct: 101 })).toEqual({ 'transcode.watermark.opacity_pct': TEXT.opacity });
   });
 
-  it('an NVENC preset p8 fails; p7 and empty pass; an x264 preset outside X264_PRESETS warns and passes; veryfast neither warns nor fails', () => {
+  it('an older server: an NVENC preset p8 fails; p7 and empty pass; an unknown x264 preset warns and passes; veryfast and placebo neither warn nor fail', () => {
     const nv = (preset: string) => lad([enc({ encoder: 'nvenc', preset })]);
-    expect(validate(nv('p8'), ctx(one))).toEqual({ [`${R}.0.preset`]: TEXT.nvencPreset });
-    expect(validate(nv('p7'), ctx(one))).toEqual({});
-    expect(validate(nv(''), ctx(one))).toEqual({});
+    expect(validate(nv('p8'), old)).toEqual({ [`${R}.0.preset`]: TEXT.nvencPreset });
+    expect(validate(nv('p7'), old)).toEqual({});
+    expect(validate(nv(''), old)).toEqual({});
     const x = lad([enc({ preset: 'speedy' })]);
-    expect(validate(x, ctx(one))).toEqual({});
-    expect(warnings(x, ctx(one))).toEqual({ [`${R}.0.preset`]: TEXT.x264Preset });
+    expect(validate(x, old)).toEqual({});
+    expect(warnings(x, old)).toEqual({ [`${R}.0.preset`]: TEXT.x264Preset });
     const vf = lad([enc({ encoder: 'x264', preset: 'veryfast' })]);
-    expect(validate(vf, ctx(one))).toEqual({});
-    expect(warnings(vf, ctx(one))).toEqual({});
+    expect(validate(vf, old)).toEqual({});
+    expect(warnings(vf, old)).toEqual({});
+    expect(warnings(lad([enc({ preset: 'placebo' })]), old)).toEqual({});
   });
 
-  it('b_frames 4 fails; -1 and 3 pass', () => {
-    expect(validate(lad([enc({ b_frames: 4 })]), ctx(one))).toEqual({ [`${R}.0.b_frames`]: TEXT.bframes });
-    expect(validate(lad([enc({ b_frames: -2 })]), ctx(one))).toEqual({ [`${R}.0.b_frames`]: TEXT.bframes });
-    expect(validate(lad([enc({ b_frames: -1 })]), ctx(one))).toEqual({});
-    expect(validate(lad([enc({ b_frames: 3 })]), ctx(one))).toEqual({});
+  it('an older server: b_frames 4 fails; -1 and 3 pass', () => {
+    expect(validate(lad([enc({ b_frames: 4 })]), old)).toEqual({ [`${R}.0.b_frames`]: TEXT.bframes });
+    expect(validate(lad([enc({ b_frames: -2 })]), old)).toEqual({ [`${R}.0.b_frames`]: TEXT.bframes });
+    expect(validate(lad([enc({ b_frames: -1 })]), old)).toEqual({});
+    expect(validate(lad([enc({ b_frames: 3 })]), old)).toEqual({});
+  });
+
+  /** The one error of a rung, on its key; none when it passes. */
+  const rungErr = (o: Partial<Rung>, key?: string, text?: string) =>
+    expect(validate(lad([enc(o)]), ctx(one)), JSON.stringify(o)).toEqual(
+      key === undefined ? {} : { [`${R}.0.${key}`]: text },
+    );
+  const X26X = 'ultrafast, superfast, veryfast, faster, fast, medium, slow, slower, veryslow';
+
+  it('codec: h264, h265 and av1', () => {
+    for (const codec of ['', 'h264', 'h265', 'av1'] as const) rungErr({ codec });
+    rungErr({ codec: 'vp9' as 'av1' }, 'codec', 'Choose H.264, H.265 or AV1.');
+  });
+
+  it("encoder: the codec's software encoder or NVENC", () => {
+    rungErr({ encoder: 'x264' });
+    rungErr({ codec: 'h265', encoder: 'x265' });
+    rungErr({ codec: 'av1', encoder: 'svtav1' });
+    rungErr({ codec: 'av1', encoder: 'nvenc' });
+    rungErr({ encoder: 'x265' }, 'encoder', 'H.264 encodes with x264 or NVENC.');
+    // The preset is not judged for an encoder the codec can't run.
+    rungErr({ codec: 'h265', encoder: 'x264', preset: 'p9' }, 'encoder', 'H.265 (HEVC) encodes with x265 or NVENC.');
+    rungErr({ codec: 'av1', encoder: 'x264' }, 'encoder', 'AV1 encodes with SVT-AV1 or NVENC.');
+  });
+
+  it("preset: the encoder's own", () => {
+    rungErr({ preset: 'fast' });
+    rungErr({ codec: 'av1', preset: '13' });
+    rungErr({ codec: 'h265', encoder: 'nvenc', preset: 'p7' });
+    rungErr({ preset: 'placebo' }, 'preset', `x264 takes these presets: ${X26X}.`);
+    rungErr({ codec: 'h265', preset: 'p4' }, 'preset', `x265 takes these presets: ${X26X}.`);
+    rungErr(
+      { codec: 'av1', preset: 'fast' },
+      'preset',
+      'SVT-AV1 takes these presets: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13.',
+    );
+    rungErr({ encoder: 'nvenc', preset: 'p8' }, 'preset', 'NVENC takes these presets: p1, p2, p3, p4, p5, p6, p7.');
+    // It is refused, not warned of.
+    expect(warnings(lad([enc({ preset: 'placebo' })]), ctx(one))).toEqual({});
+  });
+
+  it("profile: the codec's own", () => {
+    rungErr({ profile: 'baseline' });
+    rungErr({ codec: 'h265', profile: 'main10' });
+    rungErr({ profile: 'main10' }, 'profile', 'H.264 takes the profiles high, main, baseline.');
+    rungErr({ codec: 'h265', profile: 'high' }, 'profile', 'H.265 (HEVC) takes the profiles main, main10.');
+  });
+
+  it("level: the codec's own, and none for AV1", () => {
+    rungErr({ level: '4.2' });
+    rungErr({ codec: 'h265', level: '6.2' });
+    rungErr({ level: '6.0' }, 'level', 'H.264 takes the levels 3.0, 3.1, 3.2, 4.0, 4.1, 4.2, 5.0, 5.1, 5.2.');
+    rungErr({ codec: 'av1', level: '5.0' }, 'level', 'AV1 takes no level.');
+  });
+
+  it("width and height: even, from the codec's smallest side to 7680 and 4320; 0 is a side left out", () => {
+    rungErr({ width: 7680, height: 4320 });
+    rungErr({ width: 2, height: 2 });
+    rungErr({ width: 0 });
+    rungErr({ width: 1280, height: 0 });
+    for (const width of [7682, 1281, -2]) rungErr({ width }, 'width', 'An even whole number from 2 to 7680.');
+    rungErr({ codec: 'h265', width: 62 }, 'width', 'An even whole number from 64 to 7680.');
+    rungErr({ codec: 'av1', height: 62 }, 'height', 'An even whole number from 64 to 4320.');
+    rungErr({ height: 4322 }, 'height', 'An even whole number from 2 to 4320.');
+  });
+
+  it('at least one side', () => {
+    rungErr({ height: undefined, width: 1280 });
+    rungErr({ height: undefined }, 'height', 'Set a height, a width, or both.');
+    rungErr({ height: 0, width: 0 }, 'height', 'Set a height, a width, or both.');
+  });
+
+  it('resize_mode only with both sides', () => {
+    rungErr({ width: 1280, resize_mode: 'crop' });
+    rungErr({ resize_mode: 'pad' }, 'resize_mode', 'Choose how it fits only when both width and height are set.');
+  });
+
+  it('framerate: a rate the server takes, from 1 to 120', () => {
+    for (const framerate of ['', '25', '30000/1001', '23.976', '29.97', '59.94', '120']) rungErr({ framerate });
+    for (const framerate of ['0', '30.5', '1/0', 'abc', ' 25'])
+      rungErr(
+        { framerate },
+        'framerate',
+        'A whole number from 1 to 120, N/D such as 30000/1001, or 23.976, 29.97 or 59.94.',
+      );
+    for (const framerate of ['121', '1/2']) rungErr({ framerate }, 'framerate', 'From 1 to 120 frames a second.');
+  });
+
+  it('b_frames: -1 to 3; none for baseline and AV1', () => {
+    for (const b_frames of [-1, 0, 3]) rungErr({ b_frames });
+    for (const b_frames of [-2, 4]) rungErr({ b_frames }, 'b_frames', '-1 to 3.');
+    for (const b_frames of [-1, 0]) rungErr({ b_frames, profile: 'baseline' });
+    rungErr(
+      { b_frames: 2, profile: 'baseline' },
+      'b_frames',
+      'Baseline has no B-frames: choose None or another profile.',
+    );
+    rungErr({ codec: 'av1', b_frames: 0 });
+    for (const b_frames of [-1, 2])
+      rungErr({ codec: 'av1', b_frames }, 'b_frames', 'AV1 takes no B-frames: clear the field.');
+  });
+
+  it('bitrate: AV1 takes at most 100000 kbit/s; the others and the peak have no maximum', () => {
+    rungErr({ codec: 'av1', bitrate_kbps: 100000, max_bitrate_kbps: 200000 });
+    rungErr({ codec: 'av1', bitrate_kbps: 100001 }, 'bitrate_kbps', 'AV1 takes at most 100000 kbit/s.');
+    rungErr({ codec: 'av1', bitrate_kbps: 0 }, 'bitrate_kbps', 'A whole number above 0.');
+    for (const codec of ['h264', 'h265'] as const) rungErr({ codec, bitrate_kbps: 100001 });
+  });
+
+  it('a v2.0.0 ladder (height and bitrate only) passes as before, and an older server still needs the height', () => {
+    const ladder = lad([enc(), enc({ label: 'sd', height: 480, encoder: 'x264' }), { label: 'src', copy: true }]);
+    for (const c of [ctx(one), old]) expect(validate(ladder, c)).toEqual({});
+    expect(validate(lad([enc({ height: undefined })]), old)).toEqual({ [`${R}.0.height`]: TEXT.rungHeight });
   });
 
   it('text of 257 bytes fails; "%Q" fails; a lone "%" at the end fails; a tab fails; "%H:%M %%" passes', () => {

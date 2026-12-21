@@ -749,6 +749,12 @@ fieldset {
   outline-offset: calc(-1 * var(--focus-width));
 }
 
+/* A fixed Menu's panel scrolls when its content outgrows the room, which clips what is drawn
+   outside an item: its focus ring goes inside. */
+.dropdown-menu[data-placement] .dropdown-item:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 /* Toolbars: a filter bar over a list, with an optional action pushed to the end. */
 .toolbar {
   display: flex;

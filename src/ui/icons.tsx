@@ -222,6 +222,13 @@ const ICONS = {
       <path d="M4 17l9 0" />
     </>
   ),
+  // arrows-exchange: the manual input switch (switch is taken by the server switch's switch-horizontal)
+  exchange: (
+    <>
+      <path d="M7 10h14l-4 -4" />
+      <path d="M17 14h-14l4 4" />
+    </>
+  ),
   // chevron-up
   'sort-up': <path d="M6 15l6 -6l6 6" />,
   // chevron-down

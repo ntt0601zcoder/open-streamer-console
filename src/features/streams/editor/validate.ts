@@ -3,6 +3,21 @@ import { MASK } from '../../../lib/redact';
 import { NAME_RULE, validName } from '../actions';
 import { writes } from '../inherit';
 import {
+  CODECS,
+  codecOf,
+  ENCODER_LABEL,
+  encoderLabel,
+  encoderOf,
+  FRAMERATE_RE,
+  framerateFps,
+  knownCodec,
+  MAX_AV1_KBPS,
+  MAX_H,
+  MAX_W,
+  presetsFor,
+  takesEncoder,
+} from './codecs';
+import {
   asciiLower,
   type CheckContext,
   effectiveUnit,
@@ -11,7 +26,7 @@ import {
   storedPushUrls,
 } from './effective';
 import { MAX_HEADERS, MAX_INPUTS, MAX_PIDS, MAX_PUSHES, MAX_RENDITIONS, MAX_TIMEOUT_SEC } from './fields';
-import { X264_PRESETS } from './presets';
+import { SOFTWARE_PRESETS } from './presets';
 
 /**
  * The editor's checks, run at Save and never while typing, on the
@@ -70,10 +85,20 @@ export const TEXT = {
   rungBitrate: 'A whole number above 0.',
   zeroOrMore: 'A whole number, 0 or more.',
   encoder: 'Default (x264), x264 or NVENC.',
-  noFallback: 'Only NVENC falls back to x264: choose NVENC, or turn this off.',
+  noFallback: 'Only NVENC falls back to software: choose NVENC, or turn this off.',
   nvencPreset: 'NVENC presets are p1 to p7, or empty.',
   x264Preset: 'x264 knows ultrafast to placebo; another name fails when the stream runs.',
   bframes: 'B-frames go from none to 3.',
+  codec: 'Choose H.264, H.265 or AV1.',
+  av1Level: 'AV1 takes no level.',
+  av1Bitrate: `AV1 takes at most ${MAX_AV1_KBPS} kbit/s.`,
+  noSize: 'Set a height, a width, or both.',
+  resizeSides: 'Choose how it fits only when both width and height are set.',
+  framerate: 'A whole number from 1 to 120, N/D such as 30000/1001, or 23.976, 29.97 or 59.94.',
+  framerateRange: 'From 1 to 120 frames a second.',
+  bframesRange: '-1 to 3.',
+  baselineBframes: 'Baseline has no B-frames: choose None or another profile.',
+  av1Bframes: 'AV1 takes no B-frames: clear the field.',
   channels: 'The transcoder can encode 1, 2, 6 or 8 channels.',
   audioNoLadder: 'Without a ladder the audio can only be copied. Add a copy rendition to keep the source video.',
   audioTemplate: "The template's audio is encoded: turn Copy the source's audio on.",
@@ -97,6 +122,9 @@ export const TEXT = {
   tzUnknown: "This browser doesn't list that zone. The server checks it when the stream starts.",
 } as const;
 
+/** A rung's width or height, by its codec: "An even whole number from 64 to 7680." */
+export const rungSide = (codec: string | undefined, max: number) =>
+  `An even whole number from ${CODECS[codecOf(codec)].minSide} to ${max}.`;
 /** "{label} is already the label of another rendition." */
 export const labelRepeat = (label: string) => `${label} is already the label of another rendition.`;
 /** R-C5: "{label} copies the source's video and can't carry a watermark." */
@@ -294,8 +322,64 @@ const draws = (w: unknown): boolean =>
 
 const rungs = (v: unknown): Rendition[] => (Array.isArray(v) ? (v as Rendition[]) : []);
 
-/** One rung's own checks (spec.Rendition.validate, then transcode.New's edit-time ranges). */
-function rungChecks(r: Rendition, at: string, set: (k: string, t: string) => void) {
+type SetError = (k: string, t: string) => void;
+
+/** A v2.0.1 rung's checks (spec.Rendition.validate with internal/codecs' table), but its label, bitrates and copy. */
+function codecChecks(r: Rendition, at: string, set: SetError) {
+  const codec = codecOf(r.codec);
+  const c = CODECS[codec];
+  const enc = r.encoder ?? '';
+  // The rest of the table is judged only for a codec that is known, and the preset for an encoder that is.
+  if (!knownCodec(r.codec)) set(`${at}.codec`, TEXT.codec);
+  else {
+    if (!takesEncoder(codec, enc))
+      set(`${at}.encoder`, `${c.label} encodes with ${ENCODER_LABEL[c.software]} or NVENC.`);
+    else {
+      const e = encoderOf(r);
+      const { list } = presetsFor(codec, e);
+      if ((r.preset ?? '') !== '' && !list.includes(r.preset ?? ''))
+        set(`${at}.preset`, `${encoderLabel(e)} takes these presets: ${list.join(', ')}.`);
+    }
+    if ((r.profile ?? '') !== '' && !c.profiles.includes(r.profile ?? ''))
+      set(`${at}.profile`, `${c.label} takes the profiles ${c.profiles.join(', ')}.`);
+    if ((r.level ?? '') !== '' && !c.levels.includes(r.level ?? ''))
+      set(`${at}.level`, c.levels.length === 0 ? TEXT.av1Level : `${c.label} takes the levels ${c.levels.join(', ')}.`);
+  }
+  // 0 is a side left out, as the server reads it.
+  const side = (v: unknown) => v !== undefined && v !== 0;
+  const even = (v: unknown, max: number) => isWhole(v, c.minSide, max) && (v as number) % 2 === 0;
+  if (side(r.width) && !even(r.width, MAX_W)) set(`${at}.width`, rungSide(r.codec, MAX_W));
+  if (side(r.height) && !even(r.height, MAX_H)) set(`${at}.height`, rungSide(r.codec, MAX_H));
+  if (!side(r.width) && !side(r.height)) set(`${at}.height`, TEXT.noSize);
+  if ((r.resize_mode ?? '') !== '' && !(side(r.width) && side(r.height))) set(`${at}.resize_mode`, TEXT.resizeSides);
+  const f = r.framerate ?? '';
+  if (f !== '') {
+    if (!FRAMERATE_RE.test(f)) set(`${at}.framerate`, TEXT.framerate);
+    else if (framerateFps(f) === null) set(`${at}.framerate`, TEXT.framerateRange);
+  }
+  const b = r.b_frames ?? 0;
+  if (!c.bframes) {
+    if (b !== 0) set(`${at}.b_frames`, TEXT.av1Bframes);
+  } else if (!isWhole(b, -1, 3)) set(`${at}.b_frames`, TEXT.bframesRange);
+  else if (b > 0 && codec === 'h264' && r.profile === 'baseline') set(`${at}.b_frames`, TEXT.baselineBframes);
+}
+
+/** A v2.0.0 rung's checks: a height, x264 or NVENC, and NVENC's presets. */
+function oldChecks(r: Rendition, at: string, set: SetError) {
+  const h = r.height;
+  if (!(isWhole(h, 2, MAX_H) && (h as number) % 2 === 0)) set(`${at}.height`, TEXT.rungHeight);
+  const enc: string = r.encoder ?? '';
+  if (enc !== '' && enc !== 'x264' && enc !== 'nvenc') set(`${at}.encoder`, TEXT.encoder);
+  const p = r.preset ?? '';
+  if (enc === 'nvenc' && p !== '' && !/^p[1-7]$/.test(p)) set(`${at}.preset`, TEXT.nvencPreset);
+  if (r.b_frames !== undefined && !isWhole(r.b_frames, -1, 3)) set(`${at}.b_frames`, TEXT.bframes);
+}
+
+/**
+ * One rung's own checks (spec.Rendition.validate, then transcode.New's
+ * edit-time ranges): v201 false runs the older server's only.
+ */
+function rungChecks(r: Rendition, at: string, v201: boolean, set: SetError) {
   const label = typeof r.label === 'string' ? r.label : '';
   if (!validName(label)) set(`${at}.label`, TEXT.rungLabel);
   if (r.copy === true) {
@@ -303,17 +387,14 @@ function rungChecks(r: Rendition, at: string, set: (k: string, t: string) => voi
     if (others.length > 0) set(at, TEXT.copyOnly);
     return;
   }
-  const h = r.height;
-  if (!(isWhole(h, 2, 4320) && (h as number) % 2 === 0)) set(`${at}.height`, TEXT.rungHeight);
+  if (v201) codecChecks(r, at, set);
+  else oldChecks(r, at, set);
   if (!isWhole(r.bitrate_kbps, 1, Number.MAX_SAFE_INTEGER)) set(`${at}.bitrate_kbps`, TEXT.rungBitrate);
+  else if (v201 && r.codec === 'av1' && (r.bitrate_kbps as number) > MAX_AV1_KBPS)
+    set(`${at}.bitrate_kbps`, TEXT.av1Bitrate);
   if (r.max_bitrate_kbps !== undefined && !isWhole(r.max_bitrate_kbps, 0, Number.MAX_SAFE_INTEGER))
     set(`${at}.max_bitrate_kbps`, TEXT.zeroOrMore);
-  const enc = r.encoder ?? '';
-  if (enc !== '' && enc !== 'x264' && enc !== 'nvenc') set(`${at}.encoder`, TEXT.encoder);
-  if (r.no_fallback === true && enc !== 'nvenc') set(`${at}.no_fallback`, TEXT.noFallback);
-  const p = r.preset ?? '';
-  if (enc === 'nvenc' && p !== '' && !/^p[1-7]$/.test(p)) set(`${at}.preset`, TEXT.nvencPreset);
-  if (r.b_frames !== undefined && !isWhole(r.b_frames, -1, 3)) set(`${at}.b_frames`, TEXT.bframes);
+  if (r.no_fallback === true && r.encoder !== 'nvenc') set(`${at}.no_fallback`, TEXT.noFallback);
 }
 
 /** A watermark's own checks (spec.Watermark.validate, then picture.Watermark's edit-time ranges). */
@@ -355,7 +436,7 @@ function transcodeChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: str
   const own = rungs(t?.renditions);
   if (own.length > MAX_RENDITIONS) set(R, TEXT.rungsMany);
   own.forEach((r, i) => {
-    rungChecks(r, `${R}.${i}`, set);
+    rungChecks(r, `${R}.${i}`, ctx.v201 !== false, set);
     const label = r.label ?? '';
     if (validName(label) && own.slice(0, i).some((o) => o.label === label)) set(`${R}.${i}.label`, labelRepeat(label));
   });
@@ -399,10 +480,12 @@ export function knownZone(tz: string): boolean {
 /** The transcoder's warnings: never blocking. */
 function transcodeWarnings(doc: Stream, ctx: CheckContext, out: Record<string, string>) {
   const t = doc.transcode;
-  rungs(t?.renditions).forEach((r, i) => {
+  // An older server takes any x264 preset, and one x264 lacks fails when the stream runs; v2.0.1 refuses it (codecChecks).
+  const x264: readonly string[] = [...SOFTWARE_PRESETS, 'placebo'];
+  rungs(ctx.v201 === false ? t?.renditions : undefined).forEach((r, i) => {
     const enc = r.encoder ?? '';
     const p = r.preset ?? '';
-    if (r.copy !== true && enc !== 'nvenc' && p !== '' && !(X264_PRESETS as readonly string[]).includes(p))
+    if (r.copy !== true && enc !== 'nvenc' && p !== '' && !x264.includes(p))
       out[`transcode.renditions.${i}.preset`] = TEXT.x264Preset;
   });
   const a = t?.audio;
