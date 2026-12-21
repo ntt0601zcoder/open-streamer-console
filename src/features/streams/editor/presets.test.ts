@@ -23,15 +23,16 @@ const rung = (o: Partial<RungRow> = {}): RungRow => ({
 });
 
 describe('presets', () => {
-  it('applyPreset 720p sets 720 and 2500 and keeps the label', () => {
+  it('applyPreset 720p sets 720 and 2500, clears the width and its fit, and keeps the rest', () => {
     const r = applyPreset(rung({ height: '1080', bitrate: '4500' }), '720p');
-    expect(r).toEqual(rung({ height: '720', bitrate: '2500' }));
+    expect(r).toEqual(rung({ height: '720', bitrate: '2500', width: '', resize: '' }));
   });
 
-  it('presetOf is custom when either differs', () => {
-    expect(presetOf(rung({ height: '1080', bitrate: '4500' }))).toBe('1080p');
-    expect(presetOf(rung({ height: '1080', bitrate: '4000' }))).toBe('custom');
-    expect(presetOf(rung({ height: '1078', bitrate: '4500' }))).toBe('custom');
+  it('presetOf is custom when either differs, or a width is set', () => {
+    expect(presetOf(rung({ width: '', height: '1080', bitrate: '4500' }))).toBe('1080p');
+    expect(presetOf(rung({ width: '', height: '1080', bitrate: '4000' }))).toBe('custom');
+    expect(presetOf(rung({ width: '', height: '1078', bitrate: '4500' }))).toBe('custom');
+    expect(presetOf(rung({ width: '1280', height: '1080', bitrate: '4500' }))).toBe('custom');
     expect(presetOf(rung())).toBe('custom');
   });
 

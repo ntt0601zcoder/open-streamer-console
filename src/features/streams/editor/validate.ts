@@ -11,6 +11,7 @@ import {
   FRAMERATE_RE,
   framerateFps,
   knownCodec,
+  MAX_AV1_KBPS,
   MAX_H,
   MAX_W,
   presetsFor,
@@ -90,6 +91,7 @@ export const TEXT = {
   bframes: 'B-frames go from none to 3.',
   codec: 'Choose H.264, H.265 or AV1.',
   av1Level: 'AV1 takes no level.',
+  av1Bitrate: `AV1 takes at most ${MAX_AV1_KBPS} kbit/s.`,
   noSize: 'Set a height, a width, or both.',
   resizeSides: 'Choose how it fits only when both width and height are set.',
   framerate: 'A whole number from 1 to 120, N/D such as 30000/1001, or 23.976, 29.97 or 59.94.',
@@ -388,6 +390,8 @@ function rungChecks(r: Rendition, at: string, v201: boolean, set: SetError) {
   if (v201) codecChecks(r, at, set);
   else oldChecks(r, at, set);
   if (!isWhole(r.bitrate_kbps, 1, Number.MAX_SAFE_INTEGER)) set(`${at}.bitrate_kbps`, TEXT.rungBitrate);
+  else if (v201 && r.codec === 'av1' && (r.bitrate_kbps as number) > MAX_AV1_KBPS)
+    set(`${at}.bitrate_kbps`, TEXT.av1Bitrate);
   if (r.max_bitrate_kbps !== undefined && !isWhole(r.max_bitrate_kbps, 0, Number.MAX_SAFE_INTEGER))
     set(`${at}.max_bitrate_kbps`, TEXT.zeroOrMore);
   if (r.no_fallback === true && r.encoder !== 'nvenc') set(`${at}.no_fallback`, TEXT.noFallback);

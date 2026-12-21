@@ -376,7 +376,7 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(optionTexts(select(1, 'Encoder preset'))[0]).toBe('Default (10)');
     expect(select(1, 'Encoder preset')).toHaveAccessibleDescription('Below 8 is rarely real time.');
     expect(optionTexts(select(1, 'Profile'))).toEqual(['Default (main)', 'Main']);
-    const note = 'Codec changed: encoder, preset, profile and level went back to their defaults.';
+    const note = 'Codec changed: encoder, preset, profile, level and B-frames went back to their defaults.';
     expect(within(rung(1)).getByText(note).closest('[role="status"]')).not.toBeNull();
     // The next edit takes the note away.
     await u.selectOptions(select(1, 'Encoder preset'), '8');
@@ -386,7 +386,7 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [{ ...hd, codec: 'av1', preset: '8' }] });
   });
 
-  it('a codec change names only what went back, and says nothing when all was kept', () => {
+  it('a codec change names only what went back, and says nothing when nothing did', () => {
     const r = (o: Partial<RungRow>) =>
       ({ ...fromDoc({ transcode: { renditions: [hd] } }).renditions?.[0], ...o }) as RungRow;
     const nv = changeCodec(
@@ -398,8 +398,21 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(changeCodec(r({ encoder: 'x264', preset: 'fast', profile: 'high' }), 'h265').note).toBe(
       'Codec changed: encoder and profile went back to their defaults.',
     );
+    expect(changeCodec(r({ encoder: 'x264', preset: 'fast', profile: 'high', level: '4.0' }), 'av1').note).toBe(
+      'Codec changed: encoder, preset, profile and level went back to their defaults.',
+    );
     expect(changeCodec(r({ encoder: 'nvenc' }), 'av1').note).toBeNull();
-    expect(changeCodec(r({ bframes: '2' }), 'av1').row.bframes).toBe('');
+    // Nothing was set, so nothing went back.
+    expect(changeCodec(r({}), 'av1').note).toBeNull();
+    const b = changeCodec(r({ bframes: '2' }), 'av1');
+    expect(b.row.bframes).toBe('');
+    expect(b.note).toBe('Codec changed: B-frames went back to their default.');
+    expect(changeCodec(r({ bframes: '2' }), 'h265').row.bframes).toBe('2');
+  });
+
+  it('a codec change turns off the fallback switch that only NVENC shows', () => {
+    const r = fromDoc({ transcode: { renditions: [{ ...hd, encoder: 'x264', no_fallback: true }] } }).renditions?.[0];
+    expect(changeCodec(r as RungRow, 'h265').row).toMatchObject({ encoder: '', noFallback: false });
   });
 
   it('Fit shows only with both sides', async () => {
@@ -422,6 +435,47 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(select(1, 'Fit')).toHaveAccessibleDescription('Choose how it fits only when both width and height are set.');
     await u.selectOptions(select(1, 'Fit'), '');
     expect(has('combobox', 'Fit')).toBe(false);
+    // The control the focus was on is gone: it goes to the side that is missing.
+    expect(field(1, 'Width (px)')).toHaveFocus();
+  });
+
+  it('a stored pad is the default with both sides, and shows as stored once a side goes, so it can be cleared', async () => {
+    const { srv, u } = await openRung({ width: 1920, resize_mode: 'pad' });
+    expect(select(1, 'Fit')).toHaveValue('');
+    expect(optionTexts(select(1, 'Fit'))).toEqual(['Pad (default)', 'Crop', 'Stretch', 'Fit inside']);
+    await u.clear(field(1, 'Width (px)'));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('heading', { name: '1 problem to fix before saving' });
+    expect(select(1, 'Fit')).toHaveAccessibleDescription('Choose how it fits only when both width and height are set.');
+    // Not already on the default: a browser fires no change for the option a select is on.
+    expect(select(1, 'Fit')).toHaveValue('pad');
+    expect(select(1, 'Fit').selectedOptions[0]?.textContent).toBe('pad (as stored)');
+    await u.selectOptions(select(1, 'Fit'), '');
+    await saveAndConfirm(u);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [hd] });
+  });
+
+  it('a side of 0 is a side left out: Fit shows a stored pad', async () => {
+    const { u } = await openRung({ width: 1920, resize_mode: 'pad' });
+    await u.clear(field(1, 'Width (px)'));
+    await u.type(field(1, 'Width (px)'), '0');
+    expect(select(1, 'Fit')).toHaveValue('pad');
+  });
+
+  it("a quality preset leaves the width to the source's shape, and a rung with a width is Custom", async () => {
+    const { srv, u } = await openRung({ width: 1280, height: 720, bitrate_kbps: 2500, resize_mode: 'crop' });
+    expect(select(1, 'Quality preset')).toHaveValue('custom');
+    expect(select(1, 'Quality preset')).toHaveAccessibleDescription(
+      "Fills the height and the bitrate; the width follows the source's shape.",
+    );
+    await u.selectOptions(select(1, 'Quality preset'), '1080p');
+    expect(select(1, 'Quality preset')).toHaveValue('1080p');
+    expect(field(1, 'Width (px)')).toHaveValue('');
+    expect(has('combobox', 'Fit')).toBe(false);
+    await saveAndConfirm(u);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [hd] });
   });
 
   it('Frame rate is a text field with suggestions, and empty is the source', async () => {
@@ -451,9 +505,12 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
   });
 
   it('baseline keeps a stored -1 as None', async () => {
-    await openRung({ profile: 'baseline', b_frames: -1 });
+    const { u } = await openRung({ profile: 'baseline', b_frames: -1 });
     expect(optionTexts(select(1, 'B-frames'))).toEqual(['None (baseline has no B-frames)', 'None']);
     expect(select(1, 'B-frames')).toHaveValue('-1');
+    // The field stays, and so does the focus.
+    await u.selectOptions(select(1, 'B-frames'), '');
+    expect(select(1, 'B-frames')).toHaveFocus();
   });
 
   it('NVENC shows the B-frame hint, and names the encoder it falls back to', async () => {
@@ -474,7 +531,10 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(select(1, 'B-frames')).toHaveAccessibleDescription('AV1 takes no B-frames: clear the field.');
     expect(select(1, 'Level')).toHaveAccessibleDescription('AV1 takes no level.');
     await u.selectOptions(select(1, 'B-frames'), '');
+    // Each control goes with its value, and the focus goes to the codec that takes none.
+    expect(select(1, 'Codec')).toHaveFocus();
     await u.selectOptions(select(1, 'Level'), '');
+    expect(select(1, 'Codec')).toHaveFocus();
     expect(has('combobox', 'B-frames')).toBe(false);
     expect(has('combobox', 'Level')).toBe(false);
   });
@@ -526,6 +586,7 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
       expect(has('combobox', name), name).toBe(false);
     expect(has('textbox', 'Width (px)')).toBe(false);
     expect(field(1, 'Height (px)')).toHaveAccessibleDescription('Even, from 2 to 4320.');
+    expect(select(1, 'Quality preset')).toHaveAccessibleDescription('Fills the height and the bitrate.');
     expect(optionTexts(select(1, 'Encoder'))).toEqual(['Default (x264)', 'x264', 'NVENC']);
     expect(optionTexts(select(1, 'Encoder preset'))).not.toContain('placebo');
     expect(optionTexts(select(1, 'B-frames'))).toEqual(['Encoder default (2)', 'None', '1', '2', '3']);

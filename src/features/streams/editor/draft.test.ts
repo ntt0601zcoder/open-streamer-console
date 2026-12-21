@@ -71,6 +71,19 @@ describe('draft', () => {
     expect(p.errors[`inputs.@${row.id}.timeout_sec`]).toBe('A whole number from 0 to 300.');
   });
 
+  it('prepare: B-frames that are no whole number get the text of the server they go to', () => {
+    const base: Stream = {
+      name: 'a',
+      inputs: [{ url: 'x' }],
+      transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] },
+    };
+    const d = fromDoc(base);
+    const bad = { ...d, renditions: (d.renditions ?? []).map((r) => ({ ...r, bframes: '1.5' })) };
+    const key = `transcode.renditions.@${d.renditions?.[0]?.id}.b_frames`;
+    expect(prepare(bad, ctx(base)).errors[key]).toBe('-1 to 3.');
+    expect(prepare(bad, { ...ctx(base), v201: false }).errors[key]).toBe('B-frames go from none to 3.');
+  });
+
   it('prepare: an empty URL gives "Give this input a URL, or remove it." on that row\'s key', () => {
     const base = { name: 'a', inputs: [{ url: 'x' }] };
     const d = fromDoc(base);

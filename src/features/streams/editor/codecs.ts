@@ -62,6 +62,8 @@ export const NVENC_DEFAULT = 'p4';
 
 export const MAX_W = 7680;
 export const MAX_H = 4320;
+/** The highest bitrate SVT-AV1 opens with, in kbit/s; H.264 and H.265 have none (codecs.MaxBitrateKbps). */
+export const MAX_AV1_KBPS = 100000;
 
 export const FRAMERATE_RE = /^([1-9][0-9]{0,5}(\/[1-9][0-9]{0,5})?|23\.976|29\.97|59\.94)$/;
 export const FRAMERATE_SUGGESTIONS = ['23.976', '24', '25', '29.97', '30', '50', '59.94', '60'] as const;

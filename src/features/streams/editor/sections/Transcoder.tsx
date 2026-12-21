@@ -148,8 +148,8 @@ const list = (names: readonly string[]) =>
 /**
  * The rung on another codec: its encoder, preset, profile and level kept
  * where the new codec takes them and cleared where it does not, and its
- * B-frames cleared for a codec without any. note says so; null when every
- * one written was kept.
+ * B-frames cleared for a codec without any. note names what was cleared;
+ * null when nothing was.
  */
 export function changeCodec(r: RungRow, codec: RungRow['codec']): { row: RungRow; note: string | null } {
   const c = codecOf(codec);
@@ -165,16 +165,12 @@ export function changeCodec(r: RungRow, codec: RungRow['codec']): { row: RungRow
     bframes: spec.bframes ? r.bframes : '',
     noFallback: encoder === 'nvenc' && r.noFallback,
   };
-  const fields = ['encoder', 'preset', 'profile', 'level'] as const;
-  const reset = fields.filter((f) => row[f] === '');
-  if (reset.length === fields.length)
-    return { row, note: 'Codec changed: encoder, preset, profile and level went back to their defaults.' };
-  const cleared = fields.filter((f) => row[f] !== r[f]);
+  const cleared = (['encoder', 'preset', 'profile', 'level', 'bframes'] as const)
+    .filter((f) => row[f] !== r[f])
+    .map((f) => (f === 'bframes' ? 'B-frames' : f));
   if (cleared.length === 0) return { row, note: null };
-  return {
-    row,
-    note: `Codec changed: ${list(cleared)} went back to ${cleared.length === 1 ? 'its default' : 'their defaults'}.`,
-  };
+  const back = cleared.length > 1 ? 'their defaults' : cleared[0] === 'B-frames' ? 'their default' : 'its default';
+  return { row, note: `Codec changed: ${list(cleared)} went back to ${back}.` };
 }
 
 /** Whether a unit value is a ladder with no rung (absent or []). */
@@ -332,6 +328,8 @@ function RungItem({
     setCodecNote(null);
     set(key, (list) => list.map((x) => (x.id === row.id ? f(x) : x)));
   };
+  /** Moves the focus to another field of the rung: for a control that goes away with the value it held. */
+  const focusOn = (name: string) => ref.current?.querySelector<HTMLElement>(`[data-ekey="${k}.${name}"]`)?.focus();
   const inside = Object.keys(model.errors).some((e) => e === k || e.startsWith(`${k}.`));
 
   // A new rung opens on its first render; a Save that puts an error inside a rung opens it.
@@ -358,7 +356,11 @@ function RungItem({
   const qualityField = (
     <SelectField
       label="Quality preset"
-      hint="Fills the height and the bitrate."
+      hint={
+        v201
+          ? "Fills the height and the bitrate; the width follows the source's shape."
+          : 'Fills the height and the bitrate.'
+      }
       value={preset}
       options={PRESET_OPTIONS}
       onChange={(p) => {
@@ -449,7 +451,10 @@ function RungItem({
         [{ value: '', label: 'Auto' }, ...spec.levels.map((l) => ({ value: l, label: l }))],
         row.level,
       )}
-      onChange={(level) => upd(`${k}.level`, (x) => ({ ...x, level }))}
+      onChange={(level) => {
+        if (level === '' && spec.levels.length === 0) focusOn('codec');
+        upd(`${k}.level`, (x) => ({ ...x, level }));
+      }}
     />
   );
   const sizeHint = v201 ? { describedBy: `${uid}-size` } : {};
@@ -478,15 +483,23 @@ function RungItem({
       onChange={(height) => upd(`${k}.height`, (x) => ({ ...x, height }))}
     />
   );
-  const resize = row.resize === 'pad' ? '' : row.resize;
-  const fitField = ((row.width !== '' && row.height !== '') || row.resize !== '') && (
+  // 0 is a side left out, as the checks and the server read it.
+  const noWidth = Number(row.width) === 0;
+  const bothSides = !noWidth && Number(row.height) !== 0;
+  // A written pad is the default by its other name, but only with both sides: with one it is refused
+  // at Save, and it shows as stored so that choosing the default is a change that clears it.
+  const resize = row.resize === 'pad' && bothSides ? '' : row.resize;
+  const fitField = (bothSides || row.resize !== '') && (
     <SelectField
       label="Fit"
       error={errAt(model, `${k}.resize_mode`)}
       ekey={`${k}.resize_mode`}
       value={resize}
       options={withStored(FIT_OPTIONS, resize)}
-      onChange={(v) => upd(`${k}.resize_mode`, (x) => ({ ...x, resize: v as '' | ResizeMode }))}
+      onChange={(v) => {
+        if (v === '' && !bothSides) focusOn(noWidth ? 'width' : 'height');
+        upd(`${k}.resize_mode`, (x) => ({ ...x, resize: v as '' | ResizeMode }));
+      }}
     />
   );
   const framerateField = (
@@ -543,7 +556,10 @@ function RungItem({
       ekey={`${k}.b_frames`}
       value={row.bframes}
       options={withStored(bframesOptions(codec, v201 ? row.profile : '', row.bframes), row.bframes)}
-      onChange={(bframes) => upd(`${k}.b_frames`, (x) => ({ ...x, bframes }))}
+      onChange={(bframes) => {
+        if (bframes === '' && !spec.bframes) focusOn('codec');
+        upd(`${k}.b_frames`, (x) => ({ ...x, bframes }));
+      }}
     />
   );
   return (

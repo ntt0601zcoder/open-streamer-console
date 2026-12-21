@@ -511,6 +511,13 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
       rungErr({ codec: 'av1', b_frames }, 'b_frames', 'AV1 takes no B-frames: clear the field.');
   });
 
+  it('bitrate: AV1 takes at most 100000 kbit/s; the others and the peak have no maximum', () => {
+    rungErr({ codec: 'av1', bitrate_kbps: 100000, max_bitrate_kbps: 200000 });
+    rungErr({ codec: 'av1', bitrate_kbps: 100001 }, 'bitrate_kbps', 'AV1 takes at most 100000 kbit/s.');
+    rungErr({ codec: 'av1', bitrate_kbps: 0 }, 'bitrate_kbps', 'A whole number above 0.');
+    for (const codec of ['h264', 'h265'] as const) rungErr({ codec, bitrate_kbps: 100001 });
+  });
+
   it('a v2.0.0 ladder (height and bitrate only) passes as before, and an older server still needs the height', () => {
     const ladder = lad([enc(), enc({ label: 'sd', height: 480, encoder: 'x264' }), { label: 'src', copy: true }]);
     for (const c of [ctx(one), old]) expect(validate(ladder, c)).toEqual({});

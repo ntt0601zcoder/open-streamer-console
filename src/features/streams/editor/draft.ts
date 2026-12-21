@@ -529,9 +529,10 @@ export { asciiLower };
 /**
  * What a document can't carry, checked at Save: a number field whose text
  * is not a whole number, and a header row whose name is empty or repeated
- * within its input (ASCII case ignored). Keyed by draft keys.
+ * within its input (ASCII case ignored). Keyed by draft keys. v201 false
+ * words a rung's for the older server.
  */
-export function rowChecks(d: Draft): Record<string, string> {
+export function rowChecks(d: Draft, v201 = true): Record<string, string> {
   const out: Record<string, string> = {};
   const whole = (key: string, t: string, text = 'A whole number.', re = WHOLE) => {
     if (t !== '' && !re.test(t)) out[key] = text;
@@ -555,7 +556,7 @@ export function rowChecks(d: Draft): Record<string, string> {
     whole(`${k}.height`, r.height, rungSide(r.codec, MAX_H));
     whole(`${k}.bitrate_kbps`, r.bitrate, TEXT.rungBitrate);
     whole(`${k}.max_bitrate_kbps`, r.peak, TEXT.zeroOrMore);
-    whole(`${k}.b_frames`, r.bframes, TEXT.bframes, SIGNED);
+    whole(`${k}.b_frames`, r.bframes, v201 ? TEXT.bframesRange : TEXT.bframes, SIGNED);
   }
   if (d.audio !== undefined) {
     whole('transcode.audio.bitrate_kbps', d.audio.bitrate, TEXT.zeroOrMore);
@@ -657,7 +658,7 @@ export interface Prepared {
  */
 export function prepare(d: Draft, ctx: CheckContext): Prepared {
   const rows = rowMap(d);
-  const own = { ...headerRowChecks(d, ctx), ...rowChecks(d) };
+  const own = { ...headerRowChecks(d, ctx), ...rowChecks(d, ctx.v201 !== false) };
   const doc = toDoc(d, ctx.base);
   const errors = { ...keyed(validate(doc, ctx, { headerRows: false }), rows, d), ...own };
   // A kind chosen with nothing filled in says so on its field; the document's "neither" is the same fault.
