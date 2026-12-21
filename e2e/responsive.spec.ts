@@ -5,6 +5,7 @@ import {
   go,
   inputSwitches,
   LONG_POLICY,
+  maybe,
   mediaOrigin,
   menu,
   need,
@@ -43,8 +44,8 @@ const WIDTHS = [
 /** From this width the Webhooks table, with a long target and error, fits its card. */
 const FITS_WEBHOOKS = 1200;
 
-/** Each page by its route; open, when given, is a click that reaches it from the route. */
 /**
+ * Each page by its route; open, when given, is a click that reaches it from the route.
  * fitsFrom: from this width the page's table (table, else ready) fits its
  * card (no sideways scroll in its box).
  */
@@ -57,6 +58,8 @@ const PAGES: {
   ready: (p: Page) => Locator;
   fitsFrom?: number;
   table?: (p: Page) => Locator;
+  /** Reads the v2.0.1 fixtures: skipped on an older server, which holds none. */
+  v201?: true;
 }[] = [
   { name: 'dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
   {
@@ -182,6 +185,30 @@ const PAGES: {
     ready: (p) => p.getByRole('link', { name: `Open policy ${LONG_POLICY.code}` }),
   },
   {
+    name: 'playback policies',
+    path: () => '/policies',
+    ready: (p) => p.getByRole('table', { name: 'Playback policies' }),
+    v201: true,
+  },
+  {
+    name: "a policy's page",
+    path: () => `/policies/${need('OSC_E2E_DENY_POLICY')}`,
+    ready: (p) => p.getByRole('list', { name: 'Denied addresses' }),
+    v201: true,
+  },
+  {
+    name: 'new policy',
+    path: () => '/policies/new',
+    ready: (p) => p.getByRole('textbox', { name: 'Code' }),
+    v201: true,
+  },
+  {
+    name: 'a stream page with two inputs and its statistics',
+    path: () => `/streams/${need('OSC_E2E_SWITCH_STREAM')}`,
+    ready: (p) => p.locator('.now-grid .media-summary'),
+    v201: true,
+  },
+  {
     name: 'a policy that is not there',
     path: () => `/policies/${'none'.padEnd(64, 'long0123456789')}`,
     before: servePolicies,
@@ -252,6 +279,7 @@ for (const size of WIDTHS) {
 
     for (const pg of PAGES) {
       test(`${pg.name}: no sideways overflow, nothing off screen, the nav within reach`, async ({ page }) => {
+        test.skip(pg.v201 === true && !maybe('OSC_E2E_V201'), 'needs server v2.0.1');
         await pg.before?.(page);
         await go(page, pg.path());
         await pg.open?.(page);
@@ -753,6 +781,79 @@ test("1200 px: the list's compact Switch input menu opens upward at the foot", a
   await fits(page, "the list's open Switch input menu");
 });
 
+/** The open panel is whole inside the window, each item is what is at its centre, and the page does not scroll sideways. */
+async function panelInside(page: Page, panel: Locator, what: string): Promise<void> {
+  await expect(panel).toBeVisible();
+  const at = await panel.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return {
+      inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight,
+      covered: [...el.querySelectorAll('.dropdown-item')]
+        .filter((i) => {
+          const r = i.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return hit === null || !i.contains(hit);
+        })
+        .map((i) => i.textContent),
+    };
+  });
+  expect(at, what).toEqual({ inside: true, covered: [] });
+  await fits(page, what);
+}
+
+/** Scrolls to toggle and opens its menu, the scroll's event past: a fixed panel closes on any scroll. */
+async function openMenu(page: Page, toggle: Locator): Promise<void> {
+  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  await toggle.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await toggle.click();
+}
+
+for (const size of WIDTHS) {
+  test(`${size.width} px: the Policies list with the last row's actions open`, async ({ page }) => {
+    test.skip(!maybe('OSC_E2E_V201'), 'needs server v2.0.1');
+    await page.setViewportSize(size);
+    await go(page, '/policies');
+    const row = page.getByRole('table', { name: 'Playback policies' }).locator('tbody tr').last();
+    await openMenu(page, row.getByRole('button', { name: /^Actions for / }));
+    await expect(row.locator('.dropdown-menu .dropdown-item')).toHaveCount(2);
+    await panelInside(page, row.locator('.dropdown-menu'), "the last policy's actions");
+  });
+}
+
+/** The list shows its Input column, and so its compact Switch input menu, from this width: streams.css hides td.st-input below it. */
+const INPUT_COLUMN_FROM = 1200;
+
+for (const size of WIDTHS.filter((s) => s.width >= INPUT_COLUMN_FROM)) {
+  test(`${size.width} px: the streams list with the compact Switch input menu open`, async ({ page }) => {
+    await page.setViewportSize(size);
+    // The longest words beside the toggle.
+    await serveSwitchable(page, () => ({ active_input: 0, pinned_input: 0, input_switches: 12 }));
+    await go(page, '/streams');
+    const toggle = page.getByRole('button', { name: `Switch input of ${streams.open()}` });
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+    // The words and the toggle keep to their column: neither is drawn over the next one.
+    const over = await page.locator('td.st-input').evaluateAll((cells) =>
+      cells.flatMap((td) => {
+        const right = td.getBoundingClientRect().right;
+        return [...td.querySelectorAll('.input-words, button')]
+          .filter((el) => el.getBoundingClientRect().right > right)
+          .map(
+            (el) => `${el.textContent || el.getAttribute('aria-label')} by ${el.getBoundingClientRect().right - right}`,
+          );
+      }),
+    );
+    expect(over, 'drawn over the next column').toEqual([]);
+    // Alone, so that another spec's stream does not move the row under the open menu.
+    await page.getByRole('searchbox', { name: 'Filter streams' }).fill(streams.open());
+    await expect(page.locator('tr[data-name]')).toHaveCount(1);
+    await openMenu(page, toggle);
+    const panel = page.locator('.input-switch-menu > .dropdown-menu');
+    await expect(panel.locator('.dropdown-item')).toHaveCount(3);
+    await panelInside(page, panel, "the list's open Switch input menu");
+  });
+}
+
 /**
  * A table's header: while the table fits its card the box does not clip
  * (data-fits) and the header sticks to the page as it scrolls; when it is
@@ -878,8 +979,8 @@ for (const width of [375, 1440]) {
   });
 }
 
-/** The open Documents section, with the longest template name and a JSON line nothing breaks. */
-test("375 px: a stream's open Documents stay in their card", async ({ page }) => {
+/** Serves the open stream's documents as inheriting its outputs from the longest template name, with an input whose URL nothing breaks. */
+async function serveLongTemplate(page: Page): Promise<void> {
   const own = `/api/v1/streams/${streams.open()}`;
   await page.route(
     (url) => url.pathname === own || url.pathname === `${own}/resolved`,
@@ -887,13 +988,42 @@ test("375 px: a stream's open Documents stay in their card", async ({ page }) =>
       if (route.request().method() !== 'GET') return route.fallback();
       const res = await route.fetch();
       const input = { url: `http://127.0.0.1:9/${'a'.repeat(200)}.m3u8` };
-      const doc = (await res.json()) as { inputs?: unknown[] };
+      const doc = (await res.json()) as { inputs?: unknown[]; outputs?: unknown };
+      // The outputs come from the template: inherited, so their marks name it.
+      if (!route.request().url().endsWith('/resolved')) delete doc.outputs;
       return route.fulfill({
         response: res,
         json: { ...doc, template: LONG_POLICY.template, inputs: [...(doc.inputs ?? []), input] },
       });
     },
   );
+}
+
+/** The header's Template link, the configuration cards' marks and the editor's all name it. */
+test('375 px: the longest template name wraps on the stream page and in the editor', async ({ page }) => {
+  await serveLongTemplate(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await go(page, `/streams/${streams.open()}`);
+  const link = page.locator('.sd-template').getByRole('link', { name: LONG_POLICY.template });
+  await expect(link).toBeVisible();
+  await expect(page.locator('.sc-card .src-mark[data-src="inherited"]').first()).toBeVisible();
+  await fits(page, 'the stream page under a long template');
+  /** The names of the template that run past the window (those of the Documents table scroll in its box). */
+  const cut = () =>
+    page
+      .locator('.sd-template, .sc-intro, .card-header .src-mark')
+      .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().right > innerWidth).map((e) => e.className));
+  expect(await cut(), 'past the window').toEqual([]);
+
+  await go(page, `/streams/${streams.open()}/edit`);
+  await expect(page.locator('.card-header .src-mark[data-src="inherited"]').first()).toBeVisible();
+  await fits(page, 'the editor under a long template');
+  expect(await cut(), 'past the window').toEqual([]);
+});
+
+/** The open Documents section: its table and a JSON line scroll or wrap inside it. */
+test("375 px: a stream's open Documents stay in their card", async ({ page }) => {
+  await serveLongTemplate(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await go(page, `/streams/${streams.open()}`);
   await page.getByText('Documents: as written and as it runs').click();

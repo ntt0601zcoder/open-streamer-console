@@ -46,7 +46,9 @@ with no `OSC_E2E_SERVER_URL` makes `globalSetup` start the harness itself, from
 `OSC_E2E_HARNESS`, `OSC_E2E_SERVER_BIN`, `OSC_E2E_OSCONSOLE_BIN` and
 `OSC_E2E_FIXTURES`, with `-v201` told as above from the checkout that holds
 the fixtures. CI has no transcoder, so the ladder specs skip there: run them
-locally with `OSV2_TRANSCODER`. The server's console smoke test (Task 21) sets the env
+locally with `OSV2_TRANSCODER`. The `e2e-older-server` job runs project `main`
+against server v2.0.0, where the specs that need v2.0.1 skip and
+`older-server.spec` runs. The server's console smoke test (Task 21) sets the env
 contract itself, in embedded mode.
 
 No trace, video or screenshot is kept, and CI uploads no report: they would
@@ -123,7 +125,7 @@ mount name of the harness is assumed), and find config lines by their text.
 | `OSC_E2E_EVENTS_STREAM`                                                                                                   | `events.spec` only: open; edited to raise `stream.updated`                                                                                                                                                                                                                                       |
 | `OSC_E2E_CONFIG_TEMPLATE`, `OSC_E2E_CONFIG_STREAM`                                                                        | `config.spec` only: a template whose entry in the config file has the lines `hls: true` and `dash: true` or `dash: false` under its `outputs` (in any order, without comments on them), and a stream inheriting its outputs                                                                      |
 | `OSC_E2E_RUNTIME_STREAM`                                                                                                  | optional, read only                                                                                                                                                                                                                                                                              |
-| `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec`, `input-switch.spec` and `policies.spec` skip                                                                                                                                                     |
+| `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec`, `input-switch.spec`, `policies.spec` and the v2.0.1 pages of `responsive.spec` and `a11y.spec` skip                                                                                              |
 | `OSC_E2E_SWITCH_STREAM`                                                                                                   | with `OSC_E2E_V201`: open, `hls` on, exactly two inputs that both deliver H.264 and AAC; `input-switch.spec` alone switches it, and adds and removes a third input                                                                                                                               |
 | `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which denies the address the browser plays from; read by `policies.spec` alone, and no other stream or template names the policy                                                                                                    |
 | `OSC_E2E_REQTOKEN_STREAM`, `OSC_E2E_REQUIRE_POLICY`                                                                       | with `OSC_E2E_V201`: a stream without `play_auth` and its playback policy, which requires a token and has no secret of its own; `policies.spec` alone plays it                                                                                                                                   |
@@ -195,7 +197,9 @@ What the server must hold, besides the variables:
   the Events table's header stays pinned (opaque, on top) at 1440 px, a
   fitting table that grows never widens the page even for a frame, and
   the table scrolls in its box at 375 px. Metric names wrap only after an
-  underscore. A new page is added to the list.
+  underscore. The Policies list's row actions, the stream page's Switch input
+  menu and, from 1200 px, the streams list's stay inside the window when open. A
+  new page is added to the list.
 - **`noleak`** is automatic: every console message's text, every page error,
   the page URL after each navigation, every `<video>` src, and at the end
   both storages and the whole document, must hold no sentinel and no

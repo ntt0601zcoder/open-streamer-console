@@ -40,6 +40,24 @@ follow `vMAJOR.MINOR.PATCH`.
   Reset to template and Advanced (JSON). Header values, the passphrase and
   push stream keys are write-only: a stored one shows as xxxxx and is kept
   unless replaced. New stream uses the same page.
+- **Live stats** (Open Streamer v2.0.1), as v1 showed them. The stream page's
+  Now card has the ingest rate with a sparkline and a media summary (the
+  source and each rendition: codec, size, frame rate, bitrate), and its
+  configuration cards the live numbers of the inputs, the tracks and the
+  renditions, with each input's packet loss and recent errors. The list and
+  the grid show the ingest rate, the picture's quality and the ladder. A
+  stream that has just started says `Measuring…`.
+- **Switch input** (Open Streamer v2.0.1). An editor puts a stream on another
+  input by hand, from the stream page or the list, and back to automatic; the
+  page says `pinned`, and why when the input did not take over in time.
+- **Playback policies** (Open Streamer v2.0.1), under Admin: the list, a
+  policy's page with its rules, who names it and its refusals by reason, and
+  an editor with the same Save, review and diff as a stream's. A policy in use
+  cannot be deleted, and the dialog lists who uses it.
+- **Metrics groups.** One press filters the Metrics page to the inputs, the
+  tracks, the transcoders, the sessions, the play refusals or the policies.
+- **Needs attention** names a playback policy that refuses plays because the
+  server's GeoIP database is not available.
 - **Rendition fields** of Open Streamer v2.0.1 in the editor, the review
   and the stream page: the codec (H.264, H.265 or AV1) with its own
   encoders, presets, profiles and levels, the width and how the picture
@@ -122,6 +140,8 @@ follow `vMAJOR.MINOR.PATCH`.
   all of them in its header, shows **REC** beside the protocols of a stream
   that is recording, and shows placeholder rows (or cards) while it loads.
 - **A 404 page** for an unknown address, with **Go to the dashboard**.
+- **Reload on a page that fails to load**, as after a console upgrade under an
+  open tab, in place of a blank page.
 
 ### Changed
 
@@ -178,7 +198,8 @@ follow `vMAJOR.MINOR.PATCH`.
   reason beside it.
 - **Dashboard** (was Rundown): four stat cards with sparklines (streams
   running, viewers, ingest bitrate, transcoders) above Needs attention.
-  Ingest bitrate reads `Not reported` until the server exports
+  Ingest bitrate adds up the active inputs from the status (Open Streamer
+  v2.0.1); on an older server it reads `Not reported` until the server exports
   `openstreamer_stream_input_bytes_total`.
 - **Sign in** uses Tabler's sign-in card, with the console's version below
   it.
@@ -220,6 +241,20 @@ follow `vMAJOR.MINOR.PATCH`.
   sends it, and that what the server masks shows as xxxxx. Its Secrets
   help says how Open Streamer v2.0.1 masks and keeps users' password
   hashes, and that an older server shows them.
+
+- **HLS (TS) is not offered** when a rendition is H.265, or when all are
+  AV1: HLS (fMP4) and DASH play those, where the browser decodes them.
+
+### Fixed
+
+- **The config editor's subtitle** no longer says that every secret is
+  masked: it says what the server sends.
+- **Autoplay previews** changed in Settings reaches a stream page that is
+  already open.
+- **Long names.** A 64-character template name wraps in the stream page's
+  header and cards and in the editor on a phone, and an input's long words
+  in the streams list no longer push its menu over the next column.
+- **Contrast.** A disabled stream's badge reads at 4.5:1 in the light theme.
 
 ## v2.0.0 (2026-12-14)
 
