@@ -1,0 +1,165 @@
+import type { Codec, Encoder, Rendition, ResizeMode } from '../../../api/contract';
+import { SOFTWARE_PRESETS } from './presets';
+
+/**
+ * The rendition choices per codec: the server v2.0.1's table
+ * (internal/codecs, the rendition amendment's D4), used by the rung's
+ * controls, the checks at Save and the stream page's card. An empty field
+ * is the table's default.
+ */
+
+export interface CodecSpec {
+  label: string;
+  /** The encoder an empty encoder runs. */
+  software: Exclude<Encoder, '' | 'nvenc'>;
+  /** The first is the default. */
+  profiles: readonly string[];
+  /** None hides the field. */
+  levels: readonly string[];
+  softwarePresets: readonly string[];
+  softwareDefault: string;
+  bframes: boolean;
+  /** The smallest width or height, in px. */
+  minSide: number;
+}
+
+export const CODECS: Record<Codec, CodecSpec> = {
+  h264: {
+    label: 'H.264',
+    software: 'x264',
+    profiles: ['high', 'main', 'baseline'],
+    levels: ['3.0', '3.1', '3.2', '4.0', '4.1', '4.2', '5.0', '5.1', '5.2'],
+    softwarePresets: SOFTWARE_PRESETS,
+    softwareDefault: 'veryfast',
+    bframes: true,
+    minSide: 2,
+  },
+  h265: {
+    label: 'H.265 (HEVC)',
+    software: 'x265',
+    profiles: ['main', 'main10'],
+    levels: ['3.0', '3.1', '4.0', '4.1', '5.0', '5.1', '5.2', '6.0', '6.1', '6.2'],
+    softwarePresets: SOFTWARE_PRESETS,
+    softwareDefault: 'veryfast',
+    bframes: true,
+    minSide: 64,
+  },
+  av1: {
+    label: 'AV1',
+    software: 'svtav1',
+    profiles: ['main'],
+    levels: [],
+    softwarePresets: Array.from({ length: 14 }, (_, i) => String(i)),
+    softwareDefault: '10',
+    bframes: false,
+    minSide: 64,
+  },
+};
+
+/** NVENC's presets: p1 (fastest) to p7 (best). */
+export const NVENC_PRESETS: readonly string[] = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+export const NVENC_DEFAULT = 'p4';
+
+export const MAX_W = 7680;
+export const MAX_H = 4320;
+
+export const FRAMERATE_RE = /^([1-9][0-9]{0,5}(\/[1-9][0-9]{0,5})?|23\.976|29\.97|59\.94)$/;
+export const FRAMERATE_SUGGESTIONS = ['23.976', '24', '25', '29.97', '30', '50', '59.94', '60'] as const;
+
+/** The encoders by the names people know. */
+export const ENCODER_LABEL: Record<Exclude<Encoder, ''>, string> = {
+  x264: 'x264',
+  x265: 'x265',
+  svtav1: 'SVT-AV1',
+  nvenc: 'NVENC',
+};
+
+const PROFILE_LABEL: Record<string, string> = {
+  high: 'High',
+  main: 'Main',
+  baseline: 'Baseline',
+  main10: 'Main 10 (10-bit)',
+};
+
+/** How a rung of two sides fits the source, by resize_mode. */
+export const RESIZE_LABEL: Record<Exclude<ResizeMode, ''>, string> = {
+  pad: 'Pad',
+  crop: 'Crop',
+  stretch: 'Stretch',
+  fit: 'Fit inside',
+};
+
+const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
+
+/** Whether codec is one the server knows, written or left out. */
+export const knownCodec = (codec: string | undefined): boolean =>
+  (codec ?? '') === '' || own(CODECS, codec ?? '') !== undefined;
+
+/** The codec a rung writes or defaults to: h264 for an empty one, and for one the console does not know. */
+export function codecOf(codec: string | undefined): Codec {
+  return own(CODECS, codec ?? '') === undefined ? 'h264' : (codec as Codec);
+}
+
+/** The encoder the rung runs: its own, or the codec's software encoder. */
+export function encoderOf(r: { codec?: string; encoder?: string }): Exclude<Encoder, ''> {
+  const e = r.encoder ?? '';
+  return e === '' ? CODECS[codecOf(r.codec)].software : (e as Exclude<Encoder, ''>);
+}
+
+/** Whether the codec can run encoder: empty, its software encoder, or NVENC. */
+export const takesEncoder = (codec: Codec, encoder: string): boolean =>
+  encoder === '' || encoder === 'nvenc' || encoder === CODECS[codec].software;
+
+/** An encoder's name as people write it; an unknown one as it is. */
+export const encoderLabel = (encoder: string): string => own(ENCODER_LABEL, encoder) ?? encoder;
+
+/** A profile's name as people write it; an unknown one as it is. */
+export const profileLabel = (profile: string): string => own(PROFILE_LABEL, profile) ?? profile;
+
+/** A resize mode's name as people write it; an unknown one as it is. */
+export const resizeLabel = (mode: string): string => own(RESIZE_LABEL, mode) ?? mode;
+
+/** The preset choices and their default for a codec and encoder. */
+export function presetsFor(codec: Codec, encoder: Exclude<Encoder, ''>): { list: readonly string[]; dflt: string } {
+  if (encoder === 'nvenc') return { list: NVENC_PRESETS, dflt: NVENC_DEFAULT };
+  const c = CODECS[codec];
+  return { list: c.softwarePresets, dflt: c.softwareDefault };
+}
+
+/** What a B-frames value of 0 (or none) means for a codec and profile, as the server reads it. */
+export function bframesDefault(codec: Codec, profile: string): string {
+  if (!CODECS[codec].bframes) return 'None (AV1 has no B-frames)';
+  if (codec === 'h264' && profile === 'baseline') return 'None (baseline has no B-frames)';
+  return 'Encoder default (2)';
+}
+
+const NTSC: Record<string, number> = { '23.976': 24000 / 1001, '29.97': 30000 / 1001, '59.94': 60000 / 1001 };
+
+/** The framerate's value in fps (23.976 is 24000/1001), or null when it is not one the server takes. */
+export function framerateFps(s: string): number | null {
+  if (!FRAMERATE_RE.test(s)) return null;
+  const [n = '', d = '1'] = s.split('/');
+  const fps = NTSC[s] ?? Number(n) / Number(d);
+  return fps >= 1 && fps <= 120 ? fps : null;
+}
+
+/**
+ * D9: the rung with every field equal to its default left out, so a
+ * written default is no change (the server's spec.effective): zero and
+ * empty values, then the codec's, the encoder's, the profile's and the
+ * preset's defaults, and pad when both sides are set.
+ */
+export function normalRung(r: Rendition): Rendition {
+  const out = Object.fromEntries(
+    Object.entries(r).filter(([k, v]) => k === 'label' || (v !== undefined && v !== '' && v !== 0 && v !== false)),
+  ) as Rendition;
+  if (!knownCodec(r.codec)) return out;
+  const codec = codecOf(r.codec);
+  const spec = CODECS[codec];
+  if (out.codec === 'h264') delete out.codec;
+  if (out.encoder === spec.software) delete out.encoder;
+  if (out.profile === spec.profiles[0]) delete out.profile;
+  if (takesEncoder(codec, r.encoder ?? '') && out.preset === presetsFor(codec, encoderOf(r)).dflt) delete out.preset;
+  if (out.resize_mode === 'pad' && out.width !== undefined && out.height !== undefined) delete out.resize_mode;
+  return out;
+}

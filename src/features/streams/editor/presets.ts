@@ -2,9 +2,9 @@ import type { RungRow } from './draft';
 
 /**
  * The ladder's helpers (Task 8d): the quality presets a rung's height and
- * bitrate come from, the encoders' preset names (datalist suggestions, not
- * a list the field is held to), a new rung's label, and the clock
- * directives a watermark's text may hold.
+ * bitrate come from, the software encoders' preset names, a new rung's
+ * label, and the clock directives a watermark's text may hold. The choices
+ * per codec are codecs.ts's.
  */
 
 /** Height and bitrate together, from 2160p down to 360p (the inventory's ladder, v1's quality picker). */
@@ -31,8 +31,8 @@ export function applyPreset(r: RungRow, id: PresetId): RungRow {
   return p === undefined ? r : { ...r, height: String(p.height), bitrate: String(p.bitrate_kbps) };
 }
 
-/** libx264's presets, fastest to slowest. */
-export const X264_PRESETS = [
+/** x264's and x265's presets, fastest to slowest; placebo is not one the server takes (D4). */
+export const SOFTWARE_PRESETS = [
   'ultrafast',
   'superfast',
   'veryfast',
@@ -42,11 +42,7 @@ export const X264_PRESETS = [
   'slow',
   'slower',
   'veryslow',
-  'placebo',
 ] as const;
-
-/** NVENC's presets: p1 (fastest) to p7 (best). */
-export const NVENC_PRESETS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] as const;
 
 /** A new rung's label: {height}p, or copy, made distinct in the ladder with -2, -3 and so on. */
 export function nextLabel(rows: readonly RungRow[], height?: number): string {

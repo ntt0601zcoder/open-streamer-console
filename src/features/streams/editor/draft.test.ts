@@ -293,6 +293,57 @@ describe('draft', () => {
     });
   });
 
+  it('a rung with every new field round-trips; framerate stays a string and width a number', () => {
+    const base: Stream = {
+      name: 'a',
+      transcode: {
+        renditions: [
+          {
+            label: 'hd',
+            codec: 'h265',
+            encoder: 'nvenc',
+            preset: 'p5',
+            profile: 'main10',
+            level: '5.1',
+            width: 1920,
+            height: 1080,
+            resize_mode: 'crop',
+            framerate: '25',
+            bitrate_kbps: 6000,
+          },
+          { label: 'sd', codec: 'av1', width: 854, framerate: '30000/1001', bitrate_kbps: 900 },
+        ],
+      },
+    };
+    const d = fromDoc(base);
+    expect(d.renditions?.[0]).toMatchObject({
+      codec: 'h265',
+      profile: 'main10',
+      level: '5.1',
+      width: '1920',
+      resize: 'crop',
+      framerate: '25',
+    });
+    expect(toDoc(d, base)).toEqual(base);
+    const r = toDoc(d, base).transcode?.renditions?.[0];
+    expect([r?.framerate, r?.width]).toEqual(['25', 1920]);
+    // Empty fields are left out.
+    const plain: Stream = { name: 'a', transcode: { renditions: [{ label: 'x', height: 720, bitrate_kbps: 1 }] } };
+    expect(toDoc(fromDoc(plain), plain)).toEqual(plain);
+  });
+
+  it("a side that is no number is refused in its codec's words", () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'x' }] };
+    const d = fromDoc({ ...base, transcode: { renditions: [{ label: 'x', codec: 'h265', bitrate_kbps: 1 }] } });
+    const [r] = d.renditions ?? [];
+    if (r === undefined) throw new Error('no rung');
+    const p = prepare({ ...d, renditions: [{ ...r, width: '12a', height: '72o' }] }, ctx(base));
+    expect(p.errors).toEqual({
+      [`transcode.renditions.@${r.id}.width`]: 'An even whole number from 64 to 7680.',
+      [`transcode.renditions.@${r.id}.height`]: 'An even whole number from 64 to 4320.',
+    });
+  });
+
   it("the watermark's kind: fromDoc reads it from the image or the text; a kind chosen with nothing filled in is refused at Save, and is not sent", () => {
     expect(fromDoc({ transcode: { watermark: { image: 'logo.png' } } }).watermark?.kind).toBe('image');
     expect(fromDoc({ transcode: { watermark: { text: 'x' } } }).watermark?.kind).toBe('text');

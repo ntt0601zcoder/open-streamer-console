@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { RungRow } from './draft';
-import { applyPreset, NVENC_PRESETS, nextLabel, presetOf, QUALITY_PRESETS, X264_PRESETS } from './presets';
+import { applyPreset, nextLabel, presetOf, QUALITY_PRESETS, SOFTWARE_PRESETS } from './presets';
 
 const rung = (o: Partial<RungRow> = {}): RungRow => ({
   id: 'r1',
   label: 'main',
   copy: false,
+  codec: 'h265',
+  profile: 'main10',
+  level: '5.1',
+  width: '1280',
+  resize: 'crop',
+  framerate: '25',
   height: '',
   bitrate: '',
   peak: '',
@@ -37,7 +43,7 @@ describe('presets', () => {
     expect(nextLabel([rung({ label: 'copy' })])).toBe('copy-2');
   });
 
-  it('the quality presets run 2160p to 360p; x264 has ten presets and NVENC p1 to p7', () => {
+  it('the quality presets run 2160p to 360p', () => {
     expect(QUALITY_PRESETS.map((p) => `${p.id} ${p.height} ${p.bitrate_kbps}`)).toEqual([
       '2160p 2160 15000',
       '1440p 1440 8000',
@@ -46,9 +52,12 @@ describe('presets', () => {
       '480p 480 1200',
       '360p 360 800',
     ]);
-    expect(X264_PRESETS).toHaveLength(10);
-    expect(X264_PRESETS[0]).toBe('ultrafast');
-    expect(X264_PRESETS[9]).toBe('placebo');
-    expect(NVENC_PRESETS).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']);
+  });
+
+  it('placebo is not offered', () => {
+    expect(SOFTWARE_PRESETS).toHaveLength(9);
+    expect(SOFTWARE_PRESETS[0]).toBe('ultrafast');
+    expect(SOFTWARE_PRESETS[8]).toBe('veryslow');
+    expect(SOFTWARE_PRESETS).not.toContain('placebo');
   });
 });

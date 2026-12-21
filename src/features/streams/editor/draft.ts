@@ -1,8 +1,10 @@
+import type { Codec, ResizeMode } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import type { Unit } from '../../../lib/x13';
 import { canonical, clone } from '../inherit';
+import { MAX_H, MAX_W } from './codecs';
 import { asciiLower, type CheckContext } from './effective';
-import { headerNameCheck, headerValueCheck, TEXT, validate, warnings } from './validate';
+import { headerNameCheck, headerValueCheck, rungSide, TEXT, validate, warnings } from './validate';
 
 /**
  * The stream editor's local draft (the user's model of 2026-12-15: "it is
@@ -43,6 +45,13 @@ export interface RungRow {
   id: RowId;
   label: string;
   copy: boolean;
+  /** codec to framerate are server v2.0.1's; '' is not written (the server's default). */
+  codec: '' | Codec;
+  profile: string;
+  level: string;
+  width: string;
+  resize: '' | ResizeMode;
+  framerate: string;
   height: string;
   bitrate: string;
   peak: string;
@@ -161,6 +170,12 @@ function rungRow(r: Rendition): RungRow {
     id: newRowId(),
     label: strOf(r.label),
     copy: r.copy === true,
+    codec: strOf(r.codec) as RungRow['codec'],
+    profile: strOf(r.profile),
+    level: strOf(r.level),
+    width: numText(r.width),
+    resize: strOf(r.resize_mode) as RungRow['resize'],
+    framerate: strOf(r.framerate),
     height: numText(r.height),
     bitrate: numText(r.bitrate_kbps),
     peak: numText(r.max_bitrate_kbps),
@@ -296,7 +311,13 @@ function rungDoc(r: RungRow): Rendition {
     label: r.label,
     ...defined({
       copy: r.copy,
+      codec: r.codec,
+      profile: r.profile,
+      level: r.level,
+      width: toNum(r.width),
       height: toNum(r.height),
+      resize_mode: r.resize,
+      framerate: r.framerate,
       bitrate_kbps: toNum(r.bitrate),
       max_bitrate_kbps: toNum(r.peak),
       encoder: r.encoder,
@@ -530,7 +551,8 @@ export function rowChecks(d: Draft): Record<string, string> {
   }
   for (const r of d.renditions ?? []) {
     const k = `transcode.renditions.@${r.id}`;
-    whole(`${k}.height`, r.height, TEXT.rungHeight);
+    whole(`${k}.width`, r.width, rungSide(r.codec, MAX_W));
+    whole(`${k}.height`, r.height, rungSide(r.codec, MAX_H));
     whole(`${k}.bitrate_kbps`, r.bitrate, TEXT.rungBitrate);
     whole(`${k}.max_bitrate_kbps`, r.peak, TEXT.zeroOrMore);
     whole(`${k}.b_frames`, r.bframes, TEXT.bframes, SIGNED);

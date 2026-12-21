@@ -311,7 +311,7 @@ test.describe('the stream editor', () => {
     // 18: after a reload the rung's summary reads what was saved, and the server agrees.
     await page.reload();
     await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
-    await expect(tc.locator('summary').filter({ hasText: 'sd · 480p · 1200 kbit/s' })).toBeVisible();
+    await expect(tc.locator('summary').filter({ hasText: /sd · (480p|auto×480) · 1200 kbit\/s/ })).toBeVisible();
     await expect(wm.getByRole('textbox', { name: 'Text' })).toHaveValue('osc %H:%M');
     await expect(wm.getByRole('radio', { name: 'Bottom right' })).toBeChecked();
     await expect(wm.getByRole('textbox', { name: 'Opacity (%)' })).toHaveValue('60');

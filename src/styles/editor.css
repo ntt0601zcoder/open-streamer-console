@@ -737,6 +737,18 @@ h3.editor-sub-title {
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
 }
 
+/* The width and the height side by side, with the hint they share under both. */
+.rung-size {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 0.75rem;
+  align-items: start;
+}
+
+.rung-size > .field-hint {
+  grid-column: 1 / -1;
+}
+
 .rung-grid .input,
 .rung-grid .form-select {
   max-width: none;

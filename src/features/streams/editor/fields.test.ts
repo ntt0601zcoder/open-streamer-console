@@ -26,7 +26,7 @@ describe('fields', () => {
       'outputs.rtsp',
       'outputs.srt',
     ]);
-    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d']).toContain(s.task);
+    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d', '13']).toContain(s.task);
     expect(FIELD_SPECS.find((s) => s.path === 'outputs.srt_passphrase')?.task).toBe('8c');
     expect(FIELD_SPECS.find((s) => s.path === 'transcode.watermark.text')?.task).toBe('8d');
   });
@@ -90,6 +90,45 @@ describe('fields', () => {
     });
   });
 
+  it("an older server's form can't show a rung's v2.0.1 fields", () => {
+    const doc = {
+      transcode: {
+        renditions: [
+          { label: 'a', codec: 'h265', profile: 'main', level: '4.0', width: 2, resize_mode: 'pad', framerate: '25' },
+        ],
+      },
+    };
+    expect(formGaps(doc)).toEqual({ unknown: [], types: {} });
+    expect(formGaps(doc, false).unknown.map((p) => p.split('.').at(-1))).toEqual([
+      'codec',
+      'profile',
+      'level',
+      'width',
+      'resize_mode',
+      'framerate',
+    ]);
+    // A number is not a frame rate: the server takes a string.
+    expect(formGaps({ transcode: { renditions: [{ label: 'a', framerate: 25 }] } }).types).toEqual({
+      'transcode.renditions.0.framerate': 'Expected text.',
+    });
+  });
+
+  it.each([
+    ['codec', 'Codec'],
+    ['width', 'Width (px)'],
+    ['resize_mode', 'Fit'],
+    ['framerate', 'Frame rate'],
+    ['profile', 'Profile'],
+    ['level', 'Level'],
+  ])("a 422 on transcode.renditions[1].%s lands on rung 1's control (%s)", (key, label) => {
+    const doc = { name: 'a', transcode: { renditions: [{ label: 'hd' }, { label: 'sd' }] } };
+    const { placed, unplaced } = placeServerErrors([`stream "a": transcode.renditions[1].${key}: refused`], doc);
+    expect(Object.keys(placed)).toEqual([`transcode.renditions.1.${key}`]);
+    expect(unplaced).toEqual([]);
+    const d = fromDoc(doc);
+    expect(labelOf(`transcode.renditions.@${d.renditions?.[1]?.id}.${key}`, d)).toBe(`Rendition 2: ${label}`);
+  });
+
   it('no 8c spec is left pending', () => {
     const d = fromDoc({
       name: 'a',
@@ -131,7 +170,7 @@ describe('fields', () => {
         .replace('outputs.push[]', `outputs.push.@${p}`)
         .replace('transcode.renditions[]', `transcode.renditions.@${r}`),
     );
-    expect(keys).toHaveLength(43);
+    expect(keys).toHaveLength(49);
     for (const k of [
       ...keys,
       'transcode',
