@@ -1,9 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { signOut } from '../../../api/session';
-import { mockFetch } from '../../../test/http';
+import { json, mockFetch } from '../../../test/http';
 import { noRoute, policyServer, refusal } from '../../../test/policyServer';
 import { renderUi, signInAs } from '../../../test/render';
 import { status } from '../../../test/streams';
@@ -206,6 +206,33 @@ describe('ConfigView', () => {
     expect(await within(card).findByText('The policies could not be read.')).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: 'geo' })).toBeInTheDocument();
     expect(card).not.toHaveTextContent('—');
+  });
+
+  it('a later read that fails keeps the policies read before', async () => {
+    await signInAs('viewer');
+    let ok = true;
+    const { calls } = mockFetch(() =>
+      ok
+        ? json(200, { policies: [policy('geo', { require_token: true })] })
+        : json(500, { error: { code: 'internal', message: 'no', errors: [] } }),
+    );
+    const { client } = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const card = screen.getByRole('region', { name: 'Playback policy' });
+    expect(await within(card).findByText('Required, server secret')).toBeInTheDocument();
+    ok = false;
+    const before = calls.length;
+    await act(() => client.invalidateQueries());
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryCache()
+          .getAll()
+          .some((q) => q.state.status === 'error'),
+      ).toBe(true),
+    );
+    expect(calls.length).toBeGreaterThan(before);
+    expect(card).toHaveTextContent('Required, server secret');
+    expect(card).not.toHaveTextContent('The policies could not be read.');
   });
 
   it("an older server's Playback policy card says it has none, and marks no source", async () => {

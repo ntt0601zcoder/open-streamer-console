@@ -514,6 +514,39 @@ describe('Timeline', () => {
       );
       expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument();
     });
+
+    it('a status read between the start of the play and its refusal does not hide the reason', async () => {
+      players.real = true;
+      // A play that is refused never starts: its promise waits.
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockReturnValue(new Promise(() => {}));
+      await signInAs('viewer');
+      let refused: object = { country_denied: 40 };
+      const { calls } = servePolicy('geo-vn', { refused: () => refused });
+      const reads = () => calls.filter((c) => c.url.endsWith('/policies/geo-vn/status')).length;
+      const user = userEvent.setup();
+      const { client } = renderUi(<Timeline name="cam1" />);
+      const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+      await user.click(plays[0] as HTMLElement);
+      await waitFor(() => expect(players.hls).toHaveLength(1));
+      const before = reads();
+      refused = { country_denied: 40, domain_not_allowed: 1 };
+      await act(() => client.invalidateQueries({ predicate: (q) => q.queryKey.includes('policy-status') }));
+      expect(reads()).toBe(before + 1);
+      // The answer has reached the page.
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+      act(() => {
+        players.hls[0]?.emit('hlsError', {
+          fatal: true,
+          type: 'networkError',
+          details: 'manifestLoadError',
+          response: { code: 403 },
+        });
+      });
+      await waitFor(
+        () => expect(screen.getByRole('alert')).toHaveTextContent('refused it (page domain not allowed).'),
+        { timeout: 4000 },
+      );
+    });
   });
 
   it('one mint per visit: a second selection reuses the token', async () => {

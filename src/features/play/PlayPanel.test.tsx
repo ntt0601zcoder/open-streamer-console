@@ -1514,4 +1514,29 @@ describe('PlayPanel: a playback policy', () => {
       'The media server refused this stream: its playback policy geo-vn refused it (country not allowed).',
     );
   });
+
+  it('the DVR tab: a status read between the start of the play and its refusal does not hide the reason', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    let refused: Partial<PolicyStatus['refused']> = { country_denied: 40 };
+    const { calls } = servePolicy({ code: 'geo-vn', status: () => refusedBy('geo-vn', refused) });
+    const { client } = renderUi(
+      <PlayPanel name="cam1" resolved={{ ...under('geo-vn'), ...DVR_ON }} status={status()} />,
+    );
+    await vi.waitFor(() => expect(screen.getByRole('radio', { name: 'DVR' })).toBeInTheDocument());
+    // The live play started well: what its start counted is done with, and only the DVR's own start tells.
+    await vi.waitFor(() => expect(engines.length).toBeGreaterThan(0));
+    fireEvent(video() as HTMLVideoElement, new Event('playing'));
+    await chooseDvr();
+    const reads = statusReads(calls).length;
+    refused = { country_denied: 40, domain_not_allowed: 1 };
+    await act(() => client.invalidateQueries({ predicate: (q) => q.queryKey.includes('policy-status') }));
+    await flush();
+    expect(statusReads(calls)).toHaveLength(reads + 1);
+    act(() => dvrEngines()[0]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('refused it (page domain not allowed).');
+  });
 });

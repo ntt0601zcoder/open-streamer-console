@@ -508,6 +508,15 @@ describe('viewOf with live statistics (server v2.0.1)', () => {
     expect(cell(v, 'now', 0)?.text).toBe('1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×');
     expect(cell(v, 'codecs', 0)).toEqual({ text: 'avc1.4D401F,mp4a.40.2', mono: true });
     expect([cell(v, 'now', 1)?.text, cell(v, 'codecs', 1)?.text]).toEqual(['Not running', 'Not running']);
+    // Only the second rung runs: its figures are its own, not the first one's.
+    const later = viewOf(
+      'transcoder',
+      s,
+      { status: statsStatus('cam1', { renditions: [renditionStat('480p')] }), failed: [] },
+      EP,
+    );
+    expect(cell(later, 'now', 0)?.text).toBe('Not running');
+    expect(cell(later, 'now', 1)?.text).toContain('29.97 fps');
     // Without the codecs string, the tracks' own make it up.
     const own = viewOf(
       'transcoder',
