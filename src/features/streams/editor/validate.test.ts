@@ -524,6 +524,77 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
     expect(validate(lad([enc({ height: undefined })]), old)).toEqual({ [`${R}.0.height`]: TEXT.rungHeight });
   });
 
+  const V = 'transcode.video';
+
+  it('video: an interval that is not 0 to 10 fails; 0, 1 and 10 pass', () => {
+    for (const n of [0, 1, 10])
+      expect(validate(lad([enc()], { video: { keyframe_interval_sec: n } }), ctx(one)), String(n)).toEqual({});
+    for (const n of [-1, 11, 2.5])
+      expect(validate(lad([enc()], { video: { keyframe_interval_sec: n } }), ctx(one)), String(n)).toEqual({
+        [`${V}.keyframe_interval_sec`]: 'A whole number of seconds from 0 to 10 (0 follows the source).',
+      });
+  });
+
+  it('video: an interval with a copy rung fails, own or inherited; 0 passes', () => {
+    const text = "A copy rendition keeps the source's keys: remove it, or set 0.";
+    const copy = [enc(), { label: 'src', copy: true }];
+    expect(validate(lad(copy, { video: { keyframe_interval_sec: 2 } }), ctx(one))).toEqual({
+      [`${V}.keyframe_interval_sec`]: text,
+    });
+    expect(validate(lad(copy, { video: { keyframe_interval_sec: 0, deinterlace: 'auto' } }), ctx(one))).toEqual({});
+    const raw: Stream = { ...one, template: 't' };
+    const res: Stream = { ...raw, transcode: { renditions: [enc()], video: { keyframe_interval_sec: 2 } } };
+    expect(validate({ ...raw, transcode: { renditions: copy } }, ctx(raw, res))).toEqual({
+      [`${V}.keyframe_interval_sec`]: text,
+    });
+  });
+
+  it('video without a ladder fails, own or inherited; at its off value it passes', () => {
+    const text = 'Video settings need a ladder: add a rendition, or turn them off.';
+    expect(validate({ ...one, transcode: { video: { deinterlace: 'auto' } } }, ctx(one))).toEqual({ [V]: text });
+    expect(validate({ ...one, transcode: { video: { deinterlace: 'progressive' } } }, ctx(one))).toEqual({});
+    const raw: Stream = { ...one, template: 't' };
+    const res: Stream = { ...raw, transcode: { renditions: [enc()], video: { keyframe_interval_sec: 2 } } };
+    expect(validate({ ...raw, transcode: { renditions: [] } }, ctx(raw, res))).toEqual({ [V]: text });
+    expect(validate({ ...raw, transcode: { renditions: [], video: {} } }, ctx(raw, res))).toEqual({});
+    // An unknown ladder is left to the server.
+    const isNew: Stream = { ...one, template: 't', transcode: { video: { deinterlace: 'auto' } } };
+    expect(validate(isNew, ctx({}, undefined, true))).toEqual({});
+  });
+
+  it('an older server: the video and carriage checks do not run', () => {
+    const doc = lad([enc({ codec: 'av1' })], { video: { keyframe_interval_sec: 99 } });
+    expect(validate({ ...doc, outputs: { srt: true } }, old)).toEqual({});
+  });
+
+  const av1 = (outputs: Stream['outputs']): Stream => ({
+    ...lad([enc(), enc({ label: 'av1', codec: 'av1' }), enc({ label: 'av1-2', codec: 'av1' })]),
+    outputs,
+  });
+
+  it("an AV1 rung with HTTP-TS and SRT on fails on the rung's codec, naming HTTP-TS and SRT", () => {
+    expect(validate(av1({ srt: true, httpts: true, hls: true }), ctx(one))).toEqual({
+      [`${R}.1.codec`]: 'AV1 cannot go out on HTTP-TS, SRT: turn those outputs off, or choose H.264 or H.265.',
+    });
+    expect(validate(av1({ rtsp: true }), ctx(one))).toEqual({
+      [`${R}.1.codec`]: 'AV1 cannot go out on RTSP: turn those outputs off, or choose H.264 or H.265.',
+    });
+  });
+
+  it('AV1 with only HLS and DASH passes, and so does H.265 on every output', () => {
+    expect(validate(av1({ hls: true, dash: true, rtmp: true }), ctx(one))).toEqual({});
+    const all = { hls: true, dash: true, httpts: true, rtmp: true, rtsp: true, srt: true };
+    expect(validate({ ...lad([enc({ codec: 'h265' })]), outputs: all }, ctx(one))).toEqual({});
+  });
+
+  it('an inherited AV1 ladder with own outputs that add SRT fails on the SRT output', () => {
+    const raw: Stream = { ...one, template: 't' };
+    const res: Stream = { ...raw, transcode: { renditions: [enc({ codec: 'av1' })] }, outputs: { hls: true } };
+    expect(validate({ ...raw, outputs: { hls: true, srt: true, rtsp: true } }, ctx(raw, res))).toEqual({
+      'outputs.srt': 'AV1 cannot go out on SRT, RTSP: turn those outputs off, or choose H.264 or H.265.',
+    });
+  });
+
   it('text of 257 bytes fails; "%Q" fails; a lone "%" at the end fails; a tab fails; "%H:%M %%" passes', () => {
     const t = (text: string) => validate(lad([enc()], { watermark: { text } }), ctx(one));
     expect(t('é'.repeat(128))).toEqual({}); // 256 bytes

@@ -55,6 +55,7 @@ const FULL: Stream = {
       },
     ],
     audio: { copy: false, bitrate_kbps: 96, channels: 2, sample_rate: 44100 },
+    video: { deinterlace: 'auto' },
     watermark: {
       text: 'Cam',
       image: 'logo',
@@ -166,6 +167,20 @@ describe('ConfigView', () => {
     const tracks = screen.getByRole('region', { name: 'Tracks and language' });
     expect(tracks).toHaveTextContent('layout');
     expect(tracks).toHaveTextContent('audio_language');
+  });
+
+  it('the Transcoder card marks where Video comes from; a server without it gets no mark', async () => {
+    await signInAs('editor');
+    const r = renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const mark = () =>
+      [...document.querySelectorAll('[data-section="transcoder"] .sc-mark')].find((m) =>
+        m.textContent?.startsWith('transcode.video'),
+      );
+    expect(mark()).toHaveTextContent('transcode.video inherited from cams');
+    r.unmount();
+    const old: Stream = { ...FULL, transcode: { ...FULL.transcode, video: undefined } } as Stream;
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={old} live={LIVE} runtime={false} />);
+    expect(mark()).toBeUndefined();
   });
 
   it('a runtime stream marks every unit inherited', async () => {

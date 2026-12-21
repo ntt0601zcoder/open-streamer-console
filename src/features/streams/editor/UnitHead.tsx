@@ -11,6 +11,7 @@ export const UNIT_NAME: Partial<Record<Unit, string>> = {
   audio_language: 'Language tag',
   'transcode.renditions': 'Renditions',
   'transcode.audio': 'Audio',
+  'transcode.video': 'Video',
 };
 
 /**

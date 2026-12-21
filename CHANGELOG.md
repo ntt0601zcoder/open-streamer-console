@@ -46,6 +46,13 @@ follow `vMAJOR.MINOR.PATCH`.
   fits when both sides are set, and the frame rate. Changing the codec
   resets what the new one lacks, and says so. On an older server a
   rendition keeps the controls it had, with a note.
+- **Video settings** of Open Streamer v2.0.1 for the transcoder, one unit
+  of their own in the editor, the review and the stream page: the
+  deinterlacer and the key frame interval of every rendition. Save says
+  when AV1 cannot go out on HTTP-TS, SRT or RTSP, and the review notes
+  that HLS serves AV1 only as fMP4 and that NVENC may cap B-frames. A
+  setting written at its default is no longer shown as a restart, and
+  one that changes says that recordings start a new segment too.
 - **Stream health.** **Streams** and the stream page show the last error
   with the part it came from and how long ago, restarts and rebuilds,
   uptime, input dots (the active one filled, "Input 2 of 3", the

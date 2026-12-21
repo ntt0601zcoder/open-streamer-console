@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
-import { changeLines, effectsOf, knownUrls, prettyDoc, reviewDoc } from './review';
+import {
+  carriageLines,
+  changeLines,
+  effectsOf,
+  knownUrls,
+  prettyDoc,
+  REBUILD_LINE,
+  reviewDoc,
+  transcodeChanged,
+} from './review';
 
 const NONE = new Set<string>();
 const lines = (r: ReturnType<typeof changeLines>) => r.flatMap((s) => s.lines);
@@ -168,7 +177,7 @@ describe('changeLines', () => {
 describe('effectsOf', () => {
   const base: Stream = { name: 'a', inputs: [{ url: 'x' }], outputs: { hls: true } };
 
-  it('mirrors spec.Diff: an outputs-only change is "Applied in place"; an input change is "Applied to the running stream"; a ladder change is "rebuilt" with "The transcoder restarts."; layout [video, audio] against none is no change; an unknown unit says the server decides', () => {
+  it('mirrors spec.Diff: an outputs-only change is "Applied in place"; an input change is "Applied to the running stream"; a ladder change restarts the transcoder; layout [video, audio] against none is no change; an unknown unit says the server decides', () => {
     const outs = effectsOf(base, { ...base, outputs: {} }, ctx(base));
     expect(outs[0]).toBe('Applied in place: the stream keeps running.');
     expect(outs).toContain('Viewers of HLS are cut off.');
@@ -176,8 +185,7 @@ describe('effectsOf', () => {
       'Applied to the running stream: its viewers keep playing.',
     );
     expect(effectsOf(base, { ...base, transcode: { renditions: [{ label: 'a' }] } }, ctx(base))).toEqual([
-      'The stream is rebuilt: its viewers reconnect.',
-      'The transcoder restarts.',
+      REBUILD_LINE,
     ]);
     expect(effectsOf(base, { ...base, layout: ['video', 'audio'] }, ctx(base))).toEqual([
       'Nothing changes in how it runs.',
@@ -205,15 +213,117 @@ describe('effectsOf', () => {
       'Viewers without a play token are cut off.',
     );
   });
-  it('a ladder change says the stream is rebuilt and the transcoder restarts; a watermark change with a ladder on both sides is applied to the running stream', () => {
+  it('a layout change with a ladder rebuilds the stream; an audio change restarts the transcoder; a watermark change with a ladder on both sides is applied to the running stream', () => {
     const lad: Stream = { ...base, transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] } };
     const audio = { ...lad, transcode: { ...lad.transcode, audio: { bitrate_kbps: 96 } } };
-    expect(effectsOf(lad, audio, ctx(lad))).toEqual([
+    expect(effectsOf(lad, audio, ctx(lad))).toEqual([REBUILD_LINE]);
+    expect(effectsOf(lad, { ...lad, layout: ['video'] }, ctx(lad))).toEqual([
       'The stream is rebuilt: its viewers reconnect.',
       'The transcoder restarts.',
     ]);
     const wm = { ...lad, transcode: { ...lad.transcode, watermark: { text: 'x' } } };
     expect(effectsOf(lad, wm, ctx(lad))[0]).toBe('Applied to the running stream: its viewers keep playing.');
     expect(changeLines(lad, wm, NONE).find((s) => s.section === 'watermark')?.lines).toEqual(['Text: None → x']);
+  });
+});
+
+describe('the transcoder in the review (server v2.0.1)', () => {
+  const rung = { label: 'hd', height: 720, bitrate_kbps: 2500 };
+  const base: Stream = { name: 'a', inputs: [{ url: 'x' }], transcode: { renditions: [rung] } };
+  const withT = (transcode: NonNullable<Stream['transcode']>, more: Stream = {}): Stream => ({
+    ...base,
+    ...more,
+    transcode,
+  });
+
+  it('a changed rung or video says the transcoder restarts', () => {
+    expect(REBUILD_LINE).toBe(
+      'The transcoder restarts with the new settings: every viewer reconnects, and recordings start a new segment.',
+    );
+    for (const t of [
+      { renditions: [{ ...rung, codec: 'h265' as const }] },
+      { renditions: [{ ...rung, profile: 'main' }] },
+      { renditions: [rung], video: { deinterlace: 'auto' as const } },
+      { renditions: [rung], video: { keyframe_interval_sec: 2 } },
+      { renditions: [rung], audio: { copy: true } },
+    ])
+      expect(effectsOf(base, withT(t), ctx(base)), JSON.stringify(t)).toEqual([REBUILD_LINE]);
+    const both = withT({ renditions: [rung], video: { deinterlace: 'auto' }, watermark: { text: 'x' } });
+    expect(effectsOf(base, both, ctx(base))).toEqual([REBUILD_LINE]);
+    expect(changeLines(base, both, NONE).find((s) => s.section === 'transcoder')?.lines).toEqual([
+      'Deinterlace: Off (default) → Auto (detect)',
+    ]);
+  });
+
+  it('a written default is no change', () => {
+    const written = withT({
+      renditions: [{ ...rung, codec: 'h264', encoder: 'x264', profile: 'high' }],
+      video: { deinterlace: 'progressive', keyframe_interval_sec: 0 },
+    });
+    expect(transcodeChanged(base.transcode, written.transcode)).toBe(false);
+    expect(effectsOf(base, written, ctx(base))).toEqual(['No effect on the running stream: these are the defaults.']);
+    expect(lines(changeLines(base, written, NONE))).toEqual([
+      'Rendition 1: Codec: H.264 (default) → H.264',
+      'Rendition 1: Encoder: x264 (default) → x264',
+      'Rendition 1: Profile: Default (high) → High',
+      'Deinterlace: Off (default) → Off (progressive)',
+    ]);
+    // Beside an outputs change, only the outputs are named.
+    expect(effectsOf(base, { ...written, outputs: { hls: true } }, ctx(base))).toEqual([
+      'Applied in place: the stream keeps running.',
+    ]);
+  });
+
+  it('an older server knows no written default: it rebuilds', () => {
+    const written = withT({ renditions: [{ ...rung, encoder: 'x264' }] });
+    expect(effectsOf(base, written, { ...ctx(base), v201: false })).toEqual([REBUILD_LINE]);
+    expect(effectsOf(base, { ...base, template: 'u' }, { ...ctx(base), v201: false })[0]).not.toContain(
+      'transcode.video',
+    );
+  });
+
+  it('transcodeChanged: the watermark is applied live, and a block without a ladder runs nothing', () => {
+    expect(transcodeChanged({ renditions: [rung] }, { renditions: [rung], watermark: { text: 'x' } })).toBe(false);
+    expect(transcodeChanged(undefined, { renditions: [], audio: { copy: true } })).toBe(false);
+    expect(transcodeChanged(undefined, { renditions: [rung] })).toBe(true);
+    expect(transcodeChanged({ renditions: [rung] }, { renditions: [] })).toBe(true);
+    expect(transcodeChanged({ renditions: [rung, { ...rung, label: 'b' }] }, { renditions: [rung] })).toBe(true);
+  });
+});
+
+describe('carriageLines', () => {
+  const av1 = { label: 'av1', codec: 'av1' as const, height: 720, bitrate_kbps: 2500 };
+  const one: Stream = { name: 'a', inputs: [{ url: 'x' }] };
+  const NOTE =
+    'With HLS on, AV1 renditions are served only as fMP4 (cmaf/): players that read hls/ get the H.264 and H.265 renditions.';
+  const CAP = 'NVENC may encode fewer B-frames than asked on some GPUs; the stream page shows B-frame caps.';
+
+  it("an own AV1 ladder with outputs inherited from the template counts the template's HTTP-TS", () => {
+    const raw: Stream = { ...one, template: 't' };
+    const doc: Stream = { ...raw, transcode: { renditions: [av1] } };
+    expect(carriageLines(doc, ctx(raw, { ...raw, outputs: { httpts: true } })).errors).toEqual([
+      'AV1 cannot go out on HTTP-TS: turn those outputs off, or choose H.264 or H.265.',
+    ]);
+  });
+
+  it('an unknown effective unit adds nothing', () => {
+    const doc: Stream = { ...one, template: 't', transcode: { renditions: [av1] } };
+    expect(carriageLines(doc, { isNew: true, base: {}, resolved: undefined })).toEqual({ errors: [], notes: [] });
+  });
+
+  it('AV1 with HLS adds the cmaf note', () => {
+    const doc: Stream = { ...one, transcode: { renditions: [av1] }, outputs: { hls: true, dash: true } };
+    expect(carriageLines(doc, ctx(doc))).toEqual({ errors: [], notes: [NOTE] });
+    expect(carriageLines({ ...doc, outputs: { dash: true } }, ctx(doc)).notes).toEqual([]);
+  });
+
+  it('NVENC with B-frames adds the cap note', () => {
+    const nv = (o: object): Stream => ({
+      ...one,
+      transcode: { renditions: [{ label: 'n', height: 720, bitrate_kbps: 1, encoder: 'nvenc', ...o }] },
+    });
+    expect(carriageLines(nv({ b_frames: 2 }), ctx(one)).notes).toEqual([CAP]);
+    for (const b of [undefined, 0, -1]) expect(carriageLines(nv({ b_frames: b }), ctx(one)).notes).toEqual([]);
+    expect(carriageLines(nv({ b_frames: 2 }), { ...ctx(one), v201: false }).notes).toEqual([]);
   });
 });

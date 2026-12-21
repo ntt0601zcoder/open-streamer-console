@@ -1,3 +1,4 @@
+import type { TranscodeVideo } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import { MASK } from '../../../lib/redact';
 import { NAME_RULE, validName } from '../actions';
@@ -13,9 +14,11 @@ import {
   knownCodec,
   MAX_AV1_KBPS,
   MAX_H,
+  MAX_KEYFRAME_SEC,
   MAX_W,
   presetsFor,
   takesEncoder,
+  videoOff,
 } from './codecs';
 import {
   asciiLower,
@@ -27,6 +30,7 @@ import {
 } from './effective';
 import { MAX_HEADERS, MAX_INPUTS, MAX_PIDS, MAX_PUSHES, MAX_RENDITIONS, MAX_TIMEOUT_SEC } from './fields';
 import { SOFTWARE_PRESETS } from './presets';
+import { carriageLines, isAv1, refusingOutputs } from './review';
 
 /**
  * The editor's checks, run at Save and never while typing, on the
@@ -99,6 +103,9 @@ export const TEXT = {
   bframesRange: '-1 to 3.',
   baselineBframes: 'Baseline has no B-frames: choose None or another profile.',
   av1Bframes: 'AV1 takes no B-frames: clear the field.',
+  keyframe: `A whole number of seconds from 0 to ${MAX_KEYFRAME_SEC} (0 follows the source).`,
+  keyframeCopy: "A copy rendition keeps the source's keys: remove it, or set 0.",
+  videoNoLadder: 'Video settings need a ladder: add a rendition, or turn them off.',
   channels: 'The transcoder can encode 1, 2, 6 or 8 channels.',
   audioNoLadder: 'Without a ladder the audio can only be copied. Add a copy rendition to keep the source video.',
   audioTemplate: "The template's audio is encoded: turn Copy the source's audio on.",
@@ -322,6 +329,8 @@ const draws = (w: unknown): boolean =>
 
 const rungs = (v: unknown): Rendition[] => (Array.isArray(v) ? (v as Rendition[]) : []);
 
+const KEYFRAME = 'transcode.video.keyframe_interval_sec';
+
 type SetError = (k: string, t: string) => void;
 
 /** A v2.0.1 rung's checks (spec.Rendition.validate with internal/codecs' table), but its label, bitrates and copy. */
@@ -426,7 +435,7 @@ function watermarkChecks(w: Watermark, set: (k: string, t: string) => void) {
 
 /**
  * The transcoder's checks: each unit's own (the ladder, the audio, the
- * watermark), then the rules across them on the effective units (own or
+ * watermark, the video settings), then the rules across them on the effective units (own or
  * inherited, as spec.Validate reads the resolved stream), each skipped
  * when a unit it involves is unknown.
  */
@@ -446,6 +455,9 @@ function transcodeChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: str
       if (a[k] !== undefined && !isWhole(a[k], 0, Number.MAX_SAFE_INTEGER))
         set(`transcode.audio.${k}`, TEXT.zeroOrMore);
   if (t?.watermark !== undefined) watermarkChecks(t.watermark, set);
+  const v201 = ctx.v201 !== false;
+  const interval = t?.video?.keyframe_interval_sec;
+  if (v201 && interval !== undefined && !isWhole(interval, 0, MAX_KEYFRAME_SEC)) set(KEYFRAME, TEXT.keyframe);
 
   const ladder = effectiveUnit(doc, ctx, 'transcode.renditions');
   if (!ladder.known) return;
@@ -453,6 +465,20 @@ function transcodeChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: str
   const audio = effectiveUnit(doc, ctx, 'transcode.audio');
   if (audio.known && lad.length === 0 && audio.value !== undefined && (audio.value as { copy?: boolean }).copy !== true)
     set('transcode.audio', writes(doc, 'transcode.audio') ? TEXT.audioNoLadder : TEXT.audioTemplate);
+  if (v201) {
+    const video = effectiveUnit(doc, ctx, 'transcode.video');
+    if (video.known && lad.length === 0 && video.value !== undefined && !videoOff(video.value))
+      set('transcode.video', TEXT.videoNoLadder);
+    const every = video.known ? ((video.value as TranscodeVideo | undefined)?.keyframe_interval_sec ?? 0) : 0;
+    if (every !== 0 && lad.some((r) => r.copy === true)) set(KEYFRAME, TEXT.keyframeCopy);
+    // On the rung the form holds; an inherited one is not in it, so then on the first output named.
+    const [error] = carriageLines(doc, ctx).errors;
+    if (error !== undefined) {
+      const at = own.findIndex(isAv1);
+      const [output] = refusingOutputs(doc, ctx);
+      set(at >= 0 ? `${R}.${at}.codec` : `outputs.${output}`, error);
+    }
+  }
   const wm = effectiveUnit(doc, ctx, 'transcode.watermark');
   if (wm.known && draws(wm.value)) {
     const mine = writes(doc, 'transcode.watermark');

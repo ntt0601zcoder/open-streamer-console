@@ -24,6 +24,7 @@ export function ReviewStep({ model, titleRef }: { model: EditorModel; titleRef?:
   const r = model.review;
   if (r === null) return null;
   const isNew = model.mode === 'new';
+  const checks = [...r.warnings, ...r.notes];
   const confirm = isNew ? 'Create stream' : 'Confirm save';
   return (
     <Card
@@ -92,10 +93,10 @@ export function ReviewStep({ model, titleRef }: { model: EditorModel; titleRef?:
         </Block>
       )}
 
-      {r.warnings.length > 0 && (
+      {checks.length > 0 && (
         <Block title="Check these">
           <ul>
-            {r.warnings.map((w) => (
+            {checks.map((w) => (
               <li key={w} className="editor-warn">
                 <Icon name="warn" size={16} />
                 {w}
