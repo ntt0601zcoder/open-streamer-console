@@ -835,3 +835,28 @@ for (const width of [375, 1440]) {
     await fits(page, `the Metrics page at ${width} px`);
   });
 }
+
+/** The open Documents section, with the longest template name and a JSON line nothing breaks. */
+test("375 px: a stream's open Documents stay in their card", async ({ page }) => {
+  const own = `/api/v1/streams/${streams.open()}`;
+  await page.route(
+    (url) => url.pathname === own || url.pathname === `${own}/resolved`,
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const res = await route.fetch();
+      const input = { url: `http://127.0.0.1:9/${'a'.repeat(200)}.m3u8` };
+      const doc = (await res.json()) as { inputs?: unknown[] };
+      return route.fulfill({
+        response: res,
+        json: { ...doc, template: LONG_POLICY.template, inputs: [...(doc.inputs ?? []), input] },
+      });
+    },
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  await go(page, `/streams/${streams.open()}`);
+  await page.getByText('Documents: as written and as it runs').click();
+  const card = page.locator('.sd-docs-card');
+  await expect(card.locator('.unit-table')).toBeVisible();
+  const over = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(over, 'the open Documents run past their card').toBeLessThanOrEqual(0);
+});
