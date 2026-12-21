@@ -168,11 +168,18 @@
   margin-top: 0.125rem;
 }
 
-/* The dots and, for an editor, the compact Switch input menu on one line. */
+/* The dots and, for an editor, the compact Switch input menu, on one line for usual words
+   (Input 1 of 2 · 0 switches); the menu goes under long ones (pinned, 12 switches) rather
+   than over the next column. */
 .st-input-line {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
+}
+
+.st-input-line:has(.input-switch-menu) {
+  min-width: 13.5rem;
 }
 
 /* The manual input switch (server v2.0.1): the Now card's Switch input
@@ -327,7 +334,6 @@
 }
 
 .input-state--compact {
-  flex-wrap: nowrap;
   gap: 0.125rem 0.5rem;
   font-size: 0.8125rem;
   white-space: nowrap;
@@ -633,6 +639,10 @@
 /* The pretitle as a way back up: Tabler's small caps, a link's colour; a stream name or a policy's
    code keeps its case, and wraps anywhere, as the title does. */
 .page-pretitle .pretitle-link {
+  /* A 24 px target in a 16 px line (WCAG 2.5.8), the line kept as it is. */
+  display: inline-block;
+  padding-block: 0.25rem;
+  margin-block: -0.25rem;
   overflow-wrap: anywhere;
   color: var(--tblr-link-color);
   text-decoration: none;
@@ -674,8 +684,10 @@
 }
 
 .sd-template {
+  min-width: 0;
   color: var(--tblr-secondary-color);
   font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .sd-template .font-monospace {
@@ -931,6 +943,7 @@
 }
 
 .sc-intro {
+  overflow-wrap: anywhere;
   max-width: var(--measure);
   margin: 0 0 0.5rem;
 }
@@ -1079,6 +1092,17 @@
   line-height: 1.6;
   white-space: nowrap;
   vertical-align: 1px;
+}
+
+/* In a card's header a template name with nowhere to break wraps, rather than widen the page. */
+.sc-card .card-header,
+.editor-card .card-header {
+  overflow-wrap: anywhere;
+}
+
+.card-header .src-mark {
+  max-width: 100%;
+  white-space: normal;
 }
 
 .src-mark[data-src="inherited"] {
