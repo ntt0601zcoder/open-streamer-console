@@ -405,10 +405,27 @@
   /* A phone's stage is short: Reconnecting keeps its title and Retry; a
      failure keeps its reason too, in a smaller size. */
   .player-trouble-reason {
+    grid-row: 2;
+    grid-column: 1 / -1;
     font-size: 0.75rem;
   }
   .player-trouble:not(.player-trouble--failed) .player-trouble-reason {
     display: none;
+  }
+  /* A policy's refusal is long: the box sits over the bar with Retry beside
+     the title, and a text that still doesn't fit scrolls inside it. */
+  .player-trouble--failed {
+    inset: var(--space-1) var(--space-2) auto;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    justify-items: start;
+    width: auto;
+    max-width: none;
+    max-height: calc(100% - 4.75rem);
+    padding-block: var(--space-1);
+    overflow-y: auto;
+    text-align: start;
+    transform: none;
   }
   .player-stage--dvr .player-bar {
     padding-top: var(--space-3);

@@ -1,4 +1,4 @@
-import { QueryClient, type UseQueryResult, useQuery } from '@tanstack/react-query';
+import { QueryClient, type UseQueryResult, useQueries, useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api } from './client';
 import {
@@ -202,7 +202,9 @@ export const useWebhooks = (o?: ReadOptions) => useApi<Webhooks>(['webhooks'], '
  * is hidden.
  */
 export const useMetricsText = (o?: { refetchInterval?: number | false }) => useApi<string>(['metrics'], '/metrics', o);
-export const usePolicies = (o?: ReadOptions) => useApi<PolicyList>(['policies'], '/api/v1/policies', o);
+/** Every playback policy, secrets masked; enabled false only watches what another read brings. */
+export const usePolicies = (o?: ReadOptions & { enabled?: boolean }) =>
+  useApi<PolicyList>(['policies'], '/api/v1/policies', o);
 export const usePolicy = (code: string) =>
   useVersioned<Policy>(['policy', code], `/api/v1/policies/${seg(code)}`, { enabled: code !== '' });
 export const usePolicyStatus = (code: string, o?: ReadOptions) =>
@@ -210,6 +212,40 @@ export const usePolicyStatus = (code: string, o?: ReadOptions) =>
     ...o,
     enabled: code !== '',
   });
+
+/** Who names a policy: its status without the refusal counts. */
+export type PolicyUsers = Pick<PolicyStatus, 'code' | 'streams' | 'templates'>;
+
+/** Who names each policy, or null until every read has answered; the same value while nothing changed. */
+function usersOf(reads: UseQueryResult<PolicyStatus>[]): PolicyUsers[] | null {
+  const out: PolicyUsers[] = [];
+  for (const { data } of reads) {
+    if (data === undefined) return null;
+    out.push({ code: data.code, streams: data.streams, templates: data.templates });
+  }
+  return out;
+}
+
+/**
+ * Who names each of codes, from their status routes, read live under
+ * usePolicyStatus's keys; null until every one has answered. A count that
+ * moves gives the same value, so it renders nothing again.
+ */
+export function usePolicyUsers(codes: readonly string[]): PolicyUsers[] | null {
+  const s = useSession();
+  const refetchInterval = useLiveInterval(true);
+  return useQueries({
+    queries: codes.map((code) => ({
+      queryKey: s === null ? ['signed-out', 'policy-status', code] : keyOf(s, ['policy-status', code]),
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (await api<PolicyStatus>(`/api/v1/policies/${seg(code)}/status`, { signal })).data,
+      enabled: s !== null,
+      refetchInterval,
+      refetchIntervalInBackground: false,
+    })),
+    combine: usersOf,
+  });
+}
 
 /**
  * The sessions (keyOf's server URL and user) whose server answered the

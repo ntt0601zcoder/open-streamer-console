@@ -17,6 +17,7 @@ import { ExternalPlay } from './ExternalPlay';
 import { Player } from './Player';
 import { defaultProtocol, LIVE, type ProtocolId, protocolsFor } from './protocols';
 import { KIND_LABEL, mediaHost, type PlayKind, playUrls, servedOutputs } from './urls';
+import { READING_POLICY, usePlaybackPolicy } from './usePlaybackPolicy';
 import { usePlayToken } from './usePlayToken';
 import { NEEDS_TOKEN, PLAY_PREVIEW, PREVIEW_ENDED } from './usePreviewToken';
 import './play.css';
@@ -35,8 +36,10 @@ const NO_URL = "None of this stream's outputs has a listener on this server, so 
  * muted (Autoplay previews, on by default). A protected one never mints on
  * its own: an editor's Play preview mints a 15-minute token held by the
  * player alone, reused by every protocol of the visit; a viewer sees why it
- * can't play. Every URL the page shows is redacted (token=xxxxx). The
- * player reconnects on its own after an error, and starts again once when
+ * can't play. A playback policy that requires a token protects a stream the
+ * same way: the panel waits for the policy's first read, and a play the
+ * server refuses names the policy and why (usePlaybackPolicy). Every URL
+ * the page shows is redacted (token=xxxxx). The player reconnects on its own after an error, and starts again once when
  * the stream's state turns running from any other state (starting, no
  * input, backoff, or stopped and started again), without a click and
  * without a mint.
@@ -44,7 +47,8 @@ const NO_URL = "None of this stream's outputs has a listener on this server, so 
 export function PlayPanel({ name, resolved, status }: { name: string; resolved: Stream; status: Status }): JSX.Element {
   const session = useSession();
   const outputs = servedOutputs(resolved.outputs);
-  const needsToken = resolved.outputs?.play_auth === true;
+  const policy = usePlaybackPolicy(resolved.playback_policy ?? '');
+  const needsToken = resolved.outputs?.play_auth === true || policy.requiresToken;
   const names = status.served !== undefined && status.served.length > 0 ? status.served : [name];
   const [chosenName, setChosenName] = useState(names[0] ?? name);
   const as = names.includes(chosenName) ? chosenName : (names[0] ?? name);
@@ -80,6 +84,15 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
       </Card>
     );
 
+  if (policy.waiting)
+    return (
+      <Card title="Play" className="play">
+        <p className="page-note" aria-busy="true">
+          {READING_POLICY}
+        </p>
+      </Card>
+    );
+
   const endpoints = session.endpoints;
   const pageHttps = location.protocol === 'https:';
   const host = mediaHost(session.server);
@@ -102,7 +115,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   // The DVR tab: why it can't play, from what the page knows without a read (rows 1 to 5).
   const dvrBlocked =
     current?.kind === 'dvr'
-      ? dvrBlockedText({ resolved, support, editor: session.role === 'editor', host, endpoints, pageHttps })
+      ? dvrBlockedText({ resolved, needsToken, support, editor: session.role === 'editor', host, endpoints, pageHttps })
       : null;
   // Go live, from a caught-up DVR tab: the default of the live tabs, when there is one.
   const goLive = defaultProtocol(list.filter((p) => p.kind === 'live'));
@@ -141,6 +154,8 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
               host={host}
               endpoints={endpoints}
               pageHttps={pageHttps}
+              onRefused={policy.onRefused}
+              refusal={policy.refusal}
               resumeAt={dvrPlayhead.current}
               onPlayhead={(ms) => {
                 dvrPlayhead.current = ms;
@@ -168,6 +183,8 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
             bar="live"
             autoStart={token.state === 'open' ? autoplay : true}
             restartKey={cameUp}
+            onRefused={policy.onRefused}
+            refusal={policy.refusal}
           />
         );
         break;

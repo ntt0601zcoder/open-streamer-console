@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, memo, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'wouter';
 import { ApiError, api } from '../../api/client';
+import type { TokenKind } from '../../api/contract';
 import { invalidate, type SessionList, type SessionsFilter, useSession, useSessions } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
@@ -286,20 +287,27 @@ function sameRecord(a: SessionRecord, b: SessionRecord): boolean {
       a.last_seen_at === b.last_seen_at &&
       a.authorized === b.authorized &&
       a.token_id === b.token_id &&
+      a.token_kind === b.token_kind &&
       a.token_expires_at === b.token_expires_at &&
       a.remote === b.remote)
   );
 }
 
+/** A token's kind in words (contract C). */
+const TOKEN_KIND: Record<TokenKind, string> = { server: 'Server token', policy: 'Policy token' };
+
 /**
- * The token column: the token's ID (its tag, never the token) and its
- * expiry, "Verified" for a token without an ID, or "None".
+ * The token column: the token's ID (its tag, never the token), its kind (a
+ * v2.0.1 server; a policy's token has no ID) and its expiry, "Verified"
+ * for a token with neither ID nor kind, or "None".
  */
 function TokenCell({ r }: { r: SessionRecord }) {
   if (!r.authorized) return <span className="sess-muted">None</span>;
+  const kind = r.token_kind === undefined ? undefined : TOKEN_KIND[r.token_kind];
   return (
     <>
-      {r.token_id !== undefined ? <span className="mono">{r.token_id}</span> : 'Verified'}
+      {r.token_id !== undefined ? <span className="mono">{r.token_id}</span> : (kind ?? 'Verified')}
+      {r.token_id !== undefined && kind !== undefined && <span className="sess-sub">{kind}</span>}
       {r.token_expires_at !== undefined && (
         <span className="sess-sub">Expires {formatDateTime(r.token_expires_at)}</span>
       )}

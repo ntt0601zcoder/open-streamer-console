@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Status } from '../../api/queries';
 import { status, streamList } from '../../test/streams';
-import { isProtected, previewMode, previewSource } from './preview';
+import { policy } from '../../test/v201';
+import { isProtected, previewMode, previewSource, UNKNOWN_POLICIES } from './preview';
 import { buildRows, type StreamRow } from './rows';
+import type { PolicyStreams } from './usePolicyStreams';
 
 const MSE = { mse: true, managedMse: false, nativeHls: false };
+const NO_POLICY: PolicyStreams = { streams: new Map(), templates: new Map() };
 const ENDPOINTS = { http: 8080, rtmp: 19350 };
 const at = (o: Partial<Parameters<typeof previewSource>[1]> = {}) => ({
   host: '10.0.0.5',
   endpoints: ENDPOINTS,
   pageHttps: false,
   support: MSE,
+  policies: NO_POLICY,
   ...o,
 });
 
@@ -55,9 +59,9 @@ describe('previewSource', () => {
   });
 
   it('plays the first served name', () => {
-    expect(previewSource(row({ outputs: { hls: true }, served: ['main', 'main_720'] }), at())?.url).toBe(
-      'http://10.0.0.5:8080/live/main/cmaf/master.m3u8',
-    );
+    expect(previewSource(row({ outputs: { hls: true }, served: ['main', 'main_720'] }), at())).toMatchObject({
+      url: 'http://10.0.0.5:8080/live/main/cmaf/master.m3u8',
+    });
   });
 
   it('nothing for a protected stream, a stream not running, or one with no status', () => {
@@ -83,5 +87,44 @@ describe('previewSource', () => {
     expect(
       previewSource(row({ outputs: { hls: true, httpts: true } }), at({ support: { ...noMse, nativeHls: true } })),
     ).toEqual({ type: 'hls', url: 'http://10.0.0.5:8080/live/cam1/cmaf/master.m3u8' });
+  });
+});
+
+describe('previewSource under playback policies', () => {
+  const geo = policy('geo');
+  const tok = policy('tok', { require_token: true });
+  const open = row({ outputs: { hls: true, httpts: true } });
+  const policies: PolicyStreams = { streams: new Map([['cam1', geo]]), templates: new Map([['cams', geo]]) };
+  const GEO = {
+    skip: 'policy',
+    title: 'Its playback policy geo decides who may play: open the stream to play it.',
+  };
+
+  it('the grid preview skips a stream whose policy needs a token', () => {
+    const needs: PolicyStreams = { streams: new Map([['cam1', tok]]), templates: new Map() };
+    expect(previewSource(open, at({ policies: needs }))).toEqual({ skip: 'token' });
+  });
+
+  it('the grid preview skips a stream under any policy', () => {
+    expect(previewSource(open, at({ policies }))).toEqual(GEO);
+    const [live] = buildRows(streamList([], [{ name: 'live-a', template: 'cams' }]), [
+      status('live-a', { outputs: { hls: true }, runtime: true }),
+    ]);
+    expect(live && previewSource(live, at({ policies }))).toEqual(GEO);
+  });
+
+  it('null while policies exist skips every stream', () => {
+    expect(previewSource(open, at({ policies: null }))).toEqual({ skip: 'policy', title: UNKNOWN_POLICIES });
+    expect(UNKNOWN_POLICIES).toBe('Playback policies decide who may play here: open the stream to play it.');
+  });
+
+  it('empty maps change nothing', () => {
+    expect(previewSource(open, at())).toEqual({ type: 'httpts', url: 'http://10.0.0.5:8080/live/cam1/stream.ts' });
+  });
+
+  it('a row with nothing to play stays null under a policy', () => {
+    expect(previewSource(row({ outputs: { hls: true, play_auth: true } }), at({ policies }))).toBeNull();
+    expect(previewSource(row({ outputs: { hls: true }, state: 'stopped' }), at({ policies }))).toBeNull();
+    expect(previewSource(row({ outputs: { srt: true } }), at({ policies: null }))).toBeNull();
   });
 });

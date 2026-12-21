@@ -1,4 +1,5 @@
 import type { Policy, RefusalReason } from '../../api/contract';
+import { redactText } from '../../lib/redact';
 
 /**
  * A playback policy in words (contract C): its token rule, its lists in a
@@ -22,6 +23,13 @@ export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy', stri
   held: 'Kicked a moment ago',
   unknown_policy: 'Unknown policy',
 };
+
+/** A reason inside a sentence: its REASON_TEXT from a small letter, or one this console does not know as the server names it. */
+export function reasonWords(reason: string): string {
+  if (!Object.hasOwn(REASON_TEXT, reason)) return redactText(reason);
+  const t = REASON_TEXT[reason as keyof typeof REASON_TEXT];
+  return t.charAt(0).toLowerCase() + t.slice(1);
+}
 
 /** The seven lists of a policy, in the order the pages show them, with their names. */
 export const LIST_LABEL: Record<

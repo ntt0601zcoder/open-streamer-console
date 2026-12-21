@@ -6,9 +6,10 @@ import { signOut } from '../../api/session';
 import { writePrefs } from '../../lib/prefs';
 import { json, mockFetch } from '../../test/http';
 import { engines, resetEngines, running } from '../../test/players';
+import { policyServer, refusal } from '../../test/policyServer';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
-import { inputStat, renditionStat, statsStatus } from '../../test/v201';
+import { inputStat, policy, policyStatus, renditionStat, statsStatus } from '../../test/v201';
 import { CAN_HOVER, REDUCED_MOTION } from './preview';
 import { RowThumb } from './RowThumb';
 import type { StreamRow } from './rows';
@@ -436,7 +437,7 @@ describe('StreamGrid', () => {
     renderUi(<StreamGrid rows={rows(open('cam1'))} />);
     expect(screen.queryByRole('button', { name: 'Preview cam1' })).toBeNull();
     act(() => writePrefs({ recent: [], idleMinutes: 0, autoplay: false }));
-    expect(screen.getByRole('button', { name: 'Preview cam1' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Preview cam1' })).toBeInTheDocument();
     act(() => writePrefs({ recent: [], idleMinutes: 0, autoplay: true }));
     expect(screen.queryByRole('button', { name: 'Preview cam1' })).toBeNull();
   });
@@ -454,6 +455,88 @@ describe('StreamGrid', () => {
     expect(engines).toHaveLength(0);
     expect(video('prot')).toBeNull();
     expect(calls.filter((c) => c.url.endsWith('/token'))).toHaveLength(0);
+  });
+
+  describe('playback policies (server v2.0.1)', () => {
+    const renders = (name: string) => vi.mocked(RowThumb).mock.calls.filter(([p]) => p.name === name).length;
+    const serve = () =>
+      policyServer({
+        policies: [policy('tok', { require_token: true }), policy('geo')],
+        status: { tok: policyStatus('tok', { streams: ['needs'] }), geo: policyStatus('geo', { streams: ['geo1'] }) },
+      });
+    const mediaCalls = (st: ReturnType<typeof serve>) => st.calls.filter((c) => !c.path.startsWith('/api/v1/'));
+
+    it('a card whose policy needs a token shows Needs a token instead of a preview', async () => {
+      pointer({ hover: false });
+      await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+      const st = serve();
+      renderUi(<StreamGrid rows={rows(open('needs'), open('cam1'))} />);
+      const c = within(card('needs'));
+      expect(await c.findByText('Needs a token', { selector: '.badge' })).toBeInTheDocument();
+      expect(card('needs').querySelector('.row-thumb')).not.toBeNull();
+      expect(c.getByText('running')).toBeInTheDocument();
+      expect(c.queryByRole('button', { name: /Preview/ })).toBeNull();
+      // A stream no policy names plays as before.
+      expect(within(card('cam1')).getByRole('button', { name: 'Preview cam1' })).toBeInTheDocument();
+      expect(within(card('cam1')).queryByText(/Needs a token|No preview/)).toBeNull();
+      expect(st.calls.filter((x) => x.method === 'POST')).toHaveLength(0);
+    });
+
+    it('a card under a policy without a token shows No preview: policy, and hovering it makes no media request', async () => {
+      pointer();
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      const st = serve();
+      renderUi(<StreamGrid rows={rows(open('geo1'))} />);
+      await waitFor(() =>
+        expect(within(card('geo1')).getByText('No preview: policy', { selector: '.badge' })).toHaveAttribute(
+          'title',
+          'Its playback policy geo decides who may play: open the stream to play it.',
+        ),
+      );
+      const before = mediaCalls(st).length;
+      const user = userEvent.setup();
+      await user.hover(card('geo1'));
+      await user.tab();
+      await new Promise((r) => setTimeout(r, FOCUS_MS * 1.5));
+      expect(engines).toHaveLength(0);
+      expect(video('geo1')).toBeNull();
+      expect(mediaCalls(st)).toHaveLength(before);
+    });
+
+    it('while the policies are unread, a card has no preview and no badge', async () => {
+      pointer({ hover: false });
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      const { calls } = mockFetch(() => refusal(500, 'internal', 'no'));
+      renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+      await waitFor(() => expect(calls.some((c) => c.url.endsWith('/api/v1/policies'))).toBe(true));
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+      expect(within(card('cam1')).queryByRole('button', { name: /Preview/ })).toBeNull();
+      expect(within(card('cam1')).queryByText(/No preview|Needs a token/)).toBeNull();
+    });
+
+    it('a new skip object with the same skip re-renders no card, a changed skip re-renders that card', async () => {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      const st = serve();
+      const list = rows(open('needs'), open('geo1'), open('cam1'));
+      const { client, rerender } = renderUi(<StreamGrid rows={list} />);
+      await screen.findByText('Needs a token');
+      await screen.findByRole('button', { name: 'Preview cam1' });
+      const names = ['needs', 'geo1', 'cam1'];
+      const before = names.map(renders);
+      // Every previewSource answer is a new object here, and the refusal counts moved.
+      st.status.geo = policyStatus('geo', {
+        streams: ['geo1'],
+        refused: { ...policyStatus('geo').refused, missing: 9 },
+      });
+      await act(() => client.invalidateQueries());
+      rerender(<StreamGrid rows={[...list]} />);
+      expect(names.map(renders)).toEqual(before);
+      // geo now names cam1 too.
+      st.status.geo = policyStatus('geo', { streams: ['geo1', 'cam1'] });
+      await act(() => client.invalidateQueries());
+      await within(card('cam1')).findByText('No preview: policy');
+      expect(names.map(renders)).toEqual(before.map((n, i) => n + (names[i] === 'cam1' ? 1 : 0)));
+    });
   });
 
   it('a stream not running, or with nothing the page plays, has no preview', async () => {
@@ -521,7 +604,7 @@ describe('StreamGrid', () => {
     renderUi(<StreamGrid rows={rows(open('cam1'))} />);
     const user = userEvent.setup();
     onScreen('cam1', true);
-    const button = screen.getByRole('button', { name: 'Preview cam1' });
+    const button = await screen.findByRole('button', { name: 'Preview cam1' });
     await user.click(button);
     await waitFor(() => expect(running()).toHaveLength(1));
     onScreen('cam1', false);
@@ -540,7 +623,7 @@ describe('StreamGrid', () => {
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
     mockFetch(() => json(404, {}));
     renderUi(<StreamGrid rows={rows(open('cam1'))} />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Preview cam1' }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Preview cam1' }));
     await waitFor(() => expect(running()).toHaveLength(1));
     act(() => engines[0]?.failNetwork());
     expect(await within(card('cam1')).findByText("Couldn't play the preview")).toBeInTheDocument();

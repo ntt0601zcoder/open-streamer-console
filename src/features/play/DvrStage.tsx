@@ -49,6 +49,9 @@ export function DvrStage(p: {
   resumeAt?: number | null;
   onPlayhead?(ms: number): void;
   onGoLive?(): void;
+  /** The player's: the server refused the recording, and what to say of it (usePlaybackPolicy). */
+  onRefused?(): void;
+  refusal?: string | undefined;
 }): JSX.Element {
   const { name, as, needsToken, token, host, endpoints, pageHttps } = p;
   const now = useNow(NOW_MS);
@@ -188,6 +191,8 @@ export function DvrStage(p: {
         startMs={play.from * 1000}
         onTime={onTime}
         onEnded={ended}
+        onRefused={p.onRefused}
+        refusal={p.refusal}
         overlay={
           caughtUp && (
             <div className="dvr-caught-up-layer">

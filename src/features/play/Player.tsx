@@ -2,7 +2,7 @@ import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { redactText } from '../../lib/redact';
 import { Icon } from '../../ui/icons';
 import { chooseEngine, detectSupport, noEngineText, type PlayType } from './choose';
-import { type Fail, type Handle, startDash, startHls, startHttpTs } from './engines';
+import { type Fail, type Handle, refused, startDash, startHls, startHttpTs } from './engines';
 import { FullScreenButton, LiveBar, PlayControls } from './LiveBar';
 import { retryDelay } from './live';
 import { useActiveWhileVisible } from './useVisibility';
@@ -48,7 +48,10 @@ interface Saved {
  * callback or startMs. Unmounting destroys it: no MediaSource or fetch
  * outlives it. Errors are redacted before they are shown or passed on:
  * onError hears every error, a retried one too; onFailed only the one it
- * gives up on; onPlaying each time the picture plays (again).
+ * gives up on; onRefused, once, that the server refused the stream (HTTP
+ * 401 or 403), whose reason refusal then replaces: a page that knows the
+ * stream's playback policy says more than the status; onPlaying each time
+ * the picture plays (again).
  *
  * It says "Connecting…" until the picture plays. An engine that stops on
  * an error is retried on its own (3 s, then 5 s, then every 10 s, for a
@@ -72,6 +75,9 @@ export function Player(p: {
   restartKey?: number;
   onError?(m: string): void;
   onFailed?(m: string): void;
+  onRefused?(status: 401 | 403): void;
+  /** Why the server refused the stream, shown in place of the engine's words; it may change while shown. */
+  refusal?: string | undefined;
   onPlaying?(): void;
   onTime?(wallMs: number): void;
   onEnded?(): void;
@@ -91,6 +97,8 @@ export function Player(p: {
   const [muted, setMuted] = useState(true);
   const [phase, setPhase] = useState<Phase>('connecting');
   const [reason, setReason] = useState<string | null>(null);
+  // Whether that reason is a refusal, which p.refusal words better.
+  const [wasRefused, setWasRefused] = useState(false);
   // A pending retry: a new object each time, so two equal waits still schedule two.
   const [retryIn, setRetryIn] = useState<{ ms: number } | null>(null);
   // Each retry, on its own or by the button, restarts the engine on the same src.
@@ -111,6 +119,7 @@ export function Player(p: {
   const callbacks = () => ({
     onError: p.onError,
     onFailed: p.onFailed,
+    onRefused: p.onRefused,
     onPlaying: p.onPlaying,
     onTime: p.onTime,
     onEnded: p.onEnded,
@@ -167,10 +176,11 @@ export function Player(p: {
     const ac = new AbortController();
     const url = src.url;
     const key = restartKey;
-    const fail: Fail = (m, retry = true) => {
+    const fail: Fail = (m, retry = true, status) => {
       if (ac.signal.aborted) return;
       const text = redactText(m);
       setReason(text);
+      setWasRefused(refused(status));
       live.current.onError?.(text);
       // A recording picks up where it was when the retry starts it again.
       if (live.current.recorded) saved.current = { url, restartKey: key, at: pos.current };
@@ -179,6 +189,7 @@ export function Player(p: {
       setPhase(wait === null ? 'failed' : 'reconnecting');
       setRetryIn(wait === null ? null : { ms: wait });
       if (wait === null) live.current.onFailed?.(text);
+      if (refused(status)) live.current.onRefused?.(status);
     };
     // AirPlay would hand the device the source URL; a MediaSource has none to give.
     v.disableRemotePlayback = true;
@@ -383,6 +394,7 @@ export function Player(p: {
 
   const waiting = !autoStart && !requested;
   const trouble = phase === 'reconnecting' || phase === 'failed';
+  const why = wasRefused && p.refusal !== undefined ? p.refusal : reason;
   const overlay = !pausedHidden && !trouble && (waiting || blocked);
   const connecting = run && !pausedHidden && !overlay && phase === 'connecting';
   const retryNow = () => {
@@ -455,7 +467,7 @@ export function Player(p: {
               <Icon name="warn" />
               <span>{COULDNT_PLAY}</span>
             </p>
-            {reason !== null && <p className="player-trouble-reason">{reason}</p>}
+            {why !== null && <p className="player-trouble-reason">{why}</p>}
             <button type="button" className="btn btn-sm player-btn player-retry" onClick={retryNow}>
               <Icon name="refresh" />
               Retry
