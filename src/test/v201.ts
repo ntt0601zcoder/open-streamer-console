@@ -6,16 +6,17 @@ import {
   type RefusalReason,
   type RenditionStat,
   type Status,
-  type TrackStat,
 } from '../api/contract';
 import { EXPOSITION } from './metrics';
 import { status } from './streams';
 
 /**
- * Fixtures of server v2.0.1's documents (src/api/contract.ts), for every
- * task that builds on them before the server merges. status() of
- * ./streams stays v2.0.0's shape: the older-server fixture.
+ * Fixtures of server v2.0.1's documents (src/api/contract.ts).
+ * status() of ./streams stays v2.0.0's shape: the older-server fixture.
  */
+
+/** A track as a v2.0.1 server measures it: its bitrate_kbps is always there. */
+type MeasuredTrack = RenditionStat['tracks'][number];
 
 /** One input's statistics: idle, no rate, no errors, overridden by o. */
 export function inputStat(index: number, o: Partial<InputStat> = {}): InputStat {
@@ -27,7 +28,7 @@ export function inputStat(index: number, o: Partial<InputStat> = {}): InputStat 
  * 29.97 fps and 4500 kbit/s; with o.kind 'audio', audio 1, AAC 48 kHz
  * stereo at 128 kbit/s.
  */
-export function trackStat(o: Partial<TrackStat> = {}): TrackStat {
+export function trackStat(o: Partial<MeasuredTrack> = {}): MeasuredTrack {
   if (o.kind === 'audio') {
     return {
       track: 1,

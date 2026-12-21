@@ -2,147 +2,87 @@ import { ApiError } from './client';
 import type { components } from './schema';
 
 /**
- * Server v2.0.1's API, written by hand from its two plans until the merged
- * server's OpenAPI regenerates schema.ts (Task 16), when each type here
- * becomes an alias of the schema's. Section letters cite the API plan's
- * contract (2026-12-14-v2.0.1-apis.md, A to G), D numbers the rendition
- * amendment's decisions (2026-12-16-v2.0.1-rendition-amendment.md).
- *
- * Every new field a status carries is optional, so a v2.0.0 server's
- * answers fit these types too (the older-server rule).
+ * The API's types, as aliases of schema.ts (generated from the server's
+ * OpenAPI, R-CN14). A field that every v2.0.1 answer carries and a v2.0.0
+ * server omits is optional here, though the schema requires it (the
+ * older-server rule); the alias says which. Section letters cite the API
+ * plan's contract (2026-12-14-v2.0.1-apis.md, A to G), D numbers the
+ * rendition amendment's decisions (2026-12-16-v2.0.1-rendition-amendment.md).
  */
 
 type S = components['schemas'];
 
-/** A: an input's state in input_stats. */
-export type InputState = 'active' | 'standby' | 'opening' | 'backoff' | 'idle';
-
-/** A: one of an input's last errors, scrubbed and cut by the server. */
-export interface InputError {
-  at: string;
-  message: string;
-}
-
-/** A: an SRT or RTSP input's packet counts since its connection opened. */
-export interface PacketLoss {
-  lost: number;
-  received: number;
-}
+/** T with its fields K optional: a v2.0.0 server omits them. */
+type Newer<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 
 /** A: one input's statistics, in inputs order. */
-export interface InputStat {
-  index: number;
-  state: InputState;
-  bitrate_kbps: number;
-  errors: InputError[];
-  packet_loss?: PacketLoss;
-}
+export type InputStat = S['StatusInput'];
 
-/** A and D10: a source or rendition track with its measured numbers and RFC 6381 codecs string. */
-export type TrackStat = S['StatusTrack'] & {
-  bitrate_kbps?: number;
-  width?: number;
-  height?: number;
-  fps?: number;
-  channels?: number;
-  sample_rate?: number;
-  codecs?: string;
-};
+/** A: an input's state in input_stats. */
+export type InputState = InputStat['state'];
+
+/** A: one of an input's last errors, scrubbed and cut by the server. */
+export type InputError = S['StatusInputError'];
+
+/** A: an SRT or RTSP input's packet counts since its connection opened. */
+export type PacketLoss = S['StatusPacketLoss'];
+
+/** A and D10: a source or rendition track with its measured numbers and RFC 6381 codecs string; bitrate_kbps is optional. */
+export type TrackStat = Newer<S['StatusTrack'], 'bitrate_kbps'>;
 
 /** A and D10: one rung of the running generation's ladder. */
-export interface RenditionStat {
-  name: string;
-  label: string;
-  target_bitrate_kbps?: number;
-  bitrate_kbps: number;
-  fps?: number;
-  speed: number | null;
-  restarts: number;
-  tracks: TrackStat[];
-  codecs?: string;
-}
+export type RenditionStat = S['StatusRendition'];
 
-/** D6: the transcoder's state, with the NVENC B-frame cap count. */
-export type TranscoderStat = S['StatusTranscoder'] & { bframes_capped?: number };
+/** D6: the transcoder's state, with the NVENC B-frame cap count; bframes_capped is optional. */
+export type TranscoderStat = Newer<S['StatusTranscoder'], 'bframes_capped'>;
 
-/**
- * A and B: a stream's state. input_stats and pinned_input are optional: a
- * v2.0.0 server omits them (the older-server rule).
- */
-export type Status = Omit<S['Status'], 'tracks' | 'transcoder'> & {
+/** A and B: a stream's state; input_stats and pinned_input are optional. */
+export type Status = Omit<Newer<S['Status'], 'input_stats' | 'pinned_input'>, 'tracks' | 'transcoder'> & {
   tracks: TrackStat[];
   transcoder?: TranscoderStat;
-  input_stats?: InputStat[];
-  renditions?: RenditionStat[];
-  pinned_input?: number;
 };
 
 /** A: the state of every stream. */
-export interface StatusList {
-  streams: Status[];
-}
+export type StatusList = Omit<S['StatusList'], 'streams'> & { streams: Status[] };
+
+/** D1 to D6: a rung of the ladder. */
+export type Rendition = S['Rendition'];
 
 /** D6: a rendition's video codec. */
-export type Codec = 'h264' | 'h265' | 'av1';
+export type Codec = Exclude<NonNullable<Rendition['codec']>, ''>;
 
 /** D6: a rendition's encoder; empty is the codec's software encoder. */
-export type Encoder = '' | 'x264' | 'x265' | 'svtav1' | 'nvenc';
+export type Encoder = NonNullable<Rendition['encoder']>;
 
 /** D1: how a rendition fits the source into its size. */
-export type ResizeMode = '' | 'pad' | 'crop' | 'stretch' | 'fit';
-
-/** D1, D2, D4 and D6: a rung with its size, resize mode, frame rate, profile, level, codec and encoder. */
-export type Rendition = Omit<S['Rendition'], 'encoder'> & {
-  encoder?: Encoder;
-  codec?: '' | Codec;
-  width?: number;
-  resize_mode?: ResizeMode;
-  framerate?: string;
-  profile?: string;
-  level?: string;
-};
-
-/** D5: the ladder's deinterlace mode. */
-export type Deinterlace = '' | 'auto' | 'tff' | 'bff' | 'progressive';
+export type ResizeMode = NonNullable<Rendition['resize_mode']>;
 
 /** D3 and D5: the keyframe interval and deinterlace mode every encoded rung shares. */
-export interface TranscodeVideo {
-  deinterlace?: Deinterlace;
-  keyframe_interval_sec?: number;
-}
+export type TranscodeVideo = S['TranscodeVideo'];
+
+/** D5: the ladder's deinterlace mode. */
+export type Deinterlace = NonNullable<TranscodeVideo['deinterlace']>;
 
 /** D1 to D6: a stream's ladder, with the video block. */
-export type Transcode = Omit<S['Transcode'], 'renditions'> & { renditions?: Rendition[]; video?: TranscodeVideo };
+export type Transcode = S['Transcode'];
 
 /** C and D1 to D6: a stream's document, with its playback policy. */
-export type Stream = Omit<S['Stream'], 'transcode'> & { transcode?: Transcode; playback_policy?: string };
+export type Stream = S['Stream'];
 
 /** C: a playback policy; token_secret is write-only, answered as the mask xxxxx when set. */
-export interface Policy {
-  code: string;
-  name?: string;
-  description?: string;
-  require_token?: boolean;
-  token_secret?: string;
-  allow_ips?: string[];
-  deny_ips?: string[];
-  allow_countries?: string[];
-  deny_countries?: string[];
-  allow_user_agents?: string[];
-  deny_user_agents?: string[];
-  allowed_domains?: string[];
-}
+export type Policy = S['Policy'];
 
 /** C: GET /api/v1/policies, by code, secrets masked. */
-export interface PolicyList {
-  policies: Policy[];
-}
+export type PolicyList = S['PolicyList'];
 
 /** C: the answer to PUT /api/v1/policies/{code}. */
-export interface PolicyPut {
-  policy: Policy;
-  applied: 'created' | 'updated' | 'unchanged';
-}
+export type PolicyPut = S['PutPolicyResult'];
+
+/** C: GET /api/v1/policies/{code}/status: who names the policy, and its refusals by reason. */
+export type PolicyStatus = S['PolicyStatus'];
+
+/** G: one of the reasons a policy's refusals are counted under. */
+export type RefusalReason = keyof PolicyStatus['refused'];
 
 /** G: the reasons a policy's refusals are counted under, in the contract's order. */
 export const REFUSAL_REASONS = [
@@ -157,38 +97,22 @@ export const REFUSAL_REASONS = [
   'missing',
   'invalid',
   'expired',
-] as const;
-
-/** G: one of REFUSAL_REASONS. */
-export type RefusalReason = (typeof REFUSAL_REASONS)[number];
-
-/** C: GET /api/v1/policies/{code}/status: who names the policy, and its refusals by reason. */
-export interface PolicyStatus {
-  code: string;
-  streams: string[];
-  templates: string[];
-  refused: Record<RefusalReason, number>;
-}
+] as const satisfies readonly RefusalReason[];
 
 /** B: the answer to POST /api/v1/streams/{name}/inputs/{index}/activate. */
-export interface ActivateResult {
-  stream: string;
-  input: number;
-  state: 'active' | 'switching';
-  pinned_input: number;
-}
+export type ActivateResult = S['Activation'];
 
-/** E: why input.switched happened. */
+/** E: why input.switched happened; written by hand, the schema does not describe an event's data. */
 export type SwitchReason = 'failover' | 'failback' | 'manual' | 'edit';
 
-/** C: which kind of token admitted a session. */
-export type TokenKind = 'server' | 'policy';
-
 /** C: a live session, with the kind of its token. */
-export type Session = S['Session'] & { token_kind?: TokenKind };
+export type Session = S['Session'];
+
+/** C: which kind of token admitted a session. */
+export type TokenKind = NonNullable<Session['token_kind']>;
 
 /** C: the live sessions. */
-export type SessionList = Omit<S['SessionList'], 'sessions'> & { sessions: Session[] };
+export type SessionList = S['SessionList'];
 
 /** Whether err is a v2.0.0 server's answer to a route it lacks: a 404 that is not the JSON error document. */
 export function routeMissing(err: unknown): boolean {
