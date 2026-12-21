@@ -685,9 +685,26 @@
   border: var(--tblr-border-width) solid var(--os-standby);
 }
 
+/* The Ingest line sits under the viewers' as one band: one rule between them. */
+.now-viewers + .now-ingest {
+  margin-block-start: -1rem;
+  border-block-start: 0;
+}
+
+/* A running stream whose active input delivers nothing: the standby word colour (R-CN15). */
+.now-ingest--none {
+  color: var(--os-standby);
+}
+
+.now-ingest-note {
+  font-size: 1.125rem;
+  line-height: 1.1;
+}
+
 .now-grid {
   --tblr-datagrid-item-width: 100%;
   gap: 0.875rem;
+  container-type: inline-size;
 }
 
 /* One dot per input: filled for the one in use, a ring for the others (the words say which). */
@@ -726,6 +743,64 @@
 
 .datagrid-content {
   overflow-wrap: anywhere;
+}
+
+/* v1's media summary: source and output side by side once the card is 36rem wide (576 px). */
+.media-summary {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+}
+
+@container (min-width: 36rem) {
+  .media-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.media-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-end: 0.375rem;
+}
+
+.media-head .datagrid-title {
+  margin: 0;
+}
+
+.media-summary p {
+  margin: 0;
+}
+
+.media-lines {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-lines li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+/* On the first line of a wrapped one: the icon marks where the line starts. */
+.media-lines .icon {
+  flex: none;
+  margin-block-start: 0.125rem;
+  color: var(--tblr-secondary-color);
+}
+
+/* The rule runs under both columns, so the line is not held to the text measure. */
+.media-summary .media-flow {
+  grid-column: 1 / -1;
+  max-width: none;
+  padding-block-start: 0.5rem;
+  border-block-start: var(--tblr-border-width) dashed var(--tblr-border-color);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- The configuration: one card per section. ---- */

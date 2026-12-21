@@ -3,14 +3,16 @@ import type { Status, Stream } from '../../api/queries';
 import { Card } from '../../ui/Card';
 import { formatCount, formatDateTime, formatSince } from '../../ui/format';
 import { Icon } from '../../ui/icons';
-import { Sparkline } from '../../ui/Sparkline';
+import { Sparkline, type SparkTone } from '../../ui/Sparkline';
 import { type LampState, StatusLamp } from '../../ui/StatusLamp';
 import { pushPoint } from '../dashboard/series';
 import type { OutputName } from '../play/urls';
 import { codecText } from './config/values';
 import { InputDots } from './InputDots';
 import { LastError } from './LastError';
+import { MediaSummary } from './MediaSummary';
 import { OUTPUT_LABEL, viewersOf } from './rows';
+import { formatKbps, hasStats, ingestKbps, measuring } from './stats';
 import { Thumbnail } from './Thumbnail';
 
 const STALE = 'The last status read failed: the line stops at the last good read.';
@@ -25,6 +27,49 @@ function Item({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** A sparkline with the stale badge when the last status read failed. */
+function Spark({ points, label, tone, stale }: { points: number[]; label: string; tone: SparkTone; stale: boolean }) {
+  return (
+    <div className="now-spark">
+      <Sparkline points={points} label={label} tone={tone} />
+      {stale && (
+        <span className="badge now-stale" title={STALE}>
+          <Icon name="warn" />
+          stale
+        </span>
+      )}
+    </div>
+  );
+}
+
+const NO_MEDIA = 'No media from the active input';
+
+/**
+ * The Ingest figure: the active input's rate; Measuring… while a running or
+ * starting stream is in its generation's first MEASURE_MS (rates are 0
+ * before two samples); after that an amber dash for a running stream whose
+ * active input delivers nothing (its words for a screen reader too); and
+ * for a stream not running, no input in use or no media, in grey.
+ */
+function IngestFigure({ status, at }: { status: Status; at: number }) {
+  const kbps = ingestKbps(status);
+  if (kbps !== null && kbps > 0) return <div className="now-figure">{formatKbps(kbps)}</div>;
+  const live = status.state === 'running' || status.state === 'starting';
+  if (live && measuring(status, at)) return <div className="text-secondary now-ingest-note">Measuring…</div>;
+  if (status.state === 'running')
+    return (
+      <div className="now-figure now-ingest--none">
+        <span title={NO_MEDIA} aria-hidden="true">
+          —
+        </span>
+        <span className="visually-hidden">{NO_MEDIA}</span>
+      </div>
+    );
+  return (
+    <div className="text-secondary now-ingest-note">{status.active_input < 0 ? 'No input in use' : 'No media'}</div>
+  );
+}
+
 /**
  * What the stream is doing now, beside its player: the lamp and since
  * when, its viewers with a sparkline of the last reads, the inputs as
@@ -36,6 +81,10 @@ function Item({ title, children }: { title: string; children: ReactNode }) {
  * is added once per new read, at most SERIES_MAX, in this component's
  * state only. statusFailed (the last read failed) adds no point and marks
  * the line stale. Every URL and error the server sends is redacted again.
+ *
+ * A v2.0.1 status (hasStats) adds the Ingest line, the active input's rate
+ * with its own sparkline, and puts v1's media summary in the tracks'
+ * place; a v2.0.0 status shows neither (the older-server rule).
  */
 export function NowCard({
   name,
@@ -56,14 +105,19 @@ export function NowCard({
   const interval = resolved.thumbnail?.interval_sec ?? 0;
   const state: LampState = resolved.disabled === true ? 'disabled' : (status?.state ?? 'stopped');
   const [points, setPoints] = useState<number[]>([]);
+  const [ingest, setIngest] = useState<number[]>([]);
   const lastAt = useRef(0);
 
   useEffect(() => {
-    if (status === undefined || statusAt === 0 || statusAt === lastAt.current) return;
+    if (status === undefined || statusFailed || statusAt === 0 || statusAt === lastAt.current) return;
     lastAt.current = statusAt;
     const v = viewersOf(status);
     setPoints((p) => pushPoint(p, v));
-  }, [status, statusAt]);
+    if (hasStats(status)) {
+      const bps = (ingestKbps(status) ?? 0) * 1000;
+      setIngest((p) => pushPoint(p, bps));
+    }
+  }, [status, statusAt, statusFailed]);
 
   if (status === undefined)
     return (
@@ -76,6 +130,7 @@ export function NowCard({
     );
 
   const outputs = Object.entries(status.sessions);
+  const stats = hasStats(status);
   return (
     <Card title="Now" className="now-card">
       {interval > 0 && <Thumbnail name={name} intervalSec={interval} />}
@@ -104,36 +159,48 @@ export function NowCard({
           )}
         </div>
         {points.length >= 2 && (
-          <div className="now-spark">
-            <Sparkline points={points} label={`Viewers, last ${points.length} reads`} tone="azure" />
-            {statusFailed && (
-              <span className="badge now-stale" title={STALE}>
-                <Icon name="warn" />
-                stale
-              </span>
-            )}
-          </div>
+          <Spark points={points} label={`Viewers, last ${points.length} reads`} tone="azure" stale={statusFailed} />
         )}
       </div>
+
+      {stats && (
+        <div className="now-viewers now-ingest">
+          <Item title="Ingest">
+            <IngestFigure status={status} at={statusAt} />
+          </Item>
+          {ingest.length >= 2 && (
+            <Spark
+              points={ingest}
+              label={`Ingest bitrate, last ${ingest.length} reads`}
+              tone="green"
+              stale={statusFailed}
+            />
+          )}
+        </div>
+      )}
 
       <div className="datagrid now-grid">
         <Item title="Inputs">
           <InputDots status={status} failed={failed} />
         </Item>
-        <Item title="Tracks">
-          {status.tracks.length === 0 ? (
-            <span className="text-secondary">No tracks yet</span>
-          ) : (
-            <span className="now-chips">
-              {status.tracks.map((t) => (
-                <span key={t.track} className="badge os-chip">
-                  <Icon name={t.kind === 'video' ? 'video' : 'volume'} />
-                  {`${t.kind === 'video' ? 'Video' : t.kind === 'audio' ? 'Audio' : t.kind} ${codecText(t.codec)}`}
-                </span>
-              ))}
-            </span>
-          )}
-        </Item>
+        {stats ? (
+          <MediaSummary status={status} />
+        ) : (
+          <Item title="Tracks">
+            {status.tracks.length === 0 ? (
+              <span className="text-secondary">No tracks yet</span>
+            ) : (
+              <span className="now-chips">
+                {status.tracks.map((t) => (
+                  <span key={t.track} className="badge os-chip">
+                    <Icon name={t.kind === 'video' ? 'video' : 'volume'} />
+                    {`${t.kind === 'video' ? 'Video' : t.kind === 'audio' ? 'Audio' : t.kind} ${codecText(t.codec)}`}
+                  </span>
+                ))}
+              </span>
+            )}
+          </Item>
+        )}
         <Item title="Generation">
           {`${formatCount(status.generation)} · ${formatCount(status.rebuilds)} rebuilt for edits · ${formatCount(status.restarts)} restarted after failures`}
         </Item>
