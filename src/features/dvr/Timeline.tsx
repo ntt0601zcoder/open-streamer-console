@@ -310,6 +310,8 @@ function Track({
   );
 }
 
+const READING_STREAM = 'Reading the stream…';
+
 /** Why a selection cannot play in the page, or null when it can. */
 function blockedOf(o: {
   info: DvrInfo;
@@ -324,15 +326,18 @@ function blockedOf(o: {
   endpoints: Endpoints;
   name: string;
   pageHttps: boolean;
+  /** Whether its status is still being read for the first time: which codecs it has is not known yet. */
+  statusWaiting: boolean;
   /** What the recording carries: the stream's own name's codecs; null when nothing says. */
   presentation: Served | null;
 }): string | null {
   if (!o.info.enabled) return TEXT.off;
-  if (o.resolved === undefined) return o.resolvedFailed ? TEXT.noResolved : 'Reading the stream…';
+  if (o.resolved === undefined) return o.resolvedFailed ? TEXT.noResolved : READING_STREAM;
   if (o.resolved.outputs?.hls !== true) return TEXT.noHls;
   if (o.policyWaiting) return READING_POLICY;
   const needsToken = o.needsToken;
   if (needsToken && !o.editor) return NEEDS_TOKEN;
+  if (o.statusWaiting) return READING_STREAM;
   const cannot = liveBlockedText({ id: 'hls-fmp4', served: o.presentation, support: o.support, needsToken });
   if (cannot !== null) return cannot;
   const http = playUrls({
@@ -583,6 +588,8 @@ export function Timeline({ name }: { name: string }) {
           endpoints: session.endpoints,
           name,
           pageHttps,
+          // A try that failed gates nothing, and neither does the next read after it.
+          statusWaiting: status.isPending && status.failureCount === 0 && status.errorUpdateCount === 0,
           presentation: servedCodecs(status.data)[0] ?? null,
         });
 

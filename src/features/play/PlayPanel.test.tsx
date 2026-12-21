@@ -1237,6 +1237,24 @@ describe('PlayPanel: codecs', () => {
     expect(screen.getByRole('note')).toHaveTextContent(NO_H265);
   });
 
+  it('while the DVR tab plays, the note says that it is the live rung that does not', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    stubMse(lacking('hvc1'));
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch((url) => (isDvrRead(url) ? json(200, rec(Date.now())) : json(500, {})));
+    renderUi(
+      <PlayPanel
+        name="cam1"
+        resolved={stream({ hls: true }, { dvr: { retention_hours: 24 } })}
+        status={laddered(H265, H264)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Play as'), { target: { value: 'cam1_r0' } });
+    expect(radios()).toEqual(['DVR']);
+    await vi.waitFor(() => expect(dvrEngines()).toHaveLength(1));
+    expect(screen.getByRole('note')).toHaveTextContent(`cam1_r0 live: ${NO_H265}`);
+  });
+
   it("Play as a rung follows that rung's codec", async () => {
     stubMse(lacking('hvc1'));
     await signInAs('viewer', undefined, { endpoints: ENDPOINTS });

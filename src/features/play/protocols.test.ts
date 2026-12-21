@@ -173,6 +173,24 @@ describe('protocolsFor, by codec', () => {
     expect(tabs(ladder(rung('720p', AV1)), MSE)).toEqual(['hls-fmp4', 'dash', 'dvr']);
   });
 
+  it('HLS TS and HTTP-TS ask the browser for an H.264 profile too', () => {
+    const HIGH422 = 'avc1.7A0028,mp4a.40.2';
+    const no422 = support({ canPlay: lacking('avc1.7A') });
+    expect(tabs(source('h264', 'avc1.7A0028'), no422)).toEqual(['dvr']);
+    // One H.264 rung it decodes is enough for HLS TS; HTTP-TS is the first rung alone.
+    expect(tabs(ladder(rung('1080p', HIGH422), rung('720p', H264)), no422)).toEqual([
+      'hls-fmp4',
+      'hls-ts',
+      'dash',
+      'dvr',
+    ]);
+    expect(tabs(ladder(rung('720p', H264), rung('1080p', HIGH422)), no422)).toContain('httpts');
+    // A codec the console does not know, or one nothing names, is never judged.
+    const none = support({ canPlay: () => false });
+    expect(tabs(source('mpeg2', 'mp2v.4.4'), none)).toEqual(['hls-ts', 'httpts', 'dvr']);
+    expect(tabs(ladder(rung('720p', HIGH422), renditionStat('480p', { tracks: [] })), no422)).toContain('hls-ts');
+  });
+
   it("an H.264 source keeps today's list", () => {
     expect(tabs(statsStatus('cam1'))).toEqual(['hls-fmp4', 'hls-ts', 'dash', 'httpts', 'dvr']);
   });
@@ -214,6 +232,13 @@ describe('liveBlockedText', () => {
     );
     // The H.264 rung beside it is not to blame.
     expect(why('httpts', ladder(rung('540p', H265), rung('360p', H264)))).toBe('This browser cannot play H.265 Main.');
+  });
+
+  it('for HTTP-TS, names the first rung alone: the others never decide', () => {
+    const none = support({ canPlay: lacking('hvc1', 'av01') });
+    expect(why('httpts', ladder(rung('720p', H265), rung('540p', AV1)), none)).toBe(
+      'This browser cannot play H.265 Main.',
+    );
   });
 
   it('blames no codec the browser decodes when only the carriage rules it out', () => {

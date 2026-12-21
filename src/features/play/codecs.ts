@@ -1,4 +1,5 @@
 import type { Status, TrackStat } from '../../api/contract';
+import { redactText } from '../../lib/redact';
 
 /**
  * Which codecs a stream serves under each of its names, for the choice of
@@ -40,7 +41,7 @@ const named = (...parts: (string | undefined)[]) => parts.filter((p) => p !== un
 /**
  * A human name: 'avc1.64001F' → 'H.264 High', 'hvc1.2.4.L120.B0' → 'H.265
  * Main 10', 'av01.0.08M.10' → 'AV1 Main 10-bit', 'mp4a.40.2' → 'AAC'. An
- * unknown profile is left out; an unknown codec stays as written.
+ * unknown profile is left out; an unknown codec stays as written, redacted.
  */
 export function codecName(codecs: string): string {
   const [, a = '', , c = ''] = codecs.trim().split('.');
@@ -54,7 +55,7 @@ export function codecName(codecs: string): string {
     case 'aac':
       return 'AAC';
     case 'other':
-      return codecs.trim();
+      return redactText(codecs.trim());
   }
 }
 

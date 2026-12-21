@@ -385,6 +385,32 @@ describe('Timeline', () => {
       expect(mintCount(calls)).toBe(0);
     });
 
+    it('until the status is read no range offers Play; a failed read offers it, and reading it again keeps it', async () => {
+      stubMse(lacking('hvc1'));
+      await signInAs('viewer');
+      let answer: (r: Response) => void = () => {};
+      let failed = false;
+      const { calls } = mockFetch((url) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith('/resolved')) return json(200, OPEN);
+        if (path.endsWith('/dvr')) return json(200, dvr());
+        if (failed) return new Promise<Response>(() => {});
+        return new Promise<Response>((r) => (answer = r));
+      });
+      const { client } = renderUi(<Timeline name="cam1" />);
+      expect(await screen.findByText('Reading the stream…')).toBeInTheDocument();
+      await waitFor(() => expect(calls.some((c) => c.url.endsWith('/cam1/resolved'))).toBe(true));
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+      expect(screen.queryByRole('button', { name: /Play from start/ })).toBeNull();
+      failed = true;
+      await act(async () => answer(json(404, { error: { code: 'not_found', message: 'no' } })));
+      expect((await screen.findAllByRole('button', { name: /Play from start/ })).length).toBeGreaterThan(0);
+      // What a window focus does: the failed read starts over as pending.
+      act(() => void client.invalidateQueries({ predicate: (q) => q.queryKey.includes('status') }));
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      expect(screen.getAllByRole('button', { name: /Play from start/ }).length).toBeGreaterThan(0);
+    });
+
     it('a laddered DVR plays when one rung plays', async () => {
       stubMse(lacking('hvc1'));
       await signInAs('viewer');

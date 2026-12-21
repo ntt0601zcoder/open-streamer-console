@@ -36,6 +36,10 @@ describe('codec strings', () => {
     expect(codecName(codecs)).toBe(name);
   });
 
+  it('an unknown codec is redacted, as every text of the server is', () => {
+    expect(codecName('rtmp://u:secret@h/x')).toBe('rtmp://xxxxx@h/x');
+  });
+
   it('videoOf finds the video entry of a codecs string', () => {
     expect(videoOf('avc1.4D401F,mp4a.40.2')).toBe('avc1.4D401F');
     expect(videoOf('mp4a.40.2, hvc1.1.6.L93.B0')).toBe('hvc1.1.6.L93.B0');
