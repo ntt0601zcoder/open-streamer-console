@@ -1,14 +1,17 @@
-import { expect, go, maybe, streams, test } from './fixtures';
+import { expect, go, streams, test } from './fixtures';
 
 /**
  * The older-server rule: this console on a v2.0.0 server, which the server
  * picker allows, shows what console v2.0.0 did and says what the server
- * lacks. Skipped against a v2.0.1 server, which the harness names with
- * OSC_E2E_V201.
+ * lacks. Skipped against a newer server, which is told as the console tells
+ * it: it has the policies route. CI runs the server's main, so there this
+ * runs only while OSV2_SERVER_REF names v2.0.0; e2e:local runs it with
+ * OSV2_SERVER_DIR at a v2.0.0 checkout.
  */
 
-test.beforeEach(() => {
-  test.skip(maybe('OSC_E2E_V201') !== undefined, 'the server is v2.0.1');
+test.beforeEach(async ({ otherEditor }) => {
+  const res = await otherEditor.request.get('/api/v1/policies');
+  test.skip(res.status() !== 404, 'the server is newer than v2.0.0');
 });
 
 test('the Policies page says the server has none', async ({ page }) => {
