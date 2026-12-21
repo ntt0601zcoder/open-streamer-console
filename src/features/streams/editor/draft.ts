@@ -1,8 +1,8 @@
-import type { Codec, ResizeMode } from '../../../api/contract';
+import type { Codec, Deinterlace, ResizeMode } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import type { Unit } from '../../../lib/x13';
 import { canonical, clone } from '../inherit';
-import { MAX_H, MAX_W } from './codecs';
+import { MAX_H, MAX_W, videoOff } from './codecs';
 import { asciiLower, type CheckContext } from './effective';
 import { headerNameCheck, headerValueCheck, rungSide, TEXT, validate, warnings } from './validate';
 
@@ -106,6 +106,11 @@ export interface WatermarkDraft {
   size: string;
   time_zone: string;
 }
+/** Server v2.0.1's video settings; '' is not written (the server's default). */
+export interface VideoDraft {
+  deinterlace: '' | Deinterlace;
+  keyframe: string;
+}
 export interface DvrDraft {
   retention: string;
   max_size: string;
@@ -128,6 +133,7 @@ export interface Draft {
   renditions?: RungRow[];
   audio?: AudioDraft;
   watermark?: WatermarkDraft;
+  video?: VideoDraft;
   dvr?: DvrDraft;
   thumbnail?: ThumbnailDraft;
 }
@@ -144,6 +150,7 @@ export const UNIT_KEY = {
   'transcode.renditions': 'renditions',
   'transcode.audio': 'audio',
   'transcode.watermark': 'watermark',
+  'transcode.video': 'video',
   dvr: 'dvr',
   thumbnail: 'thumbnail',
 } as const satisfies Record<Unit, keyof Draft>;
@@ -236,6 +243,15 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
         size: numText(w.size_pct),
         time_zone: strOf(w.time_zone),
       } satisfies WatermarkDraft;
+    }
+    case 'transcode.video': {
+      const v = doc.transcode?.video;
+      return v === undefined
+        ? undefined
+        : ({
+            deinterlace: strOf(v.deinterlace) as VideoDraft['deinterlace'],
+            keyframe: numText(v.keyframe_interval_sec),
+          } satisfies VideoDraft);
     }
     case 'dvr': {
       const v = doc.dvr;
@@ -380,6 +396,10 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
             time_zone: w.time_zone,
           });
     }
+    case 'transcode.video':
+      return d.video === undefined
+        ? undefined
+        : defined({ deinterlace: d.video.deinterlace, keyframe_interval_sec: toNum(d.video.keyframe) });
     case 'dvr':
       return d.dvr === undefined
         ? undefined
@@ -404,6 +424,8 @@ function storedUnit(s: Stream, unit: Unit): unknown {
       return s.transcode?.audio;
     case 'transcode.watermark':
       return s.transcode?.watermark;
+    case 'transcode.video':
+      return s.transcode?.video;
     default:
       return (s as Record<string, unknown>)[unit];
   }
@@ -412,7 +434,8 @@ function storedUnit(s: Stream, unit: Unit): unknown {
 /**
  * Whether v is the unit's off value: both tracks (or none listed) for
  * layout, "" for audio_language, [] for renditions, and {} for every
- * object unit. inputs has none: no rows is "not written".
+ * object unit; video is off too with both fields at their defaults,
+ * progressive and 0 (D9). inputs has none: no rows is "not written".
  */
 export function isOff(unit: Unit, v: unknown): boolean {
   switch (unit) {
@@ -426,6 +449,8 @@ export function isOff(unit: Unit, v: unknown): boolean {
       return v === '';
     case 'transcode.renditions':
       return Array.isArray(v) && v.length === 0;
+    case 'transcode.video':
+      return videoOff(v);
     default:
       return v !== null && typeof v === 'object' && Object.keys(v).length === 0;
   }
@@ -571,6 +596,7 @@ export function rowChecks(d: Draft, v201 = true): Record<string, string> {
     if (w.kind === 'image' && w.image === '') out['transcode.watermark.image'] = TEXT.wmImage;
     if (w.kind === 'text' && w.text === '') out['transcode.watermark.text'] = TEXT.wmText;
   }
+  if (d.video !== undefined) whole('transcode.video.keyframe_interval_sec', d.video.keyframe, TEXT.keyframe);
   if (d.dvr !== undefined) {
     whole('dvr.retention_hours', d.dvr.retention, TEXT.retention);
     whole('dvr.max_size_mb', d.dvr.max_size, TEXT.maxSize);

@@ -30,11 +30,15 @@ import {
   WarnNote,
   withStored,
 } from './controls';
+import { VideoBlock } from './Video';
 
 const R = 'transcode.renditions' as const;
 const A = 'transcode.audio' as const;
+const V = 'transcode.video' as const;
 
-export const LADDER_REBUILDS = 'Changing the ladder or the audio rebuilds the stream: its viewers reconnect.';
+/** What a change of the card's units does; an older server has no video settings. */
+export const ladderRebuilds = (v201: boolean) =>
+  `Changing the ladder${v201 ? ', the video settings' : ''} or the audio rebuilds the stream: its viewers reconnect.`;
 export const AUDIO_PASSES = "No transcoder: the source's audio passes as it comes. Add a rendition to set the audio.";
 
 /** The one note an older server's Transcoder section shows, in place of the controls it lacks. */
@@ -178,24 +182,28 @@ const noRungs = (v: unknown) => !Array.isArray(v) || v.length === 0;
 
 /**
  * Transcoder (Task 8d): the ladder (one rung per rendition, with quality
- * presets) and the audio, two units with their own marks and resets. An
+ * presets), the video settings (Video.tsx; not on an older server) and the
+ * audio, three units with their own marks and resets. An
  * error of the server's edit-time check on the transcoder shows at the
  * top of the card.
  */
 export function TranscoderSection({ model }: { model: EditorModel }) {
+  const v201 = model.ctx.v201 !== false;
   return (
     <SectionCard
       id="transcoder"
       head={
         <div className="unit-heads">
           <UnitHead model={model} unit={R} label="Renditions" />
+          {v201 && <UnitHead model={model} unit={V} label="Video" />}
           <UnitHead model={model} unit={A} label="Audio" />
         </div>
       }
     >
       <CardAlert text={errAt(model, 'transcode')} />
-      {model.ctx.v201 === false && <p className="text-secondary m-0">{OLDER_TRANSCODER}</p>}
+      {!v201 && <p className="text-secondary m-0">{OLDER_TRANSCODER}</p>}
       <Ladder model={model} />
+      {v201 && <VideoBlock model={model} />}
       <AudioBlock model={model} />
       <details className="editor-adv">
         <summary>
@@ -204,7 +212,7 @@ export function TranscoderSection({ model }: { model: EditorModel }) {
         <div className="editor-adv-body">
           <p className="rebuild-hint m-0">
             <Icon name="warn" size={14} />
-            {LADDER_REBUILDS}
+            {ladderRebuilds(v201)}
           </p>
         </div>
       </details>

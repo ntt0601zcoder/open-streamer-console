@@ -52,7 +52,7 @@ export interface FieldSpec {
   control: Control;
   unit: Unit | null;
   secret?: 'mask' | 'url';
-  task: '8b' | '8c' | '8d' | '13';
+  task: '8b' | '8c' | '8d' | '13' | '14';
 }
 
 const spec = (
@@ -72,6 +72,7 @@ const spec = (
 const R = 'transcode.renditions' as const;
 const A = 'transcode.audio' as const;
 const W = 'transcode.watermark' as const;
+const V = 'transcode.video' as const;
 
 export const FIELD_SPECS: readonly FieldSpec[] = [
   spec('name', 'Name', 'mono', null, '8b'),
@@ -108,6 +109,8 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
   spec(`${R}[].max_bitrate_kbps`, 'Peak bitrate (kbit/s)', 'number', R, '8d'),
   spec(`${R}[].b_frames`, 'B-frames', 'select', R, '8d'),
   spec(`${R}[].no_fallback`, 'Fail instead of falling back to software', 'switch', R, '8d'),
+  spec(`${V}.deinterlace`, 'Deinterlace', 'select', V, '14'),
+  spec(`${V}.keyframe_interval_sec`, 'Key frame every', 'number', V, '14'),
   spec(`${A}.copy`, "Copy the source's audio", 'switch', A, '8d'),
   spec(`${A}.bitrate_kbps`, 'Audio bitrate (kbit/s)', 'number', A, '8d'),
   spec(`${A}.channels`, 'Channels', 'select', A, '8d'),
@@ -136,6 +139,7 @@ export const ROOTS = [
   'transcode.renditions',
   'transcode.audio',
   'transcode.watermark',
+  'transcode.video',
   'dvr',
   'thumbnail',
 ] as const;
@@ -252,6 +256,7 @@ const SHAPE: Shape = {
     ],
     audio: { copy: 'b', bitrate_kbps: 'n', channels: 'n', sample_rate: 'n' },
     watermark: { text: 's', image: 's', font: 's', position: 's', opacity_pct: 'n', size_pct: 'n', time_zone: 's' },
+    video: { deinterlace: 's', keyframe_interval_sec: 'n' },
   },
   dvr: { retention_hours: 'n', max_size_mb: 'n' },
   thumbnail: { interval_sec: 'n', height: 'n', quality: 'n' },
@@ -269,8 +274,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
 const leafOk = (t: 'n' | 'b' | 's', v: unknown) =>
   t === 'n' ? typeof v === 'number' && Number.isInteger(v) : t === 'b' ? typeof v === 'boolean' : typeof v === 'string';
 
-/** A rung's fields that a server older than v2.0.1 does not take, by index path. */
-const V201_FIELD = /^transcode\.renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)$/;
+/** What a server older than v2.0.1 does not take, by index path: a rung's new fields, and the video settings. */
+const V201_FIELD = /^transcode\.(renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)|video)$/;
 
 /**
  * What the form can't show of doc: unknown, every key outside the schema
@@ -332,6 +337,7 @@ const ROOT_LABEL: Record<string, string> = {
   'transcode.renditions': 'Renditions',
   'transcode.audio': 'Audio',
   'transcode.watermark': 'Watermark',
+  'transcode.video': 'Video',
   dvr: 'Recording (DVR)',
   thumbnail: 'Thumbnail',
 };

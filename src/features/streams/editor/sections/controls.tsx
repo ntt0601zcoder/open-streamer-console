@@ -24,6 +24,9 @@ export function TextField({
   list,
   placeholder,
   describedBy,
+  onFocused,
+  disabled = false,
+  unit,
 }: {
   label: ReactNode;
   hint?: ReactNode;
@@ -38,25 +41,49 @@ export function TextField({
   placeholder?: string;
   /** The id of a hint this control shares with another. */
   describedBy?: string;
+  /** Told when the control takes the focus (true) and when it loses it (false). */
+  onFocused?(on: boolean): void;
+  disabled?: boolean;
+  /** The value's unit, shown after the control and read with it: ['s', 'seconds']. */
+  unit?: readonly [short: string, spoken: string];
 }) {
+  const unitId = useId();
   return (
     <Field label={label} hint={hint} {...(error === undefined ? {} : { error })}>
-      {(p) => (
-        <input
-          {...p}
-          aria-describedby={[p['aria-describedby'], describedBy].filter(Boolean).join(' ') || undefined}
-          type="text"
-          className={['input', mono ? 'input--mono' : '', className ?? ''].filter(Boolean).join(' ')}
-          data-ekey={ekey}
-          autoComplete="off"
-          spellCheck={false}
-          inputMode={numeric ? 'numeric' : undefined}
-          list={list}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
+      {(p) => {
+        const input = (
+          <input
+            {...p}
+            aria-describedby={
+              [unit === undefined ? '' : unitId, p['aria-describedby'], describedBy].filter(Boolean).join(' ') ||
+              undefined
+            }
+            type="text"
+            className={['input', mono ? 'input--mono' : '', className ?? ''].filter(Boolean).join(' ')}
+            data-ekey={ekey}
+            autoComplete="off"
+            spellCheck={false}
+            inputMode={numeric ? 'numeric' : undefined}
+            list={list}
+            placeholder={placeholder}
+            disabled={disabled}
+            onFocus={() => onFocused?.(true)}
+            onBlur={() => onFocused?.(false)}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        );
+        if (unit === undefined) return input;
+        return (
+          <div className="input-unit">
+            {input}
+            <span aria-hidden="true">{unit[0]}</span>
+            <span className="visually-hidden" id={unitId}>
+              {unit[1]}
+            </span>
+          </div>
+        );
+      }}
     </Field>
   );
 }

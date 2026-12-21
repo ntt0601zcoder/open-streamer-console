@@ -31,6 +31,13 @@ describe('TemplatesHelp', () => {
     expect(screen.getByText(/None\. Add a/)).toBeInTheDocument();
   });
 
+  it("video's off value is listed", () => {
+    render(<TemplatesHelp templates={[]} onJump={() => {}} />);
+    const row = screen.getByRole('rowheader', { name: 'transcode.video' }).closest('tr') as HTMLElement;
+    expect(within(row).getByText('transcode: {video: {}}', { selector: 'code' })).toBeInTheDocument();
+    expect(row).toHaveTextContent('Progressive pictures, keys where the source has them.');
+  });
+
   it("lists the config's templates, each a jump", async () => {
     const onJump = vi.fn();
     render(

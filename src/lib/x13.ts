@@ -13,11 +13,12 @@ export type Unit =
   | 'transcode.renditions'
   | 'transcode.audio'
   | 'transcode.watermark'
+  | 'transcode.video'
   | 'thumbnail'
   | 'dvr'
   | 'outputs';
 
-/** The nine units in the server's order, each with the value that turns it off and a note where it needs one. */
+/** The units in the server's order, each with the value that turns it off and a note where it needs one. */
 export const X13_UNITS: { unit: Unit; off: string; note?: string }[] = [
   { unit: 'inputs', off: 'none', note: 'A stream that writes no inputs runs its template’s.' },
   { unit: 'layout', off: 'layout: [video, audio]', note: 'Both tracks, as with no layout.' },
@@ -29,6 +30,11 @@ export const X13_UNITS: { unit: Unit; off: string; note?: string }[] = [
   },
   { unit: 'transcode.audio', off: 'transcode: {audio: {copy: true}}', note: 'The source’s audio, copied.' },
   { unit: 'transcode.watermark', off: 'transcode: {watermark: {}}', note: 'No watermark.' },
+  {
+    unit: 'transcode.video',
+    off: 'transcode: {video: {}}',
+    note: 'Progressive pictures, keys where the source has them.',
+  },
   { unit: 'thumbnail', off: 'thumbnail: {}', note: 'A thumbnail is made only with interval_sec above 0.' },
   { unit: 'dvr', off: 'dvr: {}', note: 'No recording; what was recorded ages out.' },
   {

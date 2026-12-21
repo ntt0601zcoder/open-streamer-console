@@ -147,6 +147,13 @@
   max-width: 12ch;
 }
 
+/* A number with its unit after it. */
+.input-unit {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .editor-short .input,
 .input.editor-short {
   max-width: 20ch;

@@ -1,11 +1,13 @@
+import type { Transcode, TranscodeVideo } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import { MASK, redactTyped } from '../../../lib/redact';
-import type { Unit } from '../../../lib/x13';
+import { UNITS, type Unit } from '../../../lib/x13';
 import { ALL_OUTPUTS, type OutputName } from '../../play/urls';
 import { SECTIONS, type SectionId } from '../config/sections';
 import { formatLeaf } from '../config/values';
 import { canonical, clone, setUnit, unitValue, writes } from '../inherit';
 import { OUTPUT_LABEL } from '../rows';
+import { normalRung } from './codecs';
 import { type CheckContext, effectiveUnit } from './effective';
 import { FIELD_SPECS } from './fields';
 
@@ -85,6 +87,7 @@ const UNIT_TITLE: Record<Unit, string> = {
   'transcode.renditions': 'Renditions',
   'transcode.audio': 'Audio',
   'transcode.watermark': 'Watermark',
+  'transcode.video': 'Video',
   dvr: 'Recording (DVR)',
   thumbnail: 'Thumbnail',
 };
@@ -323,17 +326,85 @@ function rungLines(b: Rendition[] | undefined, a: Rendition[] | undefined, isNew
 /** The last line of what should happen. */
 export const EFFECTS_NOTE = "The server's answer after the save says what it did.";
 
-const ALL_UNITS: readonly Unit[] = [
-  'inputs',
-  'layout',
-  'audio_language',
-  'transcode.renditions',
-  'transcode.audio',
-  'transcode.watermark',
-  'thumbnail',
-  'dvr',
-  'outputs',
-];
+/** The review's line when the transcoder's settings change (every rung, the audio or the video settings). */
+export const REBUILD_LINE =
+  'The transcoder restarts with the new settings: every viewer reconnects, and recordings start a new segment.';
+/** The review's line when the transcoder's settings are written out and stay what they were (D9). */
+export const DEFAULTS_LINE = 'No effect on the running stream: these are the defaults.';
+
+/** o without its zero values, or undefined when nothing is left: a unit that sets nothing. */
+function setFields(o: object | undefined): object | undefined {
+  const kept = Object.entries(o ?? {}).filter(([, v]) => v !== undefined && v !== '' && v !== 0 && v !== false);
+  return kept.length === 0 ? undefined : Object.fromEntries(kept);
+}
+
+/** The video settings with their defaults, progressive and 0, left out (D9). */
+const normalVideo = (v: TranscodeVideo | undefined) =>
+  setFields(v?.deinterlace === 'progressive' ? { ...v, deinterlace: '' } : v);
+
+/**
+ * Whether two transcode blocks differ after D9 normalisation (normalRung
+ * on every rung, video defaults left out). A block without a rung runs
+ * nothing, and the watermark is not compared: it is applied live. v201
+ * false compares the rungs as an older server does, which knows no
+ * written default.
+ */
+export function transcodeChanged(before: Transcode | undefined, after: Transcode | undefined, v201 = true): boolean {
+  const normal = (t: Transcode | undefined) => {
+    const rungs = t?.renditions ?? [];
+    if (t === undefined || rungs.length === 0) return undefined;
+    return { rungs: v201 ? rungs.map(normalRung) : rungs, audio: setFields(t.audio), video: normalVideo(t.video) };
+  };
+  return canonical(normal(before)) !== canonical(normal(after));
+}
+
+/** The outputs that carry no AV1, in the server's order: two are MPEG-TS, and RTSP has no payload for it. */
+const NO_AV1 = ['httpts', 'srt', 'rtsp'] as const;
+
+/** Whether a rung is encoded as AV1. */
+export const isAv1 = (r: Rendition) => r.copy !== true && r.codec === 'av1';
+
+/** The ladder and the outputs the stream would run after a save of doc; null where one is not known. */
+function carried(doc: Stream, ctx: CheckContext) {
+  if (ctx.v201 === false) return { ladder: null, outputs: null };
+  const l = effectiveUnit(doc, ctx, 'transcode.renditions');
+  const o = effectiveUnit(doc, ctx, 'outputs');
+  return {
+    ladder: l.known ? (Array.isArray(l.value) ? (l.value as Rendition[]) : []) : null,
+    outputs: o.known ? ((o.value ?? {}) as NonNullable<Stream['outputs']>) : null,
+  };
+}
+
+/** The outputs on that cannot carry the ladder's AV1 rungs: none without such a rung, or with a unit not known. */
+export function refusingOutputs(doc: Stream, ctx: CheckContext): (typeof NO_AV1)[number][] {
+  const { ladder, outputs } = carried(doc, ctx);
+  return ladder?.some(isAv1) === true ? NO_AV1.filter((o) => outputs?.[o] === true) : [];
+}
+
+/**
+ * The carriage lines for the stream as it would run after a save of doc:
+ * AV1 rungs and the outputs that cannot carry them. Both units are read
+ * through effectiveUnit, so outputs or a ladder inherited from the template
+ * count. A unit that is not known (a new stream with a template, a template
+ * change) adds nothing: the server's 422 judges it at Save. An older server
+ * has no codecs, so nothing is said for it.
+ */
+export function carriageLines(doc: Stream, ctx: CheckContext): { errors: string[]; notes: string[] } {
+  const { ladder, outputs } = carried(doc, ctx);
+  const refusing = refusingOutputs(doc, ctx).map((o) => OUTPUT_LABEL[o]);
+  const errors =
+    refusing.length === 0
+      ? []
+      : [`AV1 cannot go out on ${refusing.join(', ')}: turn those outputs off, or choose H.264 or H.265.`];
+  const notes: string[] = [];
+  if (ladder?.some(isAv1) === true && outputs?.hls === true)
+    notes.push(
+      'With HLS on, AV1 renditions are served only as fMP4 (cmaf/): players that read hls/ get the H.264 and H.265 renditions.',
+    );
+  if (ladder?.some((r) => r.copy !== true && r.encoder === 'nvenc' && (r.b_frames ?? 0) > 0) === true)
+    notes.push('NVENC may encode fewer B-frames than asked on some GPUs; the stream page shows B-frame caps.');
+  return { errors, notes };
+}
 
 /** spec.Diff's normalising: a unit that does nothing is none. ladder: the side has renditions. */
 function norm(unit: Unit, v: unknown, ladder: boolean): unknown {
@@ -352,7 +423,6 @@ function norm(unit: Unit, v: unknown, ladder: boolean): unknown {
       return (get(v, 'interval_sec') ?? 0) === 0 ? undefined : v;
     case 'transcode.renditions':
       return Array.isArray(v) && v.length === 0 ? undefined : v;
-    case 'transcode.audio':
     case 'transcode.watermark':
       return !ladder || empty ? undefined : v;
     default:
@@ -391,7 +461,9 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
   const unknown: Unit[] = [];
   const b = new Map<Unit, unknown>();
   const a = new Map<Unit, unknown>();
-  for (const u of ALL_UNITS) {
+  // An older server has no video settings to decide on.
+  const units = ctx.v201 === false ? UNITS.filter((u) => u !== 'transcode.video') : UNITS;
+  for (const u of units) {
     b.set(u, beforeOf(u));
     const e = effectiveUnit(doc, ctx, u);
     if (e.known) a.set(u, e.value);
@@ -405,13 +477,20 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
   const ladderA = norm('transcode.renditions', a.get('transcode.renditions'), true) !== undefined;
   const nb = (u: Unit) => norm(u, b.get(u), ladderB);
   const na = (u: Unit) => norm(u, a.get(u), ladderA);
-  const changed = new Set(ALL_UNITS.filter((u) => canonical(nb(u)) !== canonical(na(u))));
-  const rebuild =
-    changed.has('layout') ||
-    changed.has('transcode.renditions') ||
-    changed.has('transcode.audio') ||
-    changed.has('thumbnail') ||
-    (changed.has('transcode.watermark') && !(ladderA && ladderB));
+  // The transcoder's units but the watermark are compared as one block, by transcodeChanged.
+  const changed = new Set(
+    units.filter(
+      (u) => (!u.startsWith('transcode.') || u === 'transcode.watermark') && canonical(nb(u)) !== canonical(na(u)),
+    ),
+  );
+  const block = (m: Map<Unit, unknown>) =>
+    ({
+      renditions: m.get('transcode.renditions'),
+      audio: m.get('transcode.audio'),
+      video: m.get('transcode.video'),
+    }) as Transcode;
+  if (transcodeChanged(block(b), block(a), ctx.v201 !== false)) return [REBUILD_LINE];
+  const rebuild = changed.has('layout') || changed.has('thumbnail');
   const live =
     changed.has('inputs') || changed.has('audio_language') || changed.has('dvr') || changed.has('transcode.watermark');
 
@@ -443,5 +522,6 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     return [...out, ...outputLines()];
   }
   if (changed.has('outputs')) return ['Applied in place: the stream keeps running.', ...outputLines()];
+  if (ladderA && canonical(block(b)) !== canonical(block(a))) return [DEFAULTS_LINE];
   return ['Nothing changes in how it runs.'];
 }

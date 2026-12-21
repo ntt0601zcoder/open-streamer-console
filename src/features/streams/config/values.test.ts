@@ -518,6 +518,32 @@ describe('viewOf with live statistics (server v2.0.1)', () => {
     expect(heads(viewOf('transcoder', old, { status: status('a'), failed: [] }, EP))).not.toContain('Codec');
   });
 
+  it('the transcoder card shows Video: deinterlace and key frame interval', () => {
+    const s: Stream = {
+      name: 'cam1',
+      transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] },
+    };
+    const video = (
+      t: NonNullable<Stream['transcode']>,
+      live: LiveFacts = { status: statsStatus('cam1'), failed: [] },
+    ) =>
+      viewOf('transcoder', { ...s, transcode: { ...s.transcode, ...t } }, live, EP)
+        .rows.filter((r) => r.path.startsWith('transcode.video.'))
+        .map((r) => [r.label, r.text]);
+    expect(video({})).toEqual([
+      ['Deinterlace', 'Off (default)'],
+      ['Key frame every', "Follows the source's key frames"],
+    ]);
+    expect(video({ video: { deinterlace: 'tff', keyframe_interval_sec: 4 } })).toEqual([
+      ['Deinterlace', 'Top field first'],
+      ['Key frame every', '4 s'],
+    ]);
+    // No ladder runs no video settings; an older server's status has none to show.
+    expect(video({ renditions: [], audio: { copy: true } })).toEqual([]);
+    expect(video({}, { status: status('cam1'), failed: [] })).toEqual([]);
+    expect(video({ video: { deinterlace: 'auto' } }, NO_LIVE)[0]).toEqual(['Deinterlace', 'Auto (detect)']);
+  });
+
   it('rungNow is the rung line without its label and codec', () => {
     expect(rungNow(renditionStat('720p'))).toBe('1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×');
     expect(rungNow(renditionStat('720p', { speed: null }))).toBe('1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s');
