@@ -1,7 +1,10 @@
+import { lazy, Suspense } from 'react';
 import { Link } from 'wouter';
-import { Timeline } from '../features/dvr/Timeline';
 import { Icon } from '../ui/icons';
 import { PageHeader } from '../ui/PageHeader';
+
+// The timeline loads only when this page opens (R-CN14's budget).
+const Timeline = lazy(() => import('../features/dvr/Timeline').then((m) => ({ default: m.Timeline })));
 
 /** A stream's DVR timeline and playback (R-CN13), under Library. */
 export function Dvr({ name }: { name: string }) {
@@ -22,7 +25,15 @@ export function Dvr({ name }: { name: string }) {
           </Link>
         }
       />
-      <Timeline name={name} />
+      <Suspense
+        fallback={
+          <p className="page-note" aria-busy="true">
+            Loading the timeline…
+          </p>
+        }
+      >
+        <Timeline name={name} />
+      </Suspense>
     </section>
   );
 }

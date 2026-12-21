@@ -1,11 +1,14 @@
+import { lazy, Suspense } from 'react';
 import { Link } from 'wouter';
 import { ApiError } from '../api/client';
 import { useAssets } from '../api/queries';
 import { useCan } from '../app/useCan';
-import { AssetTable } from '../features/assets/AssetTable';
 import { EmptyState } from '../ui/EmptyState';
 import { ErrorBanner } from '../ui/ErrorBanner';
 import { PageHeader } from '../ui/PageHeader';
+
+// The table and its uploads load only when this page opens (R-CN14's budget).
+const AssetTable = lazy(() => import('../features/assets/AssetTable').then((m) => ({ default: m.AssetTable })));
 
 /**
  * Watermark images and fonts (R-CN13): GET /assets for everyone, uploads
@@ -43,7 +46,17 @@ export function Assets() {
       ) : (
         assets.error !== null && <ErrorBanner error={assets.error} onRetry={() => void assets.refetch()} />
       )}
-      {!off && (assets.data !== undefined || assets.error === null) && <AssetTable assets={assets.data?.assets} />}
+      {!off && (assets.data !== undefined || assets.error === null) && (
+        <Suspense
+          fallback={
+            <p className="page-note" aria-busy="true">
+              Loading the assets…
+            </p>
+          }
+        >
+          <AssetTable assets={assets.data?.assets} />
+        </Suspense>
+      )}
     </section>
   );
 }
