@@ -3,9 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { signOut } from '../../../api/session';
+import { mockFetch } from '../../../test/http';
+import { noRoute, policyServer } from '../../../test/policyServer';
 import { renderUi, signInAs } from '../../../test/render';
 import { status } from '../../../test/streams';
-import { inputStat, statsStatus } from '../../../test/v201';
+import { inputStat, policy, statsStatus } from '../../../test/v201';
 import { ConfigView, SectionBody } from './ConfigView';
 import { FIELD_PATHS, SECTIONS } from './sections';
 import { INPUT_COLUMNS, type LiveFacts, type SectionView, type ViewColumn } from './values';
@@ -68,6 +70,7 @@ const FULL: Stream = {
   },
   dvr: { retention_hours: 24, max_size_mb: 1000 },
   thumbnail: { interval_sec: 10, height: 240, quality: 70 },
+  playback_policy: 'geo',
 };
 
 /** cam1 as stored: it writes its inputs and outputs, and inherits everything else from cams. */
@@ -181,6 +184,31 @@ describe('ConfigView', () => {
     const old: Stream = { ...FULL, transcode: { ...FULL.transcode, video: undefined } } as Stream;
     renderUi(<ConfigView name="cam1" raw={RAW} resolved={old} live={LIVE} runtime={false} />);
     expect(mark()).toBeUndefined();
+  });
+
+  it('the Playback policy card reads the policies: the code links to its page, with its token, rules and source', async () => {
+    await signInAs('viewer');
+    const srv = policyServer({ policies: [policy('geo', { require_token: true, allow_ips: ['10.0.0.0/8'] })] });
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const card = screen.getByRole('region', { name: 'Playback policy' });
+    expect(within(card).getByRole('link', { name: 'geo' })).toHaveAttribute('href', '/policies/geo');
+    expect(await within(card).findByText('Required, server secret')).toBeInTheDocument();
+    expect(card).toHaveTextContent('Allow 1 address rule');
+    expect(within(card).getByText('inherited from cams')).toBeInTheDocument();
+    expect(srv.calls.map((c) => c.path)).toEqual(['/api/v1/policies']);
+  });
+
+  it("an older server's Playback policy card says it has none, and marks no source", async () => {
+    await signInAs('editor');
+    mockFetch(() => noRoute());
+    const { playback_policy: _, ...old } = FULL;
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={old} live={LIVE} runtime={false} />);
+    const card = screen.getByRole('region', { name: 'Playback policy' });
+    expect(
+      await within(card).findByText('This server has no playback policies: they arrive with Open Streamer v2.0.1.'),
+    ).toBeInTheDocument();
+    expect(card.querySelector('.src-mark')).toBeNull();
+    expect(card.querySelector('.datagrid')).toBeNull();
   });
 
   it('a runtime stream marks every unit inherited', async () => {

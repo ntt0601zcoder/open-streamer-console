@@ -770,6 +770,14 @@ h3.editor-sub-title {
   max-width: 24rem;
 }
 
+/* A section's links to other pages, side by side; a long code wraps. */
+.editor-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  overflow-wrap: anywhere;
+}
+
 /* ---- Watermark: the image beside its preview; the position as a small picture of the frame. ---- */
 
 .wm-image {

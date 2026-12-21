@@ -25,7 +25,7 @@ import {
 } from './draft';
 import { type CheckContext, type Effective, effectiveUnit } from './effective';
 import { formGaps, labelOf, placeServerErrors } from './fields';
-import { carriageLines, changeLines, effectsOf, knownUrls } from './review';
+import { changeLines, effectsOf, knownUrls, reviewNotes } from './review';
 import { parseDoc } from './sections/Advanced';
 import { validate, warnings as warningsOf } from './validate';
 
@@ -44,7 +44,7 @@ export interface Review {
   effects: string[];
   /** `{section}: {label}: {text}`. */
   warnings: string[];
-  /** carriageLines' notes on doc: what the outputs make of the codecs, never blocking. */
+  /** reviewNotes on doc: a policy that goes, what the outputs make of the codecs; never blocking. */
   notes: string[];
   inherit: { units: Unit[]; template: string; lost: string[] } | null;
   templateLines: string[] | null;
@@ -246,7 +246,7 @@ function useModel(
       lines,
       effects: effectsOf(before, d, c),
       warnings: warns,
-      notes: carriageLines(d, c).notes,
+      notes: reviewNotes(d, c),
       inherit: null,
       templateLines: null,
     };
@@ -263,7 +263,7 @@ function useModel(
           inherit: {
             units: plan.units,
             template: plan.template,
-            lost: plan.units.includes('outputs') ? protectionLost(at.resolved, d) : [],
+            lost: plan.units.includes('outputs') ? protectionLost(at.resolved, d, ['outputs']) : [],
           },
         };
       case 'save':

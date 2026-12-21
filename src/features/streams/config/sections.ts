@@ -18,6 +18,7 @@ export type SectionId =
   | 'tracks'
   | 'outputs'
   | 'protection'
+  | 'policy'
   | 'push'
   | 'transcoder'
   | 'watermark'
@@ -60,6 +61,7 @@ export const SECTIONS: readonly SectionDef[] = [
     units: ['outputs'],
     paths: ['outputs.play_auth', 'outputs.srt_passphrase'],
   },
+  { id: 'policy', title: 'Playback policy', units: ['playback_policy'], paths: ['playback_policy'] },
   { id: 'push', title: 'Push destinations', units: ['outputs'], paths: ['outputs.push[].url'] },
   {
     id: 'transcoder',

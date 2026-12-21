@@ -1,3 +1,4 @@
+import type { Policy } from '../api/contract';
 import type { AssetList, Status, Stream } from '../api/queries';
 import { MASK, redactTyped } from '../lib/redact';
 import { headerOf, json, mockFetch } from './http';
@@ -37,6 +38,8 @@ export interface FakeServer {
   maskOnSave?: boolean;
   /** true answers GET /api/v1/policies as a server older than v2.0.1: a plain-text 404. */
   old?: boolean;
+  /** GET /api/v1/policies: the list, or the answer (a 500). */
+  policies: Policy[] | (() => Response);
   /** GET /api/v1/assets: the list, or the answer (409 assets_off, a 500). An asset of the list is served as PNG bytes. */
   assets: Asset[] | (() => Response);
 }
@@ -75,6 +78,7 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
     publishers: [],
     puts: [],
     calls: [],
+    policies: [],
     assets: [],
     ...o,
   };
@@ -118,8 +122,10 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
         total: list.length,
       });
     }
-    if (path === '/api/v1/policies')
-      return st.old === true ? new Response('404 page not found\n', { status: 404 }) : json(200, { policies: [] });
+    if (path === '/api/v1/policies') {
+      if (st.old === true) return new Response('404 page not found\n', { status: 404 });
+      return typeof st.policies === 'function' ? st.policies() : json(200, { policies: st.policies });
+    }
     if (path === '/api/v1/assets')
       return typeof st.assets === 'function' ? st.assets() : json(200, { assets: st.assets });
     if (path.startsWith('/api/v1/assets/')) {

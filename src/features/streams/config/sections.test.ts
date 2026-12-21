@@ -12,13 +12,14 @@ describe('sections', () => {
     for (const p of PENDING_SERVER_PATHS) expect(schema).not.toContain(p);
   });
 
-  it('the ten sections, in order', () => {
+  it('the eleven sections, in order', () => {
     expect(SECTIONS.map((s) => s.id)).toEqual([
       'general',
       'inputs',
       'tracks',
       'outputs',
       'protection',
+      'policy',
       'push',
       'transcoder',
       'watermark',
@@ -26,6 +27,16 @@ describe('sections', () => {
       'thumbnail',
     ]);
     expect(SECTIONS.find((s) => s.id === 'protection')?.title).toBe('Play protection');
+  });
+
+  it('playback_policy is in the policy section', () => {
+    expect(SECTIONS.find((s) => s.id === 'policy')).toEqual({
+      id: 'policy',
+      title: 'Playback policy',
+      units: ['playback_policy'],
+      paths: ['playback_policy'],
+    });
+    expect(sectionOf('playback_policy')).toBe('policy');
   });
 
   it('sectionOf maps 422 paths: inputs.2.url to inputs, inputs.0.headers.Host to inputs, outputs.push.0.url to push, transcode.renditions.1.height to transcoder, transcode to transcoder', () => {

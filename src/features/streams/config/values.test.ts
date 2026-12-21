@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { PENDING_SERVER_PATHS } from '../../../test/schemaPaths';
 import { status } from '../../../test/streams';
-import { inputStat, renditionStat, statsStatus } from '../../../test/v201';
+import { inputStat, policy, renditionStat, statsStatus } from '../../../test/v201';
 import { formatDateTime } from '../../../ui/format';
 import { FIELD_PATHS } from './sections';
 import {
@@ -31,6 +31,57 @@ const col = (v: SectionView, id: string) => {
   const at = v.table?.columns.findIndex((c) => c.id === id) ?? -1;
   return v.table?.rows.map((r) => r.cells[at]?.text) ?? [];
 };
+
+describe('the policy card', () => {
+  const live = (policies: LiveFacts['policies']): LiveFacts => ({
+    ...NO_LIVE,
+    ...(policies === undefined ? {} : { policies }),
+  });
+  const geo = policy('geo', { require_token: true, token_secret: 'xxxxx', deny_countries: ['vn', 'th'] });
+  const s: Stream = { name: 'cam1', playback_policy: 'geo' };
+
+  it('the policy card shows the code, token and rules, and the source', () => {
+    const v = viewOf('policy', s, live({ list: [policy('a'), geo], missing: false }), EP);
+    expect(v.rows).toEqual([
+      {
+        path: 'playback_policy',
+        label: 'Policy',
+        text: 'geo',
+        mono: true,
+        link: { href: '/policies/geo', text: 'geo' },
+      },
+      { path: 'playback_policy', label: 'Token', text: 'Required, own secret' },
+      { path: 'playback_policy', label: 'Rules', text: 'Deny VN, TH' },
+    ]);
+    expect(v.notes).toBeUndefined();
+  });
+
+  it('no policy, off or never set, reads None', () => {
+    const none = [{ path: 'playback_policy', label: 'Policy', text: 'None' }];
+    for (const doc of [{ name: 'a' }, { name: 'a', playback_policy: '' }])
+      expect(viewOf('policy', doc, live({ list: [geo], missing: false }), EP).rows).toEqual(none);
+  });
+
+  it('a policy not read, or gone, still shows its code; what it holds is a dash', () => {
+    for (const p of [undefined, { list: null, missing: false }, { list: [policy('a')], missing: false }]) {
+      const v = viewOf('policy', s, live(p), EP);
+      expect(v.rows.map((r) => r.text)).toEqual(['geo', '—', '—']);
+    }
+  });
+
+  it("an older server's policy card says it has none", () => {
+    expect(viewOf('policy', { name: 'a' }, live({ list: null, missing: true }), EP)).toEqual({
+      rows: [],
+      empty: 'This server has no playback policies: they arrive with Open Streamer v2.0.1.',
+    });
+  });
+
+  it('a rule that holds a secret is redacted', () => {
+    const p = policy('geo', { deny_countries: ['rtmp://u:hunter2@h/app'] });
+    const v = viewOf('policy', s, live({ list: [p], missing: false }), EP);
+    expect(JSON.stringify(v)).not.toMatch(/hunter2/i);
+  });
+});
 
 describe('viewOf', () => {
   it('defaults are worded, not shown as 0', () => {

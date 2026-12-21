@@ -38,6 +38,20 @@ describe('TemplatesHelp', () => {
     expect(row).toHaveTextContent('Progressive pictures, keys where the source has them.');
   });
 
+  it('the help lists playback_policy with its off value', () => {
+    render(<TemplatesHelp templates={[]} onJump={() => {}} />);
+    const row = screen.getByRole('rowheader', { name: 'playback_policy' }).closest('tr') as HTMLElement;
+    expect(within(row).getByText('playback_policy: ""', { selector: 'code' })).toBeInTheDocument();
+    expect(row).toHaveTextContent('No policy: anyone may play, unless play_auth asks for a token.');
+  });
+
+  it('an older server: the units it does not know are not listed', () => {
+    render(<TemplatesHelp templates={[]} v201={false} onJump={() => {}} />);
+    expect(screen.queryByRole('rowheader', { name: 'playback_policy' })).toBeNull();
+    expect(screen.queryByRole('rowheader', { name: 'transcode.video' })).toBeNull();
+    expect(screen.getByRole('rowheader', { name: 'outputs' })).toBeInTheDocument();
+  });
+
   it("lists the config's templates, each a jump", async () => {
     const onJump = vi.fn();
     render(

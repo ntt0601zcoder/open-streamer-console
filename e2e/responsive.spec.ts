@@ -167,6 +167,15 @@ const PAGES: {
     ready: (p) => p.getByRole('heading', { name: '2 problems to fix before saving' }),
   },
   {
+    name: 'the stream editor, a long policy chosen',
+    path: () => `/streams/${streams.edit()}/edit?section=policy`,
+    before: servePolicies,
+    open: async (p) => {
+      await p.getByRole('combobox', { name: 'Playback policy' }).selectOption(LONG_POLICY.code);
+    },
+    ready: (p) => p.getByRole('link', { name: `Open policy ${LONG_POLICY.code}` }),
+  },
+  {
     name: 'a policy that is not there',
     path: () => `/policies/${'none'.padEnd(64, 'long0123456789')}`,
     before: servePolicies,

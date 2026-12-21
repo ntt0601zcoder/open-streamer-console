@@ -5,9 +5,11 @@ import {
   changeLines,
   effectsOf,
   knownUrls,
+  POLICY_LINE,
   prettyDoc,
   REBUILD_LINE,
   reviewDoc,
+  reviewNotes,
   transcodeChanged,
 } from './review';
 
@@ -224,6 +226,65 @@ describe('effectsOf', () => {
     const wm = { ...lad, transcode: { ...lad.transcode, watermark: { text: 'x' } } };
     expect(effectsOf(lad, wm, ctx(lad))[0]).toBe('Applied to the running stream: its viewers keep playing.');
     expect(changeLines(lad, wm, NONE).find((s) => s.section === 'watermark')?.lines).toEqual(['Text: None → x']);
+  });
+});
+
+describe('the playback policy in the review (server v2.0.1)', () => {
+  const base: Stream = { name: 'a', template: 't', inputs: [{ url: 'x' }] };
+  const res: Stream = { ...base, outputs: { hls: true }, playback_policy: 'geo' };
+
+  it('a policy-only change says it applies at once', () => {
+    expect(POLICY_LINE).toBe(
+      'The playback policy changes at once: no restart. Viewers it refuses are disconnected within a second (HTTP-TS, RTMP, RTSP, SRT) or at their next request (HLS, DASH).',
+    );
+    const own: Stream = { name: 'a', inputs: [{ url: 'x' }], outputs: { hls: true } };
+    expect(effectsOf(own, { ...own, playback_policy: 'geo' }, ctx(own))).toEqual([POLICY_LINE]);
+    expect(effectsOf(base, { ...base, playback_policy: 'vip' }, ctx(base, res))).toEqual([POLICY_LINE]);
+    // The policy it already runs, written out, changes nothing; nor does "" on a stream with none.
+    expect(effectsOf(base, { ...base, playback_policy: 'geo' }, ctx(base, res))).toEqual([
+      'Nothing changes in how it runs.',
+    ]);
+    expect(effectsOf(own, { ...own, playback_policy: '' }, ctx(own))).toEqual(['Nothing changes in how it runs.']);
+  });
+
+  it('beside a change that is applied in place or live, the policy has its own line; a rebuild reconnects everyone', () => {
+    const own: Stream = { name: 'a', inputs: [{ url: 'x' }], outputs: { hls: true } };
+    expect(effectsOf(own, { ...own, outputs: {}, playback_policy: 'geo' }, ctx(own))).toEqual([
+      'Applied in place: the stream keeps running.',
+      'Viewers of HLS are cut off.',
+      POLICY_LINE,
+    ]);
+    expect(effectsOf(own, { ...own, audio_language: 'en', playback_policy: 'geo' }, ctx(own))).toEqual([
+      'Applied to the running stream: its viewers keep playing.',
+      POLICY_LINE,
+    ]);
+    expect(effectsOf(own, { ...own, layout: ['video'], playback_policy: 'geo' }, ctx(own))).toEqual([
+      'The stream is rebuilt: its viewers reconnect.',
+    ]);
+  });
+
+  it('the change is worded, off as None', () => {
+    expect(lines(changeLines(base, { ...base, playback_policy: '' }, NONE, res))).toEqual([
+      'Playback policy: written here, no longer inherited from t',
+      'Playback policy: geo → None',
+    ]);
+    const own: Stream = { name: 'a', playback_policy: 'geo' };
+    expect(changeLines(own, { ...own, playback_policy: 'vip' }, NONE)).toEqual([
+      { section: 'policy', lines: ['Playback policy: geo → vip'] },
+    ]);
+  });
+
+  it("turning the template's policy off adds the loss line under Check these", () => {
+    const LOST = 'Its playback policy geo will no longer apply: anyone may play unless play_auth asks for a token.';
+    expect(reviewNotes({ ...base, playback_policy: '' }, ctx(base, res))).toEqual([LOST]);
+    expect(reviewNotes({ ...base, playback_policy: 'vip' }, ctx(base, res))).toEqual([]);
+    expect(reviewNotes({ name: 'n' }, { isNew: true, base: {}, resolved: undefined })).toEqual([]);
+  });
+
+  it('an older server has no policy to decide on', () => {
+    const line = effectsOf(base, { ...base, template: 'u' }, { ...ctx(base), v201: false })[0];
+    expect(line).toMatch(/^The server decides how this applies/);
+    expect(line).not.toContain('playback_policy');
   });
 });
 

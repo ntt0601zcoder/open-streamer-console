@@ -8,7 +8,8 @@ type Transcode = NonNullable<Stream['transcode']>;
 /**
  * Units of a stream document (X13, C-2). A unit is written when:
  * inputs and layout are non-empty lists; renditions, audio, watermark and
- * video have their key inside transcode; every other unit has its key. These
+ * video have their key inside transcode; every other unit has its key,
+ * playback_policy "" (off) included. These
  * are pure functions on copies: nothing here changes its arguments.
  */
 
@@ -40,6 +41,8 @@ export function unitValue(s: Stream, unit: Unit): unknown {
       return s.dvr;
     case 'outputs':
       return s.outputs;
+    case 'playback_policy':
+      return s.playback_policy;
   }
 }
 
@@ -133,6 +136,9 @@ export function templateLines(raw: Stream, resolved: Stream, doc: Stream, inheri
     else if (play) lines.push(NO_PLAY_TOKEN);
     else if (pass) lines.push('Its SRT passphrase may go.');
   }
+  // With no template it surely goes: protectionLost says that.
+  if (to !== '' && inherited.includes('playback_policy') && (resolved.playback_policy ?? '') !== '')
+    lines.push(`Its playback policy ${resolved.playback_policy} may no longer apply.`);
   return lines;
 }
 
@@ -156,14 +162,38 @@ export function planSave(raw: Stream, resolved: Stream, doc: Stream): SavePlan {
   return { kind: 'save', doc };
 }
 
-/** Every protection the stream has now that the newly written outputs drop: the play token, the SRT passphrase. */
-export function protectionLost(resolved: Stream, doc: Stream): string[] {
-  const now = resolved.outputs;
-  const next = doc.outputs;
+/** The line that warns of a playback policy that a save drops. */
+export const POLICY_LOST = (code: string) =>
+  `Its playback policy ${code} will no longer apply: anyone may play unless play_auth asks for a token.`;
+
+/** The units that protect a stream. */
+type Protection = 'outputs' | 'playback_policy';
+
+/**
+ * Every protection the stream has now that a save of doc drops, of the
+ * units asked for: the play token and the SRT passphrase, which newly
+ * written outputs replace, and the playback policy, when doc turns it off
+ * or leaves it out with no template to give one. A policy left out under a
+ * template adds nothing: it is still inherited, or not known.
+ */
+export function protectionLost(
+  resolved: Stream,
+  doc: Stream,
+  units: readonly Protection[] = ['outputs', 'playback_policy'],
+): string[] {
   const out: string[] = [];
-  if (now?.play_auth === true && next?.play_auth !== true) out.push(NO_PLAY_TOKEN);
-  if ((now?.srt_passphrase ?? '') !== '' && (next?.srt_passphrase ?? '') === '')
-    out.push('Its SRT passphrase will go.');
+  if (units.includes('outputs')) {
+    const now = resolved.outputs;
+    const next = doc.outputs;
+    if (now?.play_auth === true && next?.play_auth !== true) out.push(NO_PLAY_TOKEN);
+    if ((now?.srt_passphrase ?? '') !== '' && (next?.srt_passphrase ?? '') === '')
+      out.push('Its SRT passphrase will go.');
+  }
+  if (units.includes('playback_policy')) {
+    const now = resolved.playback_policy ?? '';
+    const next = doc.playback_policy ?? (tpl(doc) === '' ? '' : undefined);
+    if (now !== '' && next === '') out.push(POLICY_LOST(now));
+  }
   return out;
 }
 

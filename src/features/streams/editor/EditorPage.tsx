@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { PageHeader } from '../../../ui/PageHeader';
-import { SECTIONS } from '../config/sections';
+import { SECTIONS, sectionOf } from '../config/sections';
 import { EditorDialogs } from '../SaveFlow';
 import { toDoc } from './draft';
 import { ErrorSummary } from './ErrorSummary';
@@ -14,6 +14,7 @@ import { DvrSection } from './sections/Dvr';
 import { GeneralSection } from './sections/General';
 import { InputsSection } from './sections/Inputs';
 import { OutputsSection } from './sections/Outputs';
+import { PolicySection } from './sections/Policy';
 import { ProtectionSection } from './sections/Protection';
 import { PushSection } from './sections/Push';
 import { ThumbnailSection } from './sections/Thumbnail';
@@ -110,8 +111,8 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
       el.focus({ preventScroll: true });
       return;
     }
-    const sec = SECTIONS.find((s) => key === s.id || key.startsWith(`${s.id}.`))?.id;
-    if (sec !== undefined) jumpTo(sec);
+    const sec = sectionOf(key);
+    if (sec !== null) jumpTo(sec);
   };
 
   const title = isNew ? 'New stream' : `Edit ${model.name}`;
@@ -176,6 +177,7 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
                     <TracksSection model={model} />
                     <OutputsSection model={model} />
                     <ProtectionSection model={model} />
+                    <PolicySection model={model} />
                     <PushSection model={model} />
                     <TranscoderSection model={model} />
                     <WatermarkSection model={model} />
