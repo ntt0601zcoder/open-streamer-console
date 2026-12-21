@@ -1,11 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DvrInfo, Stream } from '../../api/queries';
+import type { DvrInfo, Status, Stream } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { type FetchCall, json, mockFetch } from '../../test/http';
+import { lacking, stubMse } from '../../test/players';
 import { renderUi, signInAs } from '../../test/render';
-import { policy, policyStatus } from '../../test/v201';
+import { policy, policyStatus, renditionStat, statsStatus, trackStat } from '../../test/v201';
 import { MAX_DUR_SEC, NEEDS_TOKEN, selectionOf, TEXT, Timeline } from './Timeline';
 
 type PlayerProps = {
@@ -97,12 +98,13 @@ function dvr(over: Partial<DvrInfo> = {}): DvrInfo {
 const OPEN: Stream = { name: 'cam1', outputs: { hls: true, dash: true } };
 const PROTECTED: Stream = { name: 'cam1', outputs: { hls: true, play_auth: true } };
 
-function serve(info: DvrInfo | (() => Response), resolved: Stream = OPEN, lifeMs = 900_000) {
+function serve(info: DvrInfo | (() => Response), resolved: Stream = OPEN, lifeMs = 900_000, st?: Status) {
   return mockFetch((url, init) => {
     const path = new URL(url).pathname;
     if (path === '/api/v1/streams/cam1/token' && init.method === 'POST')
       return json(200, { token: TOKEN, expires_at: new Date(Date.now() + lifeMs).toISOString() });
     if (path === '/api/v1/streams/cam1/resolved') return json(200, resolved);
+    if (path === '/api/v1/streams/cam1/status' && st !== undefined) return json(200, st);
     if (path === '/api/v1/streams/cam1/dvr') return typeof info === 'function' ? info() : json(200, info);
     return json(404, { error: { code: 'not_found', message: 'no such route' } });
   });
@@ -121,7 +123,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   // A browser with MSE, as the pinned Chromium (Task 0's P1); jsdom has none.
-  vi.stubGlobal('MediaSource', vi.fn());
+  stubMse();
 });
 
 afterEach(() => {
@@ -363,6 +365,42 @@ describe('Timeline', () => {
     expect(mintCount(calls)).toBe(2);
     expect(new URL(lastPlayer()?.src.url ?? '').searchParams.get('token')).toBe(TOKEN);
     expect(document.body.textContent).not.toContain(TOKEN);
+  });
+
+  describe('codecs', () => {
+    const H265 = 'hvc1.1.6.L93.B0,mp4a.40.2';
+    const hevcSource = [trackStat({ codec: 'h265', codecs: 'hvc1.1.6.L93.B0' })];
+    const rung = (label: string, codecs: string) => renditionStat(label, { codecs });
+
+    it('a DVR recording the browser cannot decode says so', async () => {
+      stubMse(lacking('hvc1'));
+      await signInAs('editor');
+      const st = statsStatus('cam1', { renditions: [rung('720p', H265), rung('540p', H265)] });
+      const { calls } = serve(dvr(), PROTECTED, undefined, st);
+      renderUi(<Timeline name="cam1" />);
+      expect(await screen.findByText('This browser cannot play H.265 Main.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Play from start/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: PLAY_PREVIEW })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('player')).not.toBeInTheDocument();
+      expect(mintCount(calls)).toBe(0);
+    });
+
+    it('a laddered DVR plays when one rung plays', async () => {
+      stubMse(lacking('hvc1'));
+      await signInAs('viewer');
+      const st = statsStatus('cam1', {
+        tracks: hevcSource,
+        renditions: [rung('720p', H265), rung('360p', 'avc1.64001F,mp4a.40.2')],
+      });
+      const { calls } = serve(dvr(), OPEN, undefined, st);
+      const user = userEvent.setup();
+      renderUi(<Timeline name="cam1" />);
+      const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+      await waitFor(() => expect(calls.some((c) => c.url.endsWith('/streams/cam1/status'))).toBe(true));
+      await user.click(plays[0] as HTMLElement);
+      expect(await screen.findByTestId('player')).toBeInTheDocument();
+      expect(screen.queryByText(/This browser cannot play/)).not.toBeInTheDocument();
+    });
   });
 
   describe('a playback policy', () => {
@@ -628,7 +666,9 @@ describe('Timeline', () => {
     serve(dvr(), { name: 'cam1' }).spy.mockImplementation(async (input) =>
       String(input).includes('/resolved')
         ? json(403, { error: { code: 'forbidden', message: 'no' } })
-        : json(200, dvr()),
+        : String(input).includes('/status')
+          ? json(404, { error: { code: 'not_found', message: 'no' } })
+          : json(200, dvr()),
     );
     const third = renderUi(<Timeline name="cam1" />);
     expect(await screen.findByText(TEXT.noResolved)).toBeInTheDocument();

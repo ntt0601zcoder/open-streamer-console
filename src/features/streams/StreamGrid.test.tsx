@@ -5,7 +5,7 @@ import type { Status } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { writePrefs } from '../../lib/prefs';
 import { json, mockFetch } from '../../test/http';
-import { engines, resetEngines, running } from '../../test/players';
+import { engines, lacking, resetEngines, running, stubMse } from '../../test/players';
 import { policyServer, refusal } from '../../test/policyServer';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
@@ -14,7 +14,7 @@ import { CAN_HOVER, REDUCED_MOTION } from './preview';
 import { RowThumb } from './RowThumb';
 import type { StreamRow } from './rows';
 import { buildRows } from './rows';
-import { FOCUS_MS, StreamGrid } from './StreamGrid';
+import { FOCUS_MS, HOVER_MS, StreamGrid } from './StreamGrid';
 
 vi.mock('hls.js', async () => (await import('../../test/players')).hlsModule);
 vi.mock('hls.js/dist/hls.worker.js?url', () => ({ default: '/assets/hls.worker.js' }));
@@ -99,7 +99,7 @@ beforeEach(() => {
   visibility = 'visible';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
   Object.defineProperty(window, 'IntersectionObserver', { configurable: true, writable: true, value: FakeObserver });
-  vi.stubGlobal('MediaSource', vi.fn());
+  stubMse();
 });
 
 afterEach(() => {
@@ -537,6 +537,23 @@ describe('StreamGrid', () => {
       await within(card('cam1')).findByText('No preview: policy');
       expect(names.map(renders)).toEqual(before.map((n, i) => n + (names[i] === 'cam1' ? 1 : 0)));
     });
+  });
+
+  it("a card whose codecs the browser cannot decode says Can't play here, and hovering it starts nothing", async () => {
+    pointer();
+    stubMse(lacking('hvc1'));
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    policyServer();
+    const hevc = renditionStat('720p', { codecs: 'hvc1.1.6.L93.B0,mp4a.40.2' });
+    renderUi(
+      <StreamGrid rows={rows(statsStatus('cam1', { outputs: { hls: true, httpts: true }, renditions: [hevc] }))} />,
+    );
+    const badge = await within(card('cam1')).findByText("Can't play here", { selector: '.badge' });
+    expect(badge).toHaveAttribute('title', 'This browser cannot play H.265 Main.');
+    fireEvent.mouseEnter(card('cam1'));
+    await new Promise((r) => setTimeout(r, HOVER_MS + 100));
+    expect(video('cam1')).toBeNull();
+    expect(engines).toHaveLength(0);
   });
 
   it('a stream not running, or with nothing the page plays, has no preview', async () => {

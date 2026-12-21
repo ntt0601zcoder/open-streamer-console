@@ -10,12 +10,13 @@ import { Icon, type IconName } from '../../ui/icons';
 import { Segmented } from '../../ui/Segmented';
 import { Thumbnail } from '../streams/Thumbnail';
 import { MintDialog, UrlTable } from '../tokens/MintDialog';
-import { chooseEngine, detectSupport, noEngineText } from './choose';
+import { detectSupport } from './choose';
+import { servedCodecs } from './codecs';
 import { DvrStage } from './DvrStage';
 import { dvrBlockedText, recordsDvr } from './dvrWindow';
 import { ExternalPlay } from './ExternalPlay';
 import { Player } from './Player';
-import { defaultProtocol, LIVE, type ProtocolId, protocolsFor } from './protocols';
+import { defaultProtocol, LIVE, liveBlockedText, type ProtocolId, protocolsFor } from './protocols';
 import { KIND_LABEL, mediaHost, type PlayKind, playUrls, servedOutputs } from './urls';
 import { READING_POLICY, usePlaybackPolicy } from './usePlaybackPolicy';
 import { usePlayToken } from './usePlayToken';
@@ -32,7 +33,9 @@ const NO_URL = "None of this stream's outputs has a listener on this server, so 
  * A stream's player and play URLs (R-CN9, R-CN20, issue open-streamer#61),
  * at the top of its page. The Protocol choice lists only what the stream
  * serves: HLS (fMP4) first, HLS (TS), DASH and HTTP-TS in the page, then
- * RTMP, RTSP and SRT for an external player. An open stream plays at once,
+ * RTMP, RTSP and SRT for an external player; one whose codecs this browser
+ * cannot decode is left out, and when nothing is left the panel names the
+ * codec. An open stream plays at once,
  * muted (Autoplay previews, on by default). A protected one never mints on
  * its own: an editor's Play preview mints a 15-minute token held by the
  * player alone, reused by every protocol of the visit; a viewer sees why it
@@ -96,7 +99,11 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   const endpoints = session.endpoints;
   const pageHttps = location.protocol === 'https:';
   const host = mediaHost(session.server);
-  const list = protocolsFor({ outputs, endpoints, support, needsToken, dvr: recordsDvr(resolved) });
+  // The stream's own name carries every rung; Play as a rung is that rung alone.
+  const codecs = servedCodecs(status);
+  const presentation = codecs[0] ?? null;
+  const served = codecs.find((s) => s.name === as) ?? presentation;
+  const list = protocolsFor({ outputs, endpoints, support, needsToken, dvr: recordsDvr(resolved), served });
   // The choice falls back to the default whenever it is no longer offered (an output turned off).
   const current = list.find((p) => p.id === chosen) ?? list.find((p) => p.id === defaultProtocol(list));
   const urlsOf = (token: string | undefined) =>
@@ -104,19 +111,30 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
   const listed = urlsOf(needsToken ? MASK : undefined);
   const currentUrl = current === undefined ? undefined : listed.find((u) => u.kind === current.id);
 
-  // The live kinds served but with no engine here: they have no tab, so the reason shows once.
-  const dropped = LIVE.filter(
-    (l) => outputs.includes(l.output) && chooseEngine({ type: l.type, needsToken, ...support }) === 'none',
-  );
-  const engineText = dropped[0] === undefined ? null : noEngineText(dropped[0].type, needsToken);
-  const engineNote = engineText !== null && list.length > 0 && !list.some((p) => p.kind === 'live') ? engineText : null;
+  // The live kinds served but with no engine or no codec for them here: they have no tab, so the reason shows once.
+  const engineText =
+    LIVE.filter((l) => outputs.includes(l.output))
+      .map((l) => liveBlockedText({ id: l.id, served, support, needsToken }))
+      .find((t) => t !== null) ?? null;
 
   if (current?.id !== 'dvr') dvrPlayhead.current = null;
   // The DVR tab: why it can't play, from what the page knows without a read (rows 1 to 5).
   const dvrBlocked =
     current?.kind === 'dvr'
-      ? dvrBlockedText({ resolved, needsToken, support, editor: session.role === 'editor', host, endpoints, pageHttps })
+      ? dvrBlockedText({
+          resolved,
+          needsToken,
+          support,
+          editor: session.role === 'editor',
+          host,
+          endpoints,
+          pageHttps,
+          presentation,
+        })
       : null;
+  // Said above the stage only when the stage does not say it already.
+  const engineNote =
+    list.length > 0 && !list.some((p) => p.kind === 'live') && engineText !== dvrBlocked ? engineText : null;
   // Go live, from a caught-up DVR tab: the default of the live tabs, when there is one.
   const goLive = defaultProtocol(list.filter((p) => p.kind === 'live'));
 

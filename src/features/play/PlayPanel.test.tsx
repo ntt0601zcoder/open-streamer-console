@@ -6,9 +6,9 @@ import type { DvrInfo, Status, Stream } from '../../api/queries';
 import { refreshSession, signOut } from '../../api/session';
 import { readPrefs, writePrefs } from '../../lib/prefs';
 import { type FetchCall, json, mockFetch } from '../../test/http';
-import { engines, resetEngines, running } from '../../test/players';
+import { engines, lacking, resetEngines, running, stubMse } from '../../test/players';
 import { renderUi, signInAs } from '../../test/render';
-import { policy, policyStatus } from '../../test/v201';
+import { policy, policyStatus, renditionStat, statsStatus } from '../../test/v201';
 import { TEXT } from '../dvr/limits';
 import { EXTERNAL_ONLY, noEngineText } from './choose';
 import { NEEDS_TOKEN, PlayPanel, PREVIEW_ENDED } from './PlayPanel';
@@ -71,7 +71,7 @@ beforeEach(() => {
   visibility = 'visible';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
   // A browser with MSE, as the pinned Chromium; jsdom has none.
-  vi.stubGlobal('MediaSource', vi.fn());
+  stubMse();
 });
 
 afterEach(() => {
@@ -1174,6 +1174,86 @@ function servePolicy(o: {
 const refusedBy = (code: string, refused: Partial<PolicyStatus['refused']>) =>
   json(200, policyStatus(code, { refused: { ...policyStatus(code).refused, ...refused } }));
 const statusReads = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/status'));
+
+describe('PlayPanel: codecs', () => {
+  const AV1 = 'av01.0.08M.08,mp4a.40.2';
+  const H265 = 'hvc1.1.6.L93.B0,mp4a.40.2';
+  const H264 = 'avc1.64001F,mp4a.40.2';
+  const NO_AV1 = 'This browser cannot play AV1 Main.';
+  const NO_H265 = 'This browser cannot play H.265 Main.';
+  const stage = () => document.querySelector('.play-stage');
+  /** cam1 with a rung per codecs string: r0, r1, … */
+  const laddered = (...codecs: string[]) => {
+    const renditions = codecs.map((c, i) => renditionStat(`r${i}`, { codecs: c }));
+    return statsStatus('cam1', { renditions, served: ['cam1', ...renditions.map((r) => r.name)] });
+  };
+
+  it('nothing plays: the stage names the codec', async () => {
+    stubMse(lacking('av01'));
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(() => json(500, {}));
+    renderUi(
+      <PlayPanel
+        name="cam1"
+        resolved={stream({ hls: true, dash: true, httpts: true, play_auth: true })}
+        status={laddered(AV1)}
+      />,
+    );
+    expect(stage()).toHaveTextContent(NO_AV1);
+    expect(screen.getAllByText(NO_AV1)).toHaveLength(1);
+    expect(radios()).toEqual([]);
+    expect(video()).toBeNull();
+    expect(engines).toHaveLength(0);
+    // No token is offered for what cannot play.
+    expect(screen.queryByRole('button', { name: PREVIEW })).toBeNull();
+    expect(mints(calls)).toHaveLength(0);
+  });
+
+  it('with SRT on, a note above its tab names the codec', async () => {
+    stubMse(lacking('av01'));
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, srt: true })} status={laddered(AV1)} />);
+    expect(screen.getByRole('radio', { name: 'SRT' })).toBeChecked();
+    expect(screen.getByRole('note')).toHaveTextContent(NO_AV1);
+  });
+
+  it('the DVR tab says the codec once, and reads no recording', async () => {
+    stubMse(lacking('hvc1'));
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(() => json(500, {}));
+    renderUi(
+      <PlayPanel
+        name="cam1"
+        resolved={stream({ hls: true, srt: true }, { dvr: { retention_hours: 24 } })}
+        status={laddered(H265)}
+      />,
+    );
+    expect(radios()).toEqual(['DVR', 'SRT']);
+    expect(stage()).toHaveTextContent(NO_H265);
+    expect(screen.getAllByText(NO_H265)).toHaveLength(1);
+    expect(calls.some((c) => c.url.includes('/dvr'))).toBe(false);
+    // On another tab the note says why nothing plays in the page.
+    await userEvent.setup().click(screen.getByRole('radio', { name: 'SRT' }));
+    expect(screen.getByRole('note')).toHaveTextContent(NO_H265);
+  });
+
+  it("Play as a rung follows that rung's codec", async () => {
+    stubMse(lacking('hvc1'));
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(500, {}));
+    const user = userEvent.setup();
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true, httpts: true })} status={laddered(H265, H264)} />);
+    expect(radios()).toEqual(['HLS (fMP4)']);
+    await user.selectOptions(screen.getByLabelText('Play as'), 'cam1_r1');
+    expect(radios()).toEqual(['HLS (fMP4)', 'HLS (TS)', 'HTTP-TS']);
+    await user.selectOptions(screen.getByLabelText('Play as'), 'cam1_r0');
+    expect(stage()).toHaveTextContent(NO_H265);
+    expect(video()).toBeNull();
+    // The way back stays.
+    await user.selectOptions(screen.getByLabelText('Play as'), 'cam1');
+    expect(video()).not.toBeNull();
+  });
+});
 
 describe('PlayPanel: a playback policy', () => {
   const under = (code: string, outputs: Stream['outputs'] = { hls: true }) =>
