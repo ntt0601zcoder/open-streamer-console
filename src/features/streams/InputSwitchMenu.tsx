@@ -21,7 +21,12 @@ type Timeouts = readonly (number | undefined)[];
  * makes the open panel read the resolved stream itself (the list, where
  * nothing else reads it), and an item chosen before that read answers
  * passes null: the deadline is then not known. compact is the list's
- * icon-only toggle, placed fixed because the list's table clips.
+ * icon-only toggle, placed fixed because the list's table clips. The
+ * stream page's menu is clamped: the Now card may be the right-hand column
+ * with the toggle near the window's edge (1200 to 1366 px), where an
+ * unclamped panel widened the page; it is not fixed, because a fixed panel
+ * closes on any scroll, and the scroll that brings the toggle into view
+ * (a tap during a phone's momentum scroll) would close it as it opens.
  */
 export function InputSwitchMenu(p: {
   name: string;
@@ -58,7 +63,7 @@ function SwitchMenu({
         icon="exchange"
         className="input-switch-menu"
         toggleClassName={compact ? 'btn btn-sm btn-icon btn-ghost-secondary' : 'btn btn-sm'}
-        placement={compact ? 'fixed' : 'static'}
+        placement={compact ? 'fixed' : 'clamped'}
       >
         {(close) =>
           timeouts === null ? (
@@ -68,7 +73,12 @@ function SwitchMenu({
           )
         }
       </Menu>
-      {compact && pending !== null && <span className="input-switch-note text-secondary">{label}</span>}
+      {compact && pending !== null && (
+        // The toggle's name already says it: shown, not said twice.
+        <span className="input-switch-note text-secondary" aria-hidden="true">
+          {label}
+        </span>
+      )}
     </span>
   );
 }

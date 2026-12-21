@@ -21,13 +21,22 @@ import { Icon, type IconName } from './icons';
  * children gets close; close(true) also focuses the toggle, for an item
  * that opens a dialog, so the dialog returns focus there.
  *
- * placement 'fixed' (for a menu inside a table, whose wrapper clips) places
- * the open panel with position: fixed from the toggle's box: below it, or
- * above it near the viewport's foot (data-placement="top"), kept 8 px
- * inside the viewport, scrolling inside when neither side has the room. It
+ * placement 'fixed' (for a menu inside a table, whose wrapper clips, or
+ * one whose toggle may sit near the window's edge) places the open panel
+ * with position: fixed from the toggle's box: below it, or above it near
+ * the viewport's foot (data-placement="top", its foot held to the toggle),
+ * kept 8 px inside the viewport, scrolling inside when neither side has
+ * the room. It
  * closes on a resize and on any scroll outside the panel, rather than
  * following it; focus goes back to the toggle when it was in the panel, so
  * it never drops to <body>, and stays put otherwise.
+ *
+ * placement 'clamped' (for a menu in the page, such as the stream page's
+ * Now card, whose toggle may sit near the window's edge) keeps today's
+ * absolutely placed panel, which the page's scroll carries and never
+ * closes, and moves it sideways from the toggle's place to stay 8 px
+ * inside the window, so it never widens the page. It is placed again on a
+ * resize.
  */
 export function Menu(p: {
   label: ReactNode;
@@ -37,7 +46,7 @@ export function Menu(p: {
   toggleClassName?: string;
   align?: 'start' | 'end';
   current?: boolean;
-  placement?: 'static' | 'fixed';
+  placement?: 'static' | 'fixed' | 'clamped';
   children(close: (focusToggle?: boolean) => void): ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -46,7 +55,9 @@ export function Menu(p: {
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const fixed = p.placement === 'fixed';
+  const clamped = p.placement === 'clamped';
   const [place, setPlace] = useState<Place | null>(null);
+  const [shift, setShift] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -74,6 +85,23 @@ export function Menu(p: {
     if (t === undefined || m === undefined) return;
     setPlace(placeOf(t, m, p.align ?? 'start', window.innerWidth, window.innerHeight));
   }, [open, fixed, p.align]);
+
+  // Clamped: its left within the box, measured before paint each time it opens, and on a resize.
+  useLayoutEffect(() => {
+    if (!open || !clamped) {
+      setShift(null);
+      return;
+    }
+    const measure = () => {
+      const b = box.current?.getBoundingClientRect();
+      const m = panel.current?.getBoundingClientRect();
+      if (b === undefined || m === undefined) return;
+      setShift(shiftOf(b, m.width, p.align ?? 'start', document.documentElement.clientWidth));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [open, clamped, p.align]);
 
   useEffect(() => {
     if (!open || !fixed) return;
@@ -131,7 +159,7 @@ export function Menu(p: {
           className={p.align === 'end' ? 'dropdown-menu dropdown-menu-end show' : 'dropdown-menu show'}
           data-bs-popper="static"
           data-placement={fixed && place !== null ? (place.up ? 'top' : 'bottom') : undefined}
-          style={fixed ? styleOf(place) : undefined}
+          style={fixed ? styleOf(place) : clamped && shift !== null ? { left: shift, right: 'auto' } : undefined}
         >
           {p.children(close)}
         </div>
@@ -140,13 +168,13 @@ export function Menu(p: {
   );
 }
 
-/** Where a fixed panel goes: its top and left, the room it may take, and whether it opens upward. */
-interface Place {
-  top: number;
-  left: number;
-  maxHeight?: number;
-  up: boolean;
-}
+/**
+ * Where a fixed panel goes: its left, the room it may take, and its top
+ * (below the toggle) or its bottom (above it, up: the distance from the
+ * viewport's foot, so content that grows while open grows away from the
+ * toggle, never over it).
+ */
+type Place = { left: number; maxHeight?: number } & ({ up: false; top: number } | { up: true; bottom: number });
 
 /** The viewport margin a fixed panel keeps, and its gap from the toggle. */
 const EDGE = 8;
@@ -167,8 +195,18 @@ function placeOf(t: DOMRect, m: DOMRect, align: 'start' | 'end', vw: number, vh:
       ? { top: t.bottom + GAP, left, up: false }
       : { top: t.bottom + GAP, left, maxHeight: below, up: false };
   }
-  if (m.height <= above) return { top: t.top - GAP - m.height, left, up: true };
-  return { top: t.top - GAP - above, left, maxHeight: above, up: true };
+  const bottom = vh - (t.top - GAP);
+  return m.height <= above ? { bottom, left, up: true } : { bottom, left, maxHeight: above, up: true };
+}
+
+/**
+ * A clamped panel's left within its box b (its containing block), the
+ * panel w wide in a window vw wide: where align puts it, moved to stay
+ * EDGE inside the window; its left edge wins when the window is narrower.
+ */
+function shiftOf(b: DOMRect, w: number, align: 'start' | 'end', vw: number): number {
+  const wanted = align === 'end' ? b.right - w : b.left;
+  return Math.max(EDGE, Math.min(wanted, vw - EDGE - w)) - b.left;
 }
 
 /** The inline style of a fixed panel: hidden until placed, so it never shows at the wrong place. */
@@ -177,7 +215,7 @@ function styleOf(place: Place | null): CSSProperties {
   if (place === null) return { ...base, top: 0, left: 0, visibility: 'hidden' };
   return {
     ...base,
-    top: place.top,
+    ...(place.up ? { top: 'auto', bottom: place.bottom } : { top: place.top }),
     left: place.left,
     ...(place.maxHeight === undefined ? {} : { maxHeight: Math.max(0, place.maxHeight), overflowY: 'auto' }),
   };

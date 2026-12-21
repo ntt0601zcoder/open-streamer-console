@@ -9,6 +9,7 @@ import {
   need,
   type OtherEditor,
   serveFeed,
+  serveSwitchable,
   serveWebhooks,
   signIn,
   streams,
@@ -470,6 +471,54 @@ for (const size of WIDTHS) {
       expect(await page.locator('.diff-unified').count()).toBe(size.width < 576 ? 1 : 0);
       await fits(page, 'the editor review');
     });
+  });
+}
+
+/**
+ * The stream page's Switch input menu (the Now card): its panel is clamped
+ * 8 px inside the window, so it never widens the page, not even where the
+ * Now card is the right-hand column with its toggle near the window's
+ * right edge (1200 to 1366 px). It stays in the page, not fixed: a fixed
+ * panel closed when the scroll that brought the toggle into view landed
+ * after the click (768 and 1024 px). The status is served as a v2.0.1
+ * server's (serveSwitchable); nothing is switched.
+ */
+for (const size of [...WIDTHS, { width: 1280, height: 800 }, { width: 1366, height: 768 }]) {
+  test(`${size.width} px: the stream page's Switch input menu stays inside the window`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await serveSwitchable(page);
+    await go(page, `/streams/${streams.open()}`);
+    const toggle = page.getByRole('button', { name: 'Switch input', exact: true });
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+    await toggle.click();
+    const panel = page.locator('.input-switch-menu > .dropdown-menu');
+    const items = panel.locator('.dropdown-item');
+    await expect(items).toHaveCount(2);
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    if (box !== null) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+    }
+    await fits(page, 'the open Switch input menu');
+    // Each item is what is at its centre: nothing covers it.
+    const hit = await items.evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return at !== null && el.contains(at);
+      }),
+    );
+    expect(hit).toEqual([true, true]);
+    // In the page, moved sideways from the toggle's place (unclamped, it overflowed at 1200 to 1366 px).
+    expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe('absolute');
+    await expect(panel).toHaveAttribute('style', /left: -?\d+(\.\d+)?px/);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(toggle).toBeFocused();
   });
 }
 

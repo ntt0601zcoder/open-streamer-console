@@ -69,7 +69,10 @@ const statusReads = (calls: FetchCall[]) => calls.filter((c) => c.url === STATUS
  * by route. now() is the status the next read answers; activate answers
  * with answer (the 202 by default).
  */
-async function page(now: () => Status | Promise<Response>, answer: () => Response = () => json(202, ACCEPTED)) {
+async function page(
+  now: () => Status | Promise<Response>,
+  answer: () => Response | Promise<Response> = () => json(202, ACCEPTED),
+) {
   await signInAs('editor');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   vi.setSystemTime(T0);
@@ -440,6 +443,69 @@ describe('useInputSwitch', () => {
     await tick(0);
     expect(hook.result.current.sw.busy).toBe(false);
     expect(texts()).toEqual(['Not switched: the stream is not running.']);
+    expect(tones()).toEqual(['error']);
+  });
+
+  it('a read taken before the 202, handed over after it, never settles it; a later one does', async () => {
+    await signInAs('editor');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(T0);
+    mockFetch((url, init) =>
+      url.endsWith('/activate') && init.method === 'POST' ? json(202, ACCEPTED) : hangUntilAborted(init),
+    );
+    const before = T0.getTime();
+    const hook = renderHook(({ read }: { read: { status: Status; at: number } }) => useInputSwitch('cam1', read), {
+      wrapper: wrapper(),
+      initialProps: { read: { status: two(), at: before } },
+    });
+    await tick(1_000);
+    act(() => hook.result.current.activate(1, undefined));
+    await tick(0);
+    expect(hook.result.current.pending).not.toBeNull();
+    // A new status object (pin -1: it would fail the switch) read before the 202 arrived.
+    hook.rerender({ read: { status: two({ pinned_input: -1 }), at: before + 500 } });
+    await tick(0);
+    expect(hook.result.current.pending).not.toBeNull();
+    expect(texts()).toEqual(['Switching to input 2: it takes over at its next key frame.']);
+    // The same answer read after the 202: the pin cleared, so it failed.
+    hook.rerender({ read: { status: two({ pinned_input: -1 }), at: Date.now() } });
+    await tick(0);
+    expect(hook.result.current.pending).toBeNull();
+    expect(texts().at(-1)).toBe("Input 2 didn't take over. The stream stayed on input 1.");
+  });
+
+  it('a POST that answers after the page has gone still says its answer, naming the stream', async () => {
+    let answer: ((r: Response) => void) | undefined;
+    const { hook } = await page(
+      () => two(),
+      () =>
+        new Promise<Response>((r) => {
+          answer = r;
+        }),
+    );
+    await tick(1_000);
+    act(() => hook.result.current.sw.activate(1, undefined));
+    await tick(0);
+    hook.unmount();
+    answer?.(json(202, ACCEPTED));
+    await tick(0);
+    expect(texts()).toEqual(['cam1: Switching to input 2: it takes over at its next key frame.']);
+    toast.mockReset();
+
+    // A refusal, and a 200.
+    const second = await page(
+      () => two(),
+      () =>
+        new Promise<Response>((r) => {
+          answer = r;
+        }),
+    );
+    act(() => second.hook.result.current.sw.activate(1, undefined));
+    await tick(0);
+    second.hook.unmount();
+    answer?.(json(409, { error: { code: 'not_running', message: 'the stream is not running' } }));
+    await tick(0);
+    expect(texts()).toEqual(['cam1: Not switched: the stream is not running.']);
     expect(tones()).toEqual(['error']);
   });
 

@@ -187,6 +187,7 @@ describe('Menu placement fixed', () => {
     expect(panel.style.top).toBe('134px');
     expect(panel.style.left).toBe('40px');
     expect(panel.style.margin).toBe('0px');
+    expect(panel.style.bottom).toBe('auto');
     expect(panel).toHaveAttribute('data-placement', 'bottom');
     unmount();
 
@@ -212,7 +213,10 @@ describe('Menu placement fixed', () => {
     await user.click(switchToggle());
     const panel = panelOf() as HTMLElement;
     expect(panel).toHaveAttribute('data-placement', 'top');
-    expect(panel.style.top).toBe(`${760 - 150 - 2}px`);
+    // Its foot is held 2 px above the toggle, so a panel whose content grows while open grows
+    // upward, away from the toggle, rather than over it.
+    expect(panel.style.bottom).toBe(`${812 - (760 - 2)}px`);
+    expect(panel.style.top).toBe('auto');
     expect(panel.style.maxHeight).toBe('');
   });
 
@@ -226,7 +230,9 @@ describe('Menu placement fixed', () => {
     expect(panel).toHaveAttribute('data-placement', 'top');
     expect(panel.style.maxHeight).toBe('390px');
     expect(panel.style.overflowY).toBe('auto');
-    expect(panel.style.top).toBe('8px');
+    // 390 px tall with its foot 2 px above the toggle: its top is 8 px from the viewport's.
+    expect(panel.style.bottom).toBe(`${812 - (400 - 2)}px`);
+    expect(panel.style.top).toBe('auto');
   });
 
   it('it closes on a page scroll, a scroll of an ancestor and a resize, and not on a scroll inside the panel', async () => {
@@ -292,5 +298,102 @@ describe('Menu placement fixed', () => {
       expect(panelOf()).toBeNull();
       expect(switchToggle()).toHaveFocus();
     }
+  });
+});
+
+/**
+ * placement clamped: jsdom has no layout, so the menu's box (the panel's
+ * containing block) is at boxLeft, boxWidth wide, the panel w wide, in a
+ * window whose clientWidth is vw.
+ */
+function stubClamp(boxLeft: number, boxWidth: number, w: number, vw: number) {
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(vw);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    // Where the panel is drawn does not matter: its place is worked out from the box.
+    if (this.classList.contains('dropdown-menu')) return rect(0, 0, w, 100);
+    if (this.classList.contains('dropdown')) return rect(boxLeft, 100, boxWidth, 32);
+    return rect(0, 0, 0, 0);
+  });
+}
+
+function Clamped({ align }: { align?: 'start' | 'end' }) {
+  return (
+    <>
+      <Menu label="Switch" placement="clamped" {...(align === undefined ? {} : { align })}>
+        {() => (
+          <>
+            <button type="button" className="dropdown-item">
+              One
+            </button>
+            <button type="button" className="dropdown-item">
+              Two
+            </button>
+          </>
+        )}
+      </Menu>
+      <button type="button">Elsewhere</button>
+    </>
+  );
+}
+
+describe('Menu placement clamped', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('stays in the page (absolute, static popper) and where it fits, under its toggle', async () => {
+    const user = userEvent.setup();
+    stubClamp(40, 120, 240, 1200);
+    render(<Clamped />);
+    await user.click(switchToggle());
+    const panel = panelOf() as HTMLElement;
+    expect(panel).toHaveAttribute('data-bs-popper', 'static');
+    expect(panel).not.toHaveAttribute('data-placement');
+    expect(panel.style.position).toBe('');
+    expect(panel.style.left).toBe('0px');
+    expect(panel.style.right).toBe('auto');
+  });
+
+  it('shifts left to stay 8 px inside the window, and right past the left edge', async () => {
+    const user = userEvent.setup();
+    // A toggle near the right edge (the Now card's column at 1200 px): 1185 - 8 - 240 = 937.
+    stubClamp(1100, 120, 240, 1185);
+    const first = render(<Clamped />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.left).toBe(`${937 - 1100}px`);
+    first.unmount();
+    vi.restoreAllMocks();
+
+    // align end near the left edge: 140 - 240 = -100, kept at 8.
+    stubClamp(20, 120, 240, 375);
+    const second = render(<Clamped align="end" />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.left).toBe(`${8 - 20}px`);
+    second.unmount();
+    vi.restoreAllMocks();
+
+    // A window narrower than the panel keeps its left edge in view.
+    stubClamp(100, 40, 240, 200);
+    render(<Clamped />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.left).toBe(`${8 - 100}px`);
+  });
+
+  it('stays open on a scroll, as the page carries it, and is placed again on a resize', async () => {
+    const user = userEvent.setup();
+    stubClamp(1100, 120, 240, 1185);
+    render(<Clamped />);
+    await user.click(switchToggle());
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(panelOf()).not.toBeNull();
+    expect(switchToggle()).toHaveFocus();
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1600);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(panelOf()).not.toBeNull();
+    expect((panelOf() as HTMLElement).style.left).toBe('0px');
   });
 });

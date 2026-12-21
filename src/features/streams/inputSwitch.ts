@@ -132,6 +132,11 @@ export function useSwitching(): ReadonlySet<string> {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
+/** The words of a 200: the input was already in use (input 0: back to automatic). */
+function inUseText(index: number): string {
+  return index === 0 ? 'Back to automatic: input 1 is in use.' : `Input ${index + 1} is in use, pinned.`;
+}
+
 /** The closing sentence: where the stream is now. */
 function where(st: Status | undefined, still: boolean): string {
   const m = st?.active_input ?? -1;
@@ -186,12 +191,17 @@ export function useInputSwitch(name: string, read: { status: Status | undefined;
       setBusy(true);
       activateInput(name, index).then(
         (res) => {
-          if (!alive.current) return;
+          const accepted = `Switching to input ${index + 1}: it takes over at its next key frame.`;
+          if (!alive.current) {
+            // The page that asked has gone (another stream's, maybe): the answer still shows,
+            // naming its stream, and nothing follows it.
+            toast({ text: `${name}: ${res.state === 'active' ? inUseText(index) : accepted}` });
+            refresh();
+            return;
+          }
           setBusy(false);
           if (res.state === 'active') {
-            toast({
-              text: index === 0 ? 'Back to automatic: input 1 is in use.' : `Input ${index + 1} is in use, pinned.`,
-            });
+            toast({ text: inUseText(index) });
             refresh();
             return;
           }
@@ -208,13 +218,13 @@ export function useInputSwitch(name: string, read: { status: Status | undefined;
           current.current = p;
           setPending(p);
           setSwitching(name, true);
-          toast({ text: `Switching to input ${index + 1}: it takes over at its next key frame.` });
+          toast({ text: accepted });
           refresh();
         },
         (err: unknown) => {
-          if (!alive.current) return;
-          setBusy(false);
-          toast({ text: switchErrorText(err, index), tone: 'error' });
+          const why = switchErrorText(err, index);
+          if (alive.current) setBusy(false);
+          toast({ text: alive.current ? why : `${name}: ${why}`, tone: 'error' });
           refresh();
         },
       );

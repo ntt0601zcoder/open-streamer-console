@@ -187,6 +187,23 @@ describe('InputSwitchMenu', () => {
     expect(texts().at(-1)).toBe("Input 2 hasn't taken over yet. The stream is still on input 1.");
   });
 
+  it('the compact pending label is said once: by the toggle, the note beside it is hidden from assistive tech', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    mockFetch((url) =>
+      url.endsWith('/resolved')
+        ? json(200, { name: 'cam1', inputs: [{ url: 'a' }, { url: 'b' }] })
+        : json(202, ACCEPTED),
+    );
+    renderUi(menu(two(), { compact: true, timeouts: null }));
+    await user.click(toggle('Switch input of cam1'));
+    await user.click(screen.getByRole('button', { name: 'Input 2' }));
+    expect(await screen.findByRole('button', { name: 'Switching to input 2…' })).toBeInTheDocument();
+    const note = document.querySelector('.input-switch-note') as HTMLElement;
+    expect(note).toHaveTextContent('Switching to input 2…');
+    expect(note).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('the page menu takes the timeouts it is given and reads nothing', async () => {
     const user = userEvent.setup();
     await signInAs('editor');
@@ -195,6 +212,11 @@ describe('InputSwitchMenu', () => {
     await user.click(toggle());
     expect(within(document.querySelector('.dropdown-menu') as HTMLElement).getAllByRole('button')).toHaveLength(2);
     expect(calls.filter((c) => c.url.endsWith('/resolved'))).toHaveLength(0);
-    expect((document.querySelector('.dropdown-menu') as HTMLElement).style.position).toBe('');
+    // Clamped: on the stream page the Now card may be the right-hand column, with its toggle near
+    // the window's edge, where an unclamped panel widened the page (1200 to 1366 px). It stays in
+    // the page rather than fixed, so the page's own scroll never closes it.
+    const panel = document.querySelector('.dropdown-menu') as HTMLElement;
+    expect(panel.style.position).toBe('');
+    expect(panel.style.left).not.toBe('');
   });
 });
