@@ -98,14 +98,16 @@ describe('InputSwitchMenu', () => {
     await signInAs('editor');
     renderUi(menu(two()));
     await user.click(toggle());
-    const one = screen.getByRole('button', { name: 'Input 1' });
+    // Named by all it shows, both lines (WCAG 2.5.3, label in name).
+    const one = screen.getByRole('button', { name: 'Input 1 In use · 4.5 Mbit/s' });
     expect(one).toHaveAttribute('aria-disabled', 'true');
-    expect(one).toHaveAccessibleDescription(/^In use/);
-    expect(one).not.toHaveAccessibleDescription(/pinned/);
-    const second = screen.getByRole('button', { name: 'Input 2' });
+    const second = screen.getByRole('button', { name: 'Input 2 Standby · 1.2 Mbit/s' });
     expect(second).not.toHaveAttribute('aria-disabled');
-    expect(second).toHaveAccessibleDescription('Standby · 1.2 Mbit/s');
-    expect(screen.queryByRole('button', { name: 'Back to automatic' })).toBeNull();
+    for (const b of [one, second]) {
+      expect(b).not.toHaveAttribute('aria-labelledby');
+      expect(b).not.toHaveAttribute('aria-describedby');
+    }
+    expect(screen.queryByRole('button', { name: /^Back to automatic/ })).toBeNull();
   });
 
   it('the pinned input in use says pinned', async () => {
@@ -113,7 +115,7 @@ describe('InputSwitchMenu', () => {
     await signInAs('editor');
     renderUi(menu(two({ active_input: 1, pinned_input: 1 })));
     await user.click(toggle());
-    expect(screen.getByRole('button', { name: 'Input 2' })).toHaveAccessibleDescription(/^In use · pinned/);
+    expect(screen.getByRole('button', { name: /^Input 2 In use · pinned/ })).toBeInTheDocument();
   });
 
   it('Back to automatic shows only while pinned and activates input 0', async () => {
@@ -122,8 +124,9 @@ describe('InputSwitchMenu', () => {
     const { calls } = mockFetch(() => json(202, { ...ACCEPTED, input: 0, pinned_input: 0 }));
     renderUi(menu(two({ active_input: 1, pinned_input: 1 })));
     await user.click(toggle());
-    const back = screen.getByRole('button', { name: 'Back to automatic' });
-    expect(back).toHaveAccessibleDescription('Input 1 first, then failover as configured');
+    const back = screen.getByRole('button', {
+      name: 'Back to automatic Input 1 first, then failover as configured',
+    });
     await user.click(back);
     expect(posts(calls).map((c) => c.url)).toEqual(['http://10.0.0.5:8081/api/v1/streams/cam1/inputs/0/activate']);
   });
@@ -134,11 +137,11 @@ describe('InputSwitchMenu', () => {
     const { calls } = mockFetch(() => json(202, ACCEPTED));
     renderUi(menu(two()));
     await user.click(toggle());
-    await user.click(screen.getByRole('button', { name: 'Input 2' }));
+    await user.click(screen.getByRole('button', { name: /^Input 2 / }));
     expect(await screen.findByRole('button', { name: 'Switching to input 2…' })).toHaveFocus();
     expect(texts()).toEqual(['Switching to input 2: it takes over at its next key frame.']);
     await user.click(toggle('Switching to input 2…'));
-    const second = screen.getByRole('button', { name: 'Input 2' });
+    const second = screen.getByRole('button', { name: /^Input 2 / });
     expect(second).toHaveAttribute('aria-disabled', 'true');
     await user.click(second);
     expect(posts(calls)).toHaveLength(1);
@@ -169,7 +172,7 @@ describe('InputSwitchMenu', () => {
     expect(resolved()).toHaveLength(1);
     // Let the read answer before choosing.
     await settleFetches();
-    fireEvent.click(screen.getByRole('button', { name: 'Input 2' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Input 2 / }));
     await settleFetches();
     await act(() => vi.advanceTimersByTimeAsync(11_000 + SETTLE_GRACE_MS + 50));
     expect(texts().at(-1)).toBe("Input 2 didn't take over within 11 s. The stream stayed on input 1.");
@@ -181,7 +184,7 @@ describe('InputSwitchMenu', () => {
     mockFetch((url, init) => (url.endsWith('/resolved') ? hangUntilAborted(init) : json(202, ACCEPTED)));
     renderUi(menu(two({ pinned_input: 1 }), { compact: true, timeouts: null }));
     fireEvent.click(toggle('Switch input of cam1'));
-    fireEvent.click(screen.getByRole('button', { name: 'Input 2' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Input 2 / }));
     await settleFetches();
     await act(() => vi.advanceTimersByTimeAsync(14_000 + SETTLE_GRACE_MS + 50));
     expect(texts().at(-1)).toBe("Input 2 hasn't taken over yet. The stream is still on input 1.");
@@ -197,7 +200,7 @@ describe('InputSwitchMenu', () => {
     );
     renderUi(menu(two(), { compact: true, timeouts: null }));
     await user.click(toggle('Switch input of cam1'));
-    await user.click(screen.getByRole('button', { name: 'Input 2' }));
+    await user.click(screen.getByRole('button', { name: /^Input 2 / }));
     expect(await screen.findByRole('button', { name: 'Switching to input 2…' })).toBeInTheDocument();
     const note = document.querySelector('.input-switch-note') as HTMLElement;
     expect(note).toHaveTextContent('Switching to input 2…');

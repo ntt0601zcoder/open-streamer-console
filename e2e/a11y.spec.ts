@@ -11,6 +11,7 @@ import {
   need,
   serveFeed,
   serverAddress,
+  serveSwitchable,
   serveWebhooks,
   signIn,
   streams,
@@ -82,13 +83,17 @@ async function relabel(p: Page, path: string, edit: Record<string, (s: StatusDoc
   );
 }
 
-/** Each page by its route, and what shows once it has loaded; before sets up routes before it is opened. */
+/**
+ * Each page by its route, and what shows once it has loaded; before sets up
+ * routes before it is opened, and minWidth is the narrowest viewport that has it.
+ */
 const PAGES: {
   name: string;
   path: () => string;
   before?: (p: Page) => Promise<void>;
   open?: (p: Page) => Promise<void>;
   ready: (p: Page) => Locator;
+  minWidth?: number;
 }[] = [
   { name: 'the dashboard', path: () => '/', ready: (p) => p.getByRole('heading', { level: 1, name: 'Dashboard' }) },
   {
@@ -145,6 +150,30 @@ const PAGES: {
     name: 'the open stream',
     path: () => `/streams/${streams.open()}`,
     ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
+  },
+  {
+    // The Now card's menu open and pinned: each input's item and Back to automatic, both lines of
+    // each in its name. The status is served as a v2.0.1 server's.
+    name: 'the stream page, its Switch input menu open',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveSwitchable(p, () => ({ active_input: 0, pinned_input: 0 })),
+    open: (p) => p.getByRole('button', { name: 'Switch input', exact: true }).click(),
+    ready: (p) => p.getByRole('button', { name: /^Back to automatic/ }),
+  },
+  {
+    // The compact one, in the list's Input column.
+    name: 'the stream list, a Switch input menu open',
+    path: () => '/streams',
+    before: (p) => serveSwitchable(p, () => ({ active_input: 0, pinned_input: 0 })),
+    // Scrolled to first, its scroll event past: the fixed panel closes on any scroll.
+    open: async (p) => {
+      const toggle = p.getByRole('button', { name: `Switch input of ${streams.open()}` });
+      await toggle.scrollIntoViewIfNeeded();
+      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await toggle.click();
+    },
+    ready: (p) => p.getByRole('button', { name: /^Back to automatic/ }),
+    minWidth: 1200,
   },
   {
     // The Sessions and Recent events cards (Task 10), once the stream's own sessions are read.
@@ -367,6 +396,10 @@ test.describe("the open stream's recent events, more than its list shows", () =>
 
 for (const pg of PAGES) {
   test(`axe: ${pg.name}`, async ({ page }, testInfo) => {
+    test.skip(
+      (page.viewportSize()?.width ?? 1280) < (pg.minWidth ?? 0),
+      "the streams list has its Input column, and so its switch menu, from 1200 px (streams.css); this project checks the stream page's Switch input menu instead",
+    );
     await pg.before?.(page);
     await go(page, pg.path());
     // The theme follows the system's: this project's color scheme.

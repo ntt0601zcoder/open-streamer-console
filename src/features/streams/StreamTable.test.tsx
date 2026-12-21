@@ -396,7 +396,7 @@ describe('StreamTable', () => {
       const t0 = Date.now();
       const { rerender } = renderUi(<StreamTable rows={switchRows()} statusAt={t0} />);
       await user.click(within(inputCell('cam3')).getByRole('button', { name: 'Switch input of cam3' }));
-      await user.click(await screen.findByRole('button', { name: 'Input 2' }));
+      await user.click(await screen.findByRole('button', { name: /^Input 2\b/ }));
       await screen.findByText('Switching to input 2…', { selector: '.input-switch-note' });
       const pinned = { pinned_input: 1 };
       rerender(<StreamTable rows={switchRows(pinned)} statusAt={t0 + 5_000} />);
@@ -420,7 +420,7 @@ describe('StreamTable', () => {
       rerender(<StreamTable rows={switchRows({ pinned_input: 1, active_input: 1 })} statusAt={2} />);
       expect(allRenders()).toEqual(NAMES.map((n, i) => (before[i] ?? 0) + (n === 'cam3' ? 1 : 0)));
       await user.click(within(inputCell('cam3')).getByRole('button', { name: 'Switch input of cam3' }));
-      expect(await screen.findByRole('button', { name: 'Back to automatic' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /^Back to automatic/ })).toBeInTheDocument();
     });
   });
 

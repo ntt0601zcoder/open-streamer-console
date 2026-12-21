@@ -1,4 +1,4 @@
-import { type JSX, useId } from 'react';
+import type { JSX } from 'react';
 import type { Status } from '../../api/contract';
 import { useResolved } from '../../api/queries';
 import { useCan } from '../../app/useCan';
@@ -118,6 +118,11 @@ function itemLine(st: Status, i: number): string {
   return [...words, rate].filter((w): w is string => w !== null).join(' · ');
 }
 
+/**
+ * The menu's items. Each is named by its content, both lines, with a real
+ * space between them: a name from the first line alone would not hold the
+ * label it shows (WCAG 2.5.3, axe's label-content-name-mismatch).
+ */
 function Items({
   st,
   sw,
@@ -129,7 +134,6 @@ function Items({
   close(focusToggle?: boolean): void;
   timeoutOf(i: number): number | undefined | null;
 }) {
-  const id = useId();
   const locked = sw.busy || sw.pending !== null;
   const choose = (i: number) => {
     if (locked) return;
@@ -150,17 +154,16 @@ function Items({
             type="button"
             className="dropdown-item input-switch-item"
             aria-disabled={inUse || locked ? 'true' : undefined}
-            aria-labelledby={`${id}-n${i}`}
-            aria-describedby={line === '' ? undefined : `${id}-${i}`}
             onClick={() => {
               if (!inUse) choose(i);
             }}
           >
-            <span id={`${id}-n${i}`} className="input-switch-name">{`Input ${i + 1}`}</span>
+            <span className="input-switch-name">{`Input ${i + 1}`}</span>
             {line !== '' && (
-              <span id={`${id}-${i}`} className="input-switch-line text-secondary">
-                {line}
-              </span>
+              <>
+                {' '}
+                <span className="input-switch-line text-secondary">{line}</span>
+              </>
             )}
           </button>
         );
@@ -172,17 +175,13 @@ function Items({
             type="button"
             className="dropdown-item input-switch-item"
             aria-disabled={locked ? 'true' : undefined}
-            aria-labelledby={`${id}-nauto`}
-            aria-describedby={`${id}-auto`}
             onClick={() => choose(0)}
           >
-            <span id={`${id}-nauto`} className="input-switch-name">
+            <span className="input-switch-name">
               <Icon name="refresh" />
               Back to automatic
-            </span>
-            <span id={`${id}-auto`} className="input-switch-line text-secondary">
-              Input 1 first, then failover as configured
-            </span>
+            </span>{' '}
+            <span className="input-switch-line text-secondary">Input 1 first, then failover as configured</span>
           </button>
         </>
       )}

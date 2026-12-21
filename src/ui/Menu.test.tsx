@@ -137,14 +137,16 @@ const rect = (left: number, top: number, width: number, height: number) =>
 
 /**
  * jsdom has no layout: the toggle's and the panel's boxes are stubbed, in a
- * 375×812 window. tog is the toggle's box, size the panel's.
+ * 375×812 window. tog is the toggle's box, size the panel's. The panel is
+ * measured on the viewport's foot, which is at foot: 812, or less with a
+ * horizontal scrollbar there.
  */
-function stubLayout(tog: DOMRect, size: { width: number; height: number }) {
-  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(375);
+function stubLayout(tog: DOMRect, size: { width: number; height: number }, foot = 812) {
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(375);
   vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(812);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this.classList.contains('dropdown-toggle')) return tog;
-    if (this.classList.contains('dropdown-menu')) return rect(0, 0, size.width, size.height);
+    if (this.classList.contains('dropdown-menu')) return rect(0, foot - size.height, size.width, size.height);
     return rect(0, 0, 0, 0);
   });
 }
@@ -217,7 +219,32 @@ describe('Menu placement fixed', () => {
     // upward, away from the toggle, rather than over it.
     expect(panel.style.bottom).toBe(`${812 - (760 - 2)}px`);
     expect(panel.style.top).toBe('auto');
-    expect(panel.style.maxHeight).toBe('');
+  });
+
+  it('a panel that fits may still grow only into its room, then scrolls inside', async () => {
+    const user = userEvent.setup();
+    // Upward: 760 - 2 - 8 = 750.
+    stubLayout(rect(40, 760, 32, 32), { width: 200, height: 150 });
+    const up = render(<Fixed />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.maxHeight).toBe('750px');
+    expect((panelOf() as HTMLElement).style.overflowY).toBe('auto');
+    up.unmount();
+    vi.restoreAllMocks();
+    // Downward: 812 - 8 - (132 + 2) = 670.
+    stubLayout(rect(40, 100, 32, 32), { width: 200, height: 150 });
+    render(<Fixed />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.maxHeight).toBe('670px');
+  });
+
+  it("the viewport's foot is measured, above a horizontal scrollbar", async () => {
+    const user = userEvent.setup();
+    // 15 px of scrollbar: bottom counts from 797, not from innerHeight's 812.
+    stubLayout(rect(40, 740, 32, 32), { width: 200, height: 150 }, 797);
+    render(<Fixed />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.bottom).toBe(`${797 - (740 - 2)}px`);
   });
 
   it('with no room either way it scrolls inside', async () => {
@@ -316,9 +343,10 @@ function stubClamp(boxLeft: number, boxWidth: number, w: number, vw: number) {
   });
 }
 
-function Clamped({ align }: { align?: 'start' | 'end' }) {
+function Clamped({ align, before }: { align?: 'start' | 'end'; before?: string }) {
   return (
     <>
+      {before}
       <Menu label="Switch" placement="clamped" {...(align === undefined ? {} : { align })}>
         {() => (
           <>
@@ -395,5 +423,57 @@ describe('Menu placement clamped', () => {
     });
     expect(panelOf()).not.toBeNull();
     expect((panelOf() as HTMLElement).style.left).toBe('0px');
+  });
+
+  it('is placed again when its toggle moves while it is open: the text beside it grew', async () => {
+    const user = userEvent.setup();
+    stubClamp(900, 120, 240, 1185);
+    const { rerender } = render(<Clamped before="Input 2 of 2" />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.left).toBe('0px');
+    stubClamp(1000, 120, 240, 1185);
+    rerender(<Clamped before="Input 2 of 2 · pinned" />);
+    expect((panelOf() as HTMLElement).style.left).toBe(`${937 - 1000}px`);
+  });
+
+  it('is placed again when the panel or the page changes size with no render', async () => {
+    const seen: Element[] = [];
+    let fire = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          fire = cb;
+        }
+        observe(el: Element) {
+          seen.push(el);
+        }
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const user = userEvent.setup();
+      stubClamp(900, 120, 240, 1185);
+      render(<Clamped />);
+      await user.click(switchToggle());
+      expect(seen).toEqual([panelOf(), document.documentElement]);
+      // The panel's content grew to 300 px: 1185 - 8 - 300 = 877.
+      stubClamp(900, 120, 300, 1185);
+      act(() => fire());
+      expect((panelOf() as HTMLElement).style.left).toBe(`${877 - 900}px`);
+      await user.keyboard('{Escape}');
+      expect(disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('its width does not follow its place: max-content, within the window', async () => {
+    const user = userEvent.setup();
+    stubClamp(1100, 120, 240, 1185);
+    render(<Clamped />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.width).toBe('max-content');
   });
 });
