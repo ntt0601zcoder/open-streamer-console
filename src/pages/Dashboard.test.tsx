@@ -519,7 +519,8 @@ describe('Dashboard', () => {
         `openstreamer_policy_refused_total{policy="geo-vn",reason="geoip_unavailable"} ${refused}`,
         '',
       ].join('\n');
-    serve(() => ({ statuses: [statsStatus('cam1')], metrics: geo() }));
+    let down = false;
+    serve(() => ({ statuses: [statsStatus('cam1')], metrics: down ? null : geo() }));
     const { client } = renderUi(<Dashboard />);
     expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
     // The first /metrics read is in: alone, it raises nothing.
@@ -538,5 +539,14 @@ describe('Dashboard', () => {
     await new Promise((r) => setTimeout(r, 5));
     await refetchOne(client, 'metrics');
     expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
+    // It grows again, then the reads fail: the line would go on saying "since the last read".
+    refused = 6;
+    await new Promise((r) => setTimeout(r, 5));
+    await refetchOne(client, 'metrics');
+    expect(await screen.findByRole('heading', { name: 'Needs attention (1)' })).toBeInTheDocument();
+    down = true;
+    await refetchOne(client, 'metrics');
+    expect(await screen.findByText('All streams are on air.')).toBeInTheDocument();
+    expect(cardText('Transcoders')).toEqual(['—', 'Metrics unavailable']);
   });
 });

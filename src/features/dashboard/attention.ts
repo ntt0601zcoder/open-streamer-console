@@ -166,14 +166,14 @@ function webhookItems(w: WebhooksStatus, out: [number, Attention][]) {
   }
 }
 
-/** The last two /metrics reads, parsed: now, and the one before (null on the first read). */
-export interface MetricReads {
-  now: readonly MetricFamily[];
-  before: readonly MetricFamily[] | null;
+/** Each policy's geoip_unavailable refusals (geoipRefusals) in the last two /metrics reads: now, and the one before (null on the first read). */
+export interface GeoipReads {
+  now: ReadonlyMap<string, number>;
+  before: ReadonlyMap<string, number> | null;
 }
 
-/** Each policy's geoip_unavailable refusals in one read. */
-function geoipRefusals(families: readonly MetricFamily[]): Map<string, number> {
+/** Each policy's geoip_unavailable refusals in one read, by its code. */
+export function geoipRefusals(families: readonly MetricFamily[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const s of families.find((f) => f.name === POLICY_REFUSED)?.samples ?? []) {
     const code = s.labels.policy;
@@ -190,11 +190,10 @@ function geoipRefusals(families: readonly MetricFamily[]): Map<string, number> {
  * so the line shows only while it grows. A code new since the read before
  * counts from 0; a count that went back (a server restart) says nothing.
  */
-function policyItems(m: MetricReads, out: [number, Attention][]) {
+function policyItems(m: GeoipReads, out: [number, Attention][]) {
   if (m.before === null) return;
-  const before = geoipRefusals(m.before);
-  for (const [code, n] of geoipRefusals(m.now)) {
-    const grew = n - (before.get(code) ?? 0);
+  for (const [code, n] of m.now) {
+    const grew = n - (m.before.get(code) ?? 0);
     if (!(grew > 0)) continue;
     out.push([
       TIER.load,
@@ -211,7 +210,7 @@ function policyItems(m: MetricReads, out: [number, Attention][]) {
  * What needs an operator, most severe first (R-CN15): streams with no
  * input or in backoff, failing pushes, entries that did not load and a
  * failed reload, a playback policy refusing plays for want of a GeoIP
- * database (from the last two /metrics reads), a stale config file, a
+ * database (metrics: the last two /metrics reads; null while they fail), a stale config file, a
  * certificate within CERT_WARN_DAYS of its end (or past it, or failing to
  * reload), failing webhook targets, and keys waiting for a restart. Within a tier the
  * order is the input's (statuses come sorted by name). Every server text
@@ -222,7 +221,7 @@ export function attention(s: {
   config: ConfigStatus;
   webhooks: WebhooksStatus;
   now: Date;
-  metrics?: MetricReads | null;
+  metrics?: GeoipReads | null;
 }): Attention[] {
   const out: [number, Attention][] = [];
   for (const st of s.statuses) streamItems(st, out);

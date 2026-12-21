@@ -3,7 +3,7 @@ import { Link } from 'wouter';
 import { useConfigStatus, useMetricsText, useSession, useSessions, useStatuses, useWebhooks } from '../api/queries';
 import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
-import { type Attention, attention } from '../features/dashboard/attention';
+import { type Attention, attention, geoipRefusals } from '../features/dashboard/attention';
 import {
   bitrate,
   ingestBytes,
@@ -13,7 +13,7 @@ import {
 } from '../features/dashboard/metricsCards';
 import { StatCard } from '../features/dashboard/StatCard';
 import { pushPoint } from '../features/dashboard/series';
-import { type MetricFamily, parseMetrics } from '../features/metrics/parse';
+import { parseMetrics } from '../features/metrics/parse';
 import { viewersOf } from '../features/streams/rows';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
@@ -112,8 +112,9 @@ interface StatusSeries {
 
 /**
  * The series drawn from /metrics: one point per new read; the ingest rate
- * needs the read before, and so does the policy line (families and before:
- * the parsed families of this read and of the one before).
+ * needs the read before, and so does the policy line (geoip and before:
+ * each policy's GeoIP refusals in this read and in the one before; never
+ * the parsed families, which are large on a big server).
  */
 interface MetricSeries {
   at: number;
@@ -121,8 +122,8 @@ interface MetricSeries {
   rate: number | null;
   ingest: number[];
   transcoders: number[];
-  families: MetricFamily[] | null;
-  before: MetricFamily[] | null;
+  geoip: ReadonlyMap<string, number> | null;
+  before: ReadonlyMap<string, number> | null;
 }
 
 const NO_STATUS: StatusSeries = { at: 0, running: [], viewers: [], ingest: [] };
@@ -132,7 +133,7 @@ const NO_METRICS: MetricSeries = {
   rate: null,
   ingest: [],
   transcoders: [],
-  families: null,
+  geoip: null,
   before: null,
 };
 
@@ -193,11 +194,12 @@ export function Dashboard() {
   const updatedAt = statuses.dataUpdatedAt;
   const ready = statuses.data !== undefined && config.data !== undefined && hooks.data !== undefined;
 
-  // The policy line compares the last two /metrics reads (mSeries, below).
+  // The policy line compares the last two /metrics reads (mSeries, below); while the reads fail there is none.
+  const metricsDown = metrics.error !== null;
   const [mSeries, setMSeries] = useState(NO_METRICS);
-  const metricReads = useMemo(
-    () => (mSeries.families === null ? null : { now: mSeries.families, before: mSeries.before }),
-    [mSeries.families, mSeries.before],
+  const geoipReads = useMemo(
+    () => (metricsDown || mSeries.geoip === null ? null : { now: mSeries.geoip, before: mSeries.before }),
+    [metricsDown, mSeries.geoip, mSeries.before],
   );
 
   const items = useMemo(
@@ -208,10 +210,10 @@ export function Dashboard() {
             config: config.data,
             webhooks: hooks.data,
             now: new Date(updatedAt),
-            metrics: metricReads,
+            metrics: geoipReads,
           })
         : [],
-    [ready, statuses.data, config.data, hooks.data, updatedAt, metricReads],
+    [ready, statuses.data, config.data, hooks.data, updatedAt, geoipReads],
   );
 
   const counts = useMemo(() => {
@@ -264,8 +266,8 @@ export function Dashboard() {
         rate,
         ingest: rate === null ? s.ingest : pushPoint(s.ingest, rate),
         transcoders: pushPoint(s.transcoders, ladders.running),
-        families,
-        before: s.families,
+        geoip: geoipRefusals(families),
+        before: s.geoip,
       };
     });
   }, [families, ladders, bytes, metricsAt]);
@@ -290,8 +292,7 @@ export function Dashboard() {
   const total = statuses.data?.streams.length ?? 0;
   const now = new Date(updatedAt);
 
-  // A /metrics read that fails is the two cards' trouble, not the page's: no alert.
-  const metricsDown = metrics.error !== null;
+  // A /metrics read that fails (metricsDown) is the two cards' trouble, not the page's: no alert.
   // A v2.0.1 server's status carries each input's rate: the card reads that, one point per status read.
   const ingest: Shown & { points: readonly number[] } =
     counts.ingest !== null

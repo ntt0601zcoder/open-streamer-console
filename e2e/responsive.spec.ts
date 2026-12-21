@@ -814,3 +814,18 @@ for (const width of [375, 1200, 1440, 1920]) {
     expect(bad).toEqual([]);
   });
 }
+
+/** The longest group prefix (groups.ts) must read whole in the filter box a group's button fills. */
+for (const width of [375, 1440]) {
+  test(`${width} px: the metrics filter shows a whole group prefix`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await go(page, '/metrics');
+    const filter = page.getByLabel('Name starts with');
+    for (const prefix of ['openstreamer_stream_input_', 'openstreamer_play_refused_']) {
+      await filter.fill(prefix);
+      const over = await filter.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(over, `${prefix} is cut in the filter box`).toBeLessThanOrEqual(0);
+    }
+    await fits(page, `the Metrics page at ${width} px`);
+  });
+}
