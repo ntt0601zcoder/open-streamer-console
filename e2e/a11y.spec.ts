@@ -416,6 +416,36 @@ for (const pg of PAGES) {
   });
 }
 
+test('a quiet button reads hovered and focused by keyboard', async ({ page }) => {
+  await go(page, '/streams');
+  const row = page.getByRole('table', { name: 'Streams' }).locator(`tr[data-name="${streams.open()}"]`);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  const button = page.locator('.btn--quiet').first();
+  /** Its contrast, by axe, once its colours have stopped moving; it must have been judged, not skipped. */
+  const reads = async (what: string) => {
+    await button.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const { violations, passes } = await new AxeBuilder({ page })
+      .include('.btn--quiet')
+      .withRules(['color-contrast'])
+      .analyze();
+    expect(
+      violations.flatMap((v) => v.nodes.map((n) => n.failureSummary)),
+      `a quiet button, ${what}`,
+    ).toEqual([]);
+    expect(passes.length, `axe judged a quiet button, ${what}`).toBeGreaterThan(0);
+  };
+  const resting = await button.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await button.hover();
+  await expect(button).not.toHaveCSS('background-color', resting);
+  await reads('hovered');
+  await page.mouse.move(0, 0);
+  await expect(button).toHaveCSS('background-color', resting);
+  await page.keyboard.press('Tab');
+  await button.focus();
+  expect(await button.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  await reads('focused');
+});
+
 test.describe('signed out', () => {
   test.use({ who: 'none' });
 

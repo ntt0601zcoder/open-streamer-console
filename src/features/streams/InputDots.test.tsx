@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { status } from '../../test/streams';
 import { inputStat, statsStatus } from '../../test/v201';
-import { dotTitle, InputDots } from './InputDots';
+import { dotTitle, InputDots, inputWords } from './InputDots';
 
 const NOW = new Date('2026-12-20T10:00:00Z');
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -62,6 +62,21 @@ describe('InputDots', () => {
     expect(dots(container).map((d) => d.dataset.state)).toEqual([...states]);
     expect(dots(container).map((d) => d.hasAttribute('data-failed'))).toEqual([false, false, false, true, false]);
     expect(dots(container)[0]?.title).toMatch(/^Input 1 \(in use\)\nActive/);
+  });
+
+  it('with statistics the words count the retrying inputs, as the dots draw them', () => {
+    const st = statsStatus('cam1', {
+      inputs: ['rtmp://a', 'rtmp://b', 'rtmp://c'],
+      active_input: -1,
+      input_stats: [inputStat(0, { state: 'backoff' }), inputStat(1, { state: 'backoff' }), inputStat(2)],
+    });
+    const { container } = render(<InputDots status={st} failed={[2]} />);
+    expect(dots(container).filter((d) => d.hasAttribute('data-failed'))).toHaveLength(2);
+    expect(container.querySelector('.input-words')).toHaveTextContent('No input in use · 2 of 3 failed');
+    // An older server's status has the memory only (health.ts).
+    expect(inputWords(status('cam1', { inputs: ['a', 'b', 'c'], active_input: -1 }), [2, 9])).toBe(
+      'No input in use · 1 of 3 failed',
+    );
   });
 
   it("a v2.0.0 status keeps today's titles", () => {

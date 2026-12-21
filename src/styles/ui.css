@@ -18,6 +18,17 @@
   --tblr-btn-color: var(--tblr-secondary-color);
 }
 
+/* Hovered, focused or pressed, Tabler fills a ghost with its mid grey under
+   white text: about 2.4:1 in the dark theme. A quiet action stays quiet: the
+   body text on Tabler's own hover tint. */
+.btn-ghost-secondary {
+  --tblr-btn-hover-color: var(--tblr-body-color);
+  --tblr-btn-hover-bg: var(--tblr-fill-secondary);
+  --tblr-btn-hover-border-color: transparent;
+  --tblr-btn-active-color: var(--tblr-body-color);
+  --tblr-btn-active-bg: var(--tblr-fill-primary);
+}
+
 /* Tabler's red under white text is about 4.4:1; the console's tally red is
    AA in both themes, with dark text on the light red of the dark theme. */
 .btn--danger {

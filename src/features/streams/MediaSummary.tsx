@@ -9,12 +9,15 @@ import { formatKbps, ingestKbps, qualityOf, renditionLine, trackLine } from './s
  * and, with a ladder, the active input's rate against the sum of the rungs'.
  * The quality badge names the tallest source video. Rendered only for a
  * status with input_stats (hasStats): a v2.0.0 status keeps the chips.
+ * While the generation is measuring (its first 10 s) the in-and-out line
+ * waits until both sides have a rate, as the Ingest figure says Measuring….
  */
-export function MediaSummary({ status }: { status: Status }): JSX.Element {
+export function MediaSummary({ status, measuring }: { status: Status; measuring: boolean }): JSX.Element {
   const quality = qualityOf(status.tracks);
   const ladder = status.renditions ?? [];
   const inKbps = ingestKbps(status);
   const outKbps = ladder.reduce((sum, r) => sum + r.bitrate_kbps, 0);
+  const flow = ladder.length > 0 && inKbps !== null && (!measuring || (inKbps > 0 && outKbps > 0));
   return (
     <div className="media-summary">
       <section>
@@ -56,9 +59,7 @@ export function MediaSummary({ status }: { status: Status }): JSX.Element {
           </ul>
         )}
       </section>
-      {ladder.length > 0 && inKbps !== null && (
-        <p className="media-flow">{`${formatKbps(inKbps)} in → ${formatKbps(outKbps)} out`}</p>
-      )}
+      {flow && <p className="media-flow">{`${formatKbps(inKbps)} in → ${formatKbps(outKbps)} out`}</p>}
     </div>
   );
 }

@@ -295,6 +295,9 @@ It works only with a v2 server that answers `GET /api/v1/me`.
   chunk, and still drops a feed after 45 s of silence. After a reset, the
   next reconnect no longer sends the stale resume point, so it brings no
   second reset.
+- **No blank page at the start.** An address that changed while the page
+  loaded, with nobody signed in, could leave it blank until a reload; it
+  now always goes to the sign-in.
 - **Rescued drafts.** Edits kept after an expired or idle sign-out are
   dropped after an hour, or when the same user signs in and lands on
   another page.

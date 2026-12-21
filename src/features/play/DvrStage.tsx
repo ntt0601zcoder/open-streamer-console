@@ -18,6 +18,7 @@ import {
 } from './dvrWindow';
 import { Player } from './Player';
 import { dvrUrl, type Endpoints } from './urls';
+import type { PlaybackPolicy } from './usePlaybackPolicy';
 
 /** The bar's clock: how often the window's end follows now while recording. */
 const NOW_MS = 5_000;
@@ -49,9 +50,8 @@ export function DvrStage(p: {
   resumeAt?: number | null;
   onPlayhead?(ms: number): void;
   onGoLive?(): void;
-  /** The player's: the server refused the recording, and what to say of it (usePlaybackPolicy). */
-  onRefused?(): void;
-  refusal?: string | undefined;
+  /** The stream's playback policy: it hears the player, and says why a play was refused. */
+  policy: PlaybackPolicy;
 }): JSX.Element {
   const { name, as, needsToken, token, host, endpoints, pageHttps } = p;
   const now = useNow(NOW_MS);
@@ -191,8 +191,10 @@ export function DvrStage(p: {
         startMs={play.from * 1000}
         onTime={onTime}
         onEnded={ended}
-        onRefused={p.onRefused}
-        refusal={p.refusal}
+        onStart={p.policy.onStart}
+        onPlaying={p.policy.onPlaying}
+        onRefused={p.policy.onRefused}
+        refusal={p.policy.refusal}
         overlay={
           caughtUp && (
             <div className="dvr-caught-up-layer">

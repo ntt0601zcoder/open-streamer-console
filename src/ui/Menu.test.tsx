@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -308,6 +308,46 @@ describe('Menu placement fixed', () => {
     });
     expect(panelOf()).toBeNull();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('the open panel follows a toggle that moves with no render of the menu, and closes when it leaves the window', async () => {
+    const user = userEvent.setup();
+    const size = { width: 200, height: 150 };
+    stubLayout(rect(40, 100, 32, 32), size);
+    render(<Fixed />);
+    await user.click(switchToggle());
+    expect((panelOf() as HTMLElement).style.left).toBe('40px');
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'One' })).toHaveFocus();
+    // A status read put "pinned" beside it.
+    stubLayout(rect(70, 100, 32, 32), size);
+    await waitFor(() => expect((panelOf() as HTMLElement).style.left).toBe('70px'));
+    // The table was sorted again: its row is now at the window's foot, where the panel opens upward.
+    stubLayout(rect(70, 760, 32, 32), size);
+    await waitFor(() => expect(panelOf()).toHaveAttribute('data-placement', 'top'));
+    expect((panelOf() as HTMLElement).style.bottom).toBe(`${812 - (760 - 2)}px`);
+    expect((panelOf() as HTMLElement).style.visibility).toBe('');
+    expect(screen.getByRole('button', { name: 'One' })).toHaveFocus();
+    // Its row went below the window: closed, as a scroll closes it.
+    stubLayout(rect(70, 900, 32, 32), size);
+    await waitFor(() => expect(panelOf()).toBeNull());
+    expect(switchToggle()).toHaveFocus();
+  });
+
+  it('a panel placed again is measured whole, past the room it had', async () => {
+    const user = userEvent.setup();
+    stubLayout(rect(40, 740, 32, 32), { width: 200, height: 150 });
+    render(<Fixed />);
+    await user.click(switchToggle());
+    const panel = panelOf() as HTMLElement;
+    // Its box is cut to 150 px, its content is 700.
+    vi.spyOn(panel, 'scrollHeight', 'get').mockReturnValue(700);
+    stubLayout(rect(40, 300, 32, 32), { width: 200, height: 150 });
+    // Under the toggle there are 470 px, above it 290: below, scrolling inside.
+    await waitFor(() => expect(panel).toHaveAttribute('data-placement', 'bottom'));
+    stubLayout(rect(40, 420, 32, 32), { width: 200, height: 150 });
+    // 350 px below would hold the box but not its content; 410 above is more.
+    await waitFor(() => expect(panel).toHaveAttribute('data-placement', 'top'));
   });
 
   it('a scroll or resize close hands focus back to the toggle', async () => {

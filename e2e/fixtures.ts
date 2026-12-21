@@ -113,6 +113,8 @@ export async function signIn(
   await page.goto(url);
   const slate = page.locator('.slate-username');
   await expect(async () => {
+    // A sign-in slower than one try's wait still signs in: the form is gone, and there is nothing to fill.
+    if (await slate.isVisible()) return;
     await fillSignIn(page, c);
     const error = page.locator('.login-form .banner[data-tone="error"]');
     await expect(slate.or(error)).toBeVisible({ timeout: 30_000 });

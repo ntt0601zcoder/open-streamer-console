@@ -202,9 +202,17 @@ export const useWebhooks = (o?: ReadOptions) => useApi<Webhooks>(['webhooks'], '
  * is hidden.
  */
 export const useMetricsText = (o?: { refetchInterval?: number | false }) => useApi<string>(['metrics'], '/metrics', o);
-/** Every playback policy, secrets masked; enabled false only watches what another read brings. */
-export const usePolicies = (o?: ReadOptions & { enabled?: boolean }) =>
-  useApi<PolicyList>(['policies'], '/api/v1/policies', o);
+/**
+ * Every playback policy, secrets masked; enabled false only watches what
+ * another read brings. A route the server lacks is noted in lacksPolicies,
+ * whoever reads it first, so useV201 knows it from its first mount.
+ */
+export function usePolicies(o?: ReadOptions & { enabled?: boolean }): UseQueryResult<PolicyList> {
+  const s = useSession();
+  const r = useApi<PolicyList>(['policies'], '/api/v1/policies', o);
+  if (s !== null && routeMissing(r.error)) lacksPolicies.add(memoKey(s));
+  return r;
+}
 export const usePolicy = (code: string) =>
   useVersioned<Policy>(['policy', code], `/api/v1/policies/${seg(code)}`, { enabled: code !== '' });
 export const usePolicyStatus = (code: string, o?: ReadOptions) =>
@@ -274,10 +282,7 @@ const memoKey = (s: Session) => JSON.stringify(keyOf(s, []));
  */
 export function useV201(st?: Status): boolean {
   const s = useSession();
-  const key = s === null ? null : memoKey(s);
-  const known = key !== null && lacksPolicies.has(key);
-  const policies = useApi<PolicyList>(['policies'], '/api/v1/policies', { enabled: !known });
-  const missing = routeMissing(policies.error);
-  if (missing && key !== null) lacksPolicies.add(key);
+  const known = s !== null && lacksPolicies.has(memoKey(s));
+  const missing = routeMissing(usePolicies({ enabled: !known }).error);
   return typeof st?.pinned_input === 'number' || !(known || missing);
 }

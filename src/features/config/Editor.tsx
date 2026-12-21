@@ -89,12 +89,12 @@ const FILE_OPENED = 'The file is in the editor. Nothing is sent until you save a
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 /** A size and the limit, in exact bytes when both would read the same (4.0 MiB and 4.0 MiB). */
-function tooBig(what: string, n: number): string {
+function tooBig(what: string, n: number, limit: number): string {
   let size = formatBytes(n);
-  let max = formatBytes(MAX_CONFIG_BYTES);
+  let max = formatBytes(limit);
   if (size === max) {
     size = `${n.toLocaleString('en-US')} bytes`;
-    max = `${MAX_CONFIG_BYTES.toLocaleString('en-US')} bytes`;
+    max = `${limit.toLocaleString('en-US')} bytes`;
   }
   return `${what} is ${size}, and the server takes at most ${max}.`;
 }
@@ -139,8 +139,11 @@ interface Jump {
  *   after a confirm that names the edits it loses.
  * - 422 and 400: back to the editor with the server's errors, redacted
  *   again, each with a jump to its line or entry, and those lines marked.
+ *
+ * maxBytes is the server's size limit; only a test lowers it, as a draft of
+ * 4 MiB takes the editor many seconds to lay out.
  */
-export function ConfigEditor() {
+export function ConfigEditor({ maxBytes = MAX_CONFIG_BYTES }: { maxBytes?: number }) {
   const toast = useToast();
   const status = useConfigStatus();
   const streamList = useStreams();
@@ -298,8 +301,8 @@ export function ConfigEditor() {
       return;
     }
     const n = bytesOf(draft);
-    if (n > MAX_CONFIG_BYTES) {
-      setCheckError(tooBig('The config', n));
+    if (n > maxBytes) {
+      setCheckError(tooBig('The config', n, maxBytes));
       return;
     }
     setCheckError(null);
@@ -323,8 +326,8 @@ export function ConfigEditor() {
   const openFile = async (file: File | undefined) => {
     if (fileInput.current !== null) fileInput.current.value = '';
     if (file === undefined) return;
-    if (file.size > MAX_CONFIG_BYTES) {
-      setCheckError(tooBig('The file', file.size));
+    if (file.size > maxBytes) {
+      setCheckError(tooBig('The file', file.size, maxBytes));
       return;
     }
     let text: string;

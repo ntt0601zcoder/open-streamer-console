@@ -8,6 +8,7 @@ import { readPrefs, writePrefs } from '../lib/prefs';
 import { hangUntilAborted, json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { status, streamList } from '../test/streams';
+import { inputStat, statsStatus } from '../test/v201';
 import { Streams } from './Streams';
 
 afterEach(() => {
@@ -49,6 +50,29 @@ describe('Streams', () => {
     expect(screen.getByRole('link', { name: 'cam2' }).closest('tr')).toHaveTextContent('disabled');
     expect(screen.getByRole('link', { name: 'cam1' }).closest('tr')).toHaveTextContent('4');
     expect(calls.map((c) => new URL(c.url).pathname).sort()).toEqual(['/api/v1/status', '/api/v1/streams', '/metrics']);
+  });
+
+  it('a stream that just started says Measuring… in both views, not an amber dash', async () => {
+    await signInAs('viewer');
+    mockFetch((url) => {
+      if (url.endsWith('/api/v1/streams')) return json(200, streamList([{ name: 'cam1' }]));
+      if (url.endsWith('/api/v1/status'))
+        return json(200, {
+          streams: [
+            statsStatus('cam1', {
+              since: new Date(Date.now() - 3_000).toISOString(),
+              input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 0 })],
+            }),
+          ],
+        });
+      return json(404, { error: { code: 'not_found', message: 'no' } });
+    });
+    for (const path of ['/streams', '/streams?view=grid']) {
+      const { unmount } = renderUi(<Streams />, { path });
+      expect(await screen.findByText('Measuring…', { selector: '.input-rate' })).toBeInTheDocument();
+      expect(document.querySelector('.input-rate--none')).toBeNull();
+      unmount();
+    }
   });
 
   it('a page header, and New stream for editors only', async () => {

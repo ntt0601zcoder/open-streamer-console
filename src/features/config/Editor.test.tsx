@@ -223,28 +223,32 @@ describe('ConfigEditor', () => {
     expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
   });
 
-  it("a draft over the server's 4 MiB is not saved: the check says why, and an edit clears it", async () => {
+  it("a draft over the server's limit is not saved: the check says why, and an edit clears it", async () => {
     const { calls } = serve(server());
     const user = userEvent.setup();
-    renderUi(<ConfigEditor />);
+    // A draft of 4 MiB takes CodeMirror many seconds; the server's own limit is pinned by the file test below.
+    const max = new TextEncoder().encode(EXAMPLE_CONFIG).length + 100;
+    renderUi(<ConfigEditor maxBytes={max} />);
     const v = await editor();
-    // 80-character lines, as a real file has: CodeMirror lays them out fast (one 4 MiB line is slow).
-    const line = `# ${'x'.repeat(77)}\n`;
-    const draft = `${EXAMPLE_CONFIG}${line.repeat(Math.ceil(MAX_CONFIG_BYTES / line.length))}`;
-    const n = new TextEncoder().encode(draft).length;
-    setText(v, draft);
+    const text = (over: number) => `${EXAMPLE_CONFIG}#${'é'.repeat(49)}${'x'.repeat(over)}\n`;
+    // At the limit, counted in bytes and not in characters, it goes on to the review.
+    setText(v, text(0));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Back to edit' }));
+    setText(v, text(1));
+    const n = max + 1;
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const alert = screen.getByRole('alert');
-    // Both round to 4.0 MiB, so the check gives the exact bytes.
+    // Both round to the same size, so the check gives the exact bytes.
     expect(alert).toHaveTextContent(
-      `Not saved: The config is ${n.toLocaleString('en-US')} bytes, and the server takes at most 4,194,304 bytes.`,
+      `Not saved: The config is ${n.toLocaleString('en-US')} bytes, and the server takes at most ${max.toLocaleString('en-US')} bytes.`,
     );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(puts(calls)).toHaveLength(0);
     setText(v, EDITED);
     expect(screen.queryByRole('alert')).toBeNull();
-    // Under a full parallel run, 52,000 lines can take CodeMirror past the default 15 s.
-  }, 30_000);
+  });
 
   it('apply 412 keeps the edit and offers reload and merge', async () => {
     const s = server();

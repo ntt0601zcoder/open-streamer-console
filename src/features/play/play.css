@@ -413,7 +413,8 @@
     display: none;
   }
   /* A policy's refusal is long: the box sits over the bar with Retry beside
-     the title, and a text that still doesn't fit scrolls inside it. */
+     the title, and a text that still doesn't fit scrolls inside it. The bar
+     is 4 rem at most, and the DVR one 4.5. */
   .player-trouble--failed {
     inset: var(--space-1) var(--space-2) auto;
     grid-template-columns: 1fr auto;
@@ -421,11 +422,14 @@
     justify-items: start;
     width: auto;
     max-width: none;
-    max-height: calc(100% - 4.75rem);
+    max-height: calc(100% - 4.25rem);
     padding-block: var(--space-1);
     overflow-y: auto;
     text-align: start;
     transform: none;
+  }
+  .player-stage--dvr .player-trouble--failed {
+    max-height: calc(100% - 4.75rem);
   }
   .player-stage--dvr .player-bar {
     padding-top: var(--space-3);
@@ -444,6 +448,16 @@
     gap: var(--space-1);
     padding: var(--space-2) var(--space-3);
     font-size: 0.8125rem;
+  }
+}
+
+/* On the smallest phones a 16:9 stage leaves a refusal two lines: while it
+   shows, the stage is taller. A height, not a min-height, which the ratio
+   would turn into a width past the screen. */
+@media (max-width: 359.98px) {
+  .player-stage:has(> .player-trouble--failed) {
+    aspect-ratio: auto;
+    height: 11.5rem;
   }
 }
 

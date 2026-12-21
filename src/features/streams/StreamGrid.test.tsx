@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { writePrefs } from '../../lib/prefs';
-import { json, mockFetch } from '../../test/http';
+import { hangUntilAborted, json, mockFetch } from '../../test/http';
 import { engines, lacking, resetEngines, running, stubMse } from '../../test/players';
 import { policyServer, refusal } from '../../test/policyServer';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
 import { inputStat, policy, policyStatus, renditionStat, statsStatus } from '../../test/v201';
-import { CAN_HOVER, REDUCED_MOTION } from './preview';
+import { CAN_HOVER, REDUCED_MOTION, UNKNOWN_POLICIES } from './preview';
 import { RowThumb } from './RowThumb';
 import type { StreamRow } from './rows';
 import { buildRows } from './rows';
@@ -396,14 +396,31 @@ describe('StreamGrid', () => {
       renderUi(<StreamGrid rows={statsRows()} />);
       const c = card('cam1');
       const rate = c.querySelector('.input-rate') as HTMLElement;
-      expect(rate).toHaveTextContent(/^4\.5 Mbit\/s$/);
+      expect(rate).toHaveTextContent(/^Ingest 4\.5 Mbit\/s$/);
       // Under the state line.
       const state = c.querySelector('.stream-card-state') as HTMLElement;
       expect(state.compareDocumentPosition(rate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(within(c).getByText('FHD', { selector: '.badge' })).toHaveAttribute('title', '1920×1080');
       expect(within(c).getByText('1 rendition', { selector: '.badge' })).toHaveAttribute('title', '720p');
       const chips = [...c.querySelectorAll('.stream-card-chips .badge')].map((b) => b.textContent);
-      expect(chips.slice(0, 4)).toEqual(['HLS', 'HTTP-TS', 'FHD', '1 rendition']);
+      expect(chips.slice(0, 4)).toEqual(['HLS', 'HTTP-TS', 'FHD (1920×1080)', '1 rendition (720p)']);
+    });
+
+    it('a card in its first 10 s says Measuring…, not an amber dash', async () => {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      mockFetch(() => json(404, {}));
+      const { rerender } = renderUi(<StreamGrid rows={statsRows(0, 5_000)} />);
+      expect(card('cam2').querySelector('.input-rate')).toHaveTextContent(/^Measuring…$/);
+      expect(card('cam2').querySelector('.input-rate--none')).toBeNull();
+      rerender(<StreamGrid rows={statsRows(0, 12_000)} />);
+      expect(card('cam2').querySelector('.input-rate--none')).not.toBeNull();
+    });
+
+    it('a status with renditions but no statistics has no empty row of chips', async () => {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      mockFetch(() => json(404, {}));
+      renderUi(<StreamGrid rows={rows(status('cam1', { outputs: {}, renditions: [renditionStat('720p')] }))} />);
+      expect(card('cam1').querySelector('.stream-card-chips')).toBeNull();
     });
 
     it("an older server's card shows neither", async () => {
@@ -493,6 +510,10 @@ describe('StreamGrid', () => {
           'Its playback policy geo decides who may play: open the stream to play it.',
         ),
       );
+      // The reason is there without a hover too.
+      expect(card('geo1')).toHaveTextContent(
+        'No preview: policy (Its playback policy geo decides who may play: open the stream to play it.)',
+      );
       const before = mediaCalls(st).length;
       const user = userEvent.setup();
       await user.hover(card('geo1'));
@@ -506,12 +527,33 @@ describe('StreamGrid', () => {
     it('while the policies are unread, a card has no preview and no badge', async () => {
       pointer({ hover: false });
       await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
-      const { calls } = mockFetch(() => refusal(500, 'internal', 'no'));
+      const { calls } = mockFetch((_url, init) => hangUntilAborted(init));
       renderUi(<StreamGrid rows={rows(open('cam1'))} />);
       await waitFor(() => expect(calls.some((c) => c.url.endsWith('/api/v1/policies'))).toBe(true));
       await act(() => new Promise((r) => setTimeout(r, 50)));
       expect(within(card('cam1')).queryByRole('button', { name: /Preview/ })).toBeNull();
       expect(within(card('cam1')).queryByText(/No preview|Needs a token/)).toBeNull();
+    });
+
+    it('once the policies read has failed, each card says why it has no preview, also while it is read again', async () => {
+      pointer({ hover: false });
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      let hang = false;
+      mockFetch((url, init) =>
+        hang && url.endsWith('/api/v1/policies') ? hangUntilAborted(init) : refusal(500, 'internal', 'no'),
+      );
+      const { client } = renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+      const badge = await within(card('cam1')).findByText(
+        'No preview: policy',
+        { selector: '.badge' },
+        { timeout: 5_000 },
+      );
+      expect(badge).toHaveAttribute('title', UNKNOWN_POLICIES);
+      hang = true;
+      act(() => void client.refetchQueries({ predicate: (q) => q.queryKey.at(-1) === 'policies' }));
+      await waitFor(() => expect(client.isFetching({ predicate: (q) => q.queryKey.at(-1) === 'policies' })).toBe(1));
+      expect(within(card('cam1')).getByText('No preview: policy')).toBeInTheDocument();
+      expect(within(card('cam1')).queryByRole('button', { name: /Preview/ })).toBeNull();
     });
 
     it('a new skip object with the same skip re-renders no card, a changed skip re-renders that card', async () => {

@@ -1,7 +1,8 @@
 import { type ReactNode, useLayoutEffect } from 'react';
-import { useLocation, useSearch } from 'wouter';
+import { useLocation } from 'wouter';
 import { useSession } from '../api/queries';
 import type { Role } from '../api/session';
+import { splitHash } from './hashLocation';
 import { keepRoute, keptRouteFor } from './kept';
 import { allowed, landingFor } from './routes';
 
@@ -14,14 +15,26 @@ export function Go({ to }: { to: string }) {
   return null;
 }
 
-/** Signed out: keeps the current route, its hash query too, and goes to /login (R-CN7). */
+/**
+ * Signed out: keeps the current route, its hash query too, and goes to
+ * /login (R-CN7). It listens to the hash itself: on the first render the
+ * router's hooks subscribe only after this effect, and an address that
+ * changes back in between (a link right after a load) would look
+ * unchanged to them and leave a blank page.
+ */
 export function ToLogin() {
-  const [location, navigate] = useLocation();
-  const search = useSearch();
+  const [, navigate] = useLocation();
   useLayoutEffect(() => {
-    keepRoute(search === '' ? location : `${location}?${search}`);
-    navigate('/login', { replace: true });
-  }, [location, search, navigate]);
+    const go = () => {
+      const [path, query] = splitHash(location.hash);
+      if (path === '/login') return;
+      keepRoute(query === '' ? path : `${path}?${query}`);
+      navigate('/login', { replace: true });
+    };
+    go();
+    addEventListener('hashchange', go);
+    return () => removeEventListener('hashchange', go);
+  }, [navigate]);
   return null;
 }
 

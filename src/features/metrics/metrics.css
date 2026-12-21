@@ -62,7 +62,9 @@
 }
 
 .mx-toolbar .mx-filter {
-  width: 24ch;
+  /* The longest group prefix, openstreamer_play_refused_, is 26 characters; the rest is the padding. */
+  width: calc(28ch + 1.5rem);
+  max-width: 100%;
 }
 
 /* The family groups: Tabler's segmented control of toggle buttons; the

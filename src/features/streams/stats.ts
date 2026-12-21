@@ -18,6 +18,11 @@ export function hasStats(st: Status | undefined): st is Status & { input_stats: 
   return Array.isArray(st?.input_stats);
 }
 
+/** st's running ladder; [] without one, and without stats (LadderChip shows none then, so no row is made for it). */
+export function ladderOf(st: Status | undefined): readonly RenditionStat[] {
+  return hasStats(st) ? (st.renditions ?? []) : [];
+}
+
 /** Whether st carries pinned_input, so the server takes a manual input switch. */
 export function canSwitch(st: Status | undefined): boolean {
   return typeof st?.pinned_input === 'number';

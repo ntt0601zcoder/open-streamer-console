@@ -37,8 +37,9 @@ import {
 import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
 import { OUTPUT_LABEL, type StreamRow } from './rows';
-import { IngestRate, LadderChip, QualityChip } from './StatChips';
+import { IngestRate, LadderChip, QualityChip, TitledChip } from './StatChips';
 import { sameRow } from './same';
+import { ladderOf } from './stats';
 import { usePolicyStreams } from './usePolicyStreams';
 
 /** How long the pointer rests on a card before it plays: a pass across the grid starts nothing. */
@@ -199,7 +200,7 @@ const StreamCard = memo(
             locked ||
             skip !== null ||
             tracks.length > 0 ||
-            (r.status?.renditions?.length ?? 0) > 0) && (
+            ladderOf(r.status).length > 0) && (
             <div className="st-chips stream-card-chips">
               {r.outputs.map((o) => (
                 <span key={o} className="badge os-chip">
@@ -215,17 +216,11 @@ const StreamCard = memo(
                   Needs a token
                 </span>
               )}
-              {skip?.skip === 'policy' && (
-                <span className="badge os-chip" title={skip.title}>
-                  <Icon name="policy" />
-                  No preview: policy
-                </span>
-              )}
-              {skip?.skip === 'codec' && (
-                <span className="badge os-chip" title={skip.title}>
-                  <Icon name="info" />
-                  Can't play here
-                </span>
+              {skip?.title !== undefined && (
+                <TitledChip title={skip.title}>
+                  <Icon name={skip.skip === 'policy' ? 'policy' : 'info'} />
+                  {skip.skip === 'policy' ? 'No preview: policy' : "Can't play here"}
+                </TitledChip>
               )}
               {tracks.map((t) => (
                 <span key={`t${t.track}`} className="badge os-chip text-secondary">
@@ -346,7 +341,9 @@ export function StreamGrid({ rows }: { rows: StreamRow[] }): JSX.Element {
   const onStop = useCallback((name: string) => setPreviewing((p) => (p === name ? null : p)), []);
   const policies = usePolicyStreams();
   // Until the list of policies answers there may be none: no card plays, and none blames a policy.
-  const listed = usePolicies({ enabled: false }).data !== undefined;
+  // A read that failed (counted, since each new try clears its error) makes every card say why.
+  const list = usePolicies({ enabled: false });
+  const listed = list.data !== undefined || list.errorUpdateCount > 0;
   const where =
     session === null || (policies === null && !listed)
       ? null

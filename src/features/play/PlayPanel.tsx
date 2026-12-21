@@ -132,9 +132,14 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
           presentation,
         })
       : null;
-  // Said above the stage only when the stage does not say it already.
+  // Said above the stage only when the stage does not say it already; over a recording that plays,
+  // with the name it is about: the DVR tab plays every rung, whatever Play as says.
   const engineNote =
-    list.length > 0 && !list.some((p) => p.kind === 'live') && engineText !== dvrBlocked ? engineText : null;
+    engineText === null || list.length === 0 || list.some((p) => p.kind === 'live') || engineText === dvrBlocked
+      ? null
+      : current?.kind === 'dvr' && dvrBlocked === null
+        ? `${as} live: ${engineText}`
+        : engineText;
   // Go live, from a caught-up DVR tab: the default of the live tabs, when there is one.
   const goLive = defaultProtocol(list.filter((p) => p.kind === 'live'));
 
@@ -172,8 +177,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
               host={host}
               endpoints={endpoints}
               pageHttps={pageHttps}
-              onRefused={policy.onRefused}
-              refusal={policy.refusal}
+              policy={policy}
               resumeAt={dvrPlayhead.current}
               onPlayhead={(ms) => {
                 dvrPlayhead.current = ms;
@@ -201,6 +205,8 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
             bar="live"
             autoStart={token.state === 'open' ? autoplay : true}
             restartKey={cameUp}
+            onStart={policy.onStart}
+            onPlaying={policy.onPlaying}
             onRefused={policy.onRefused}
             refusal={policy.refusal}
           />

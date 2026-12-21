@@ -1,5 +1,8 @@
-import { VodBrowser } from '../features/vod/Browser';
+import { lazy, Suspense } from 'react';
 import { PageHeader } from '../ui/PageHeader';
+
+// The browser and its uploads load only when this page opens (R-CN14's budget).
+const VodBrowser = lazy(() => import('../features/vod/Browser').then((m) => ({ default: m.VodBrowser })));
 
 /** A route parameter as written: the hash may hold it percent-encoded. A VOD path never holds '%', so decoding is safe. */
 function decoded(s: string): string {
@@ -24,7 +27,15 @@ export function Vod({ mount, path }: { mount?: string; path?: string }) {
           an input, looped, written as mount://path.
         </p>
       </PageHeader>
-      {mount === undefined ? <VodBrowser /> : <VodBrowser mount={decoded(mount)} dir={dir} />}
+      <Suspense
+        fallback={
+          <p className="page-note" aria-busy="true">
+            Loading the library…
+          </p>
+        }
+      >
+        {mount === undefined ? <VodBrowser /> : <VodBrowser mount={decoded(mount)} dir={dir} />}
+      </Suspense>
     </section>
   );
 }

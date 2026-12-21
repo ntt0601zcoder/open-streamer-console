@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { configStatus, status, webhooks } from '../../test/streams';
 import { parseMetrics } from '../metrics/parse';
-import { attention, CERT_WARN_DAYS, pushFailing } from './attention';
+import { attention, CERT_WARN_DAYS, geoipRefusals, pushFailing } from './attention';
 
 const NOW = new Date('2026-12-07T12:00:00Z');
 const DAY = 86_400_000;
@@ -358,15 +358,17 @@ describe('attention', () => {
   });
 
   describe('the GeoIP policy line', () => {
-    /** An exposition of openstreamer_policy_refused_total with one sample per [policy, reason, count]. */
+    /** geoipRefusals of an exposition of openstreamer_policy_refused_total with one sample per [policy, reason, count]. */
     const refused = (...rows: [string, string, number][]) =>
-      parseMetrics(
-        [
-          '# HELP openstreamer_policy_refused_total Play requests a policy refused, by reason.',
-          '# TYPE openstreamer_policy_refused_total counter',
-          ...rows.map(([p, r, n]) => `openstreamer_policy_refused_total{policy="${p}",reason="${r}"} ${n}`),
-          '',
-        ].join('\n'),
+      geoipRefusals(
+        parseMetrics(
+          [
+            '# HELP openstreamer_policy_refused_total Play requests a policy refused, by reason.',
+            '# TYPE openstreamer_policy_refused_total counter',
+            ...rows.map(([p, r, n]) => `openstreamer_policy_refused_total{policy="${p}",reason="${r}"} ${n}`),
+            '',
+          ].join('\n'),
+        ),
       );
     const line = {
       kind: 'policy',
@@ -470,7 +472,7 @@ describe('attention', () => {
     it("a policy's link escapes its code", () => {
       const [item] = attention({
         ...quietStreams,
-        metrics: { before: [], now: refused(['a b', 'geoip_unavailable', 1]) },
+        metrics: { before: new Map(), now: refused(['a b', 'geoip_unavailable', 1]) },
       });
       expect(item?.href).toBe('/policies/a%20b');
     });
