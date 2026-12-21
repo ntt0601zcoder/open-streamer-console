@@ -9,6 +9,7 @@ import { Events } from '../pages/Events';
 import { Metrics } from '../pages/Metrics';
 import { Policies } from '../pages/Policies';
 import { PolicyDetail } from '../pages/PolicyDetail';
+import { PolicyEdit } from '../pages/PolicyEdit';
 import { Sessions } from '../pages/Sessions';
 import { StreamDetail } from '../pages/StreamDetail';
 import { StreamEdit } from '../pages/StreamEdit';
@@ -63,11 +64,18 @@ export const ROUTES: readonly RouteDef[] = [
   },
   { path: '/tokens', roles: ['editor', 'token'], title: () => 'Tokens', render: () => <Tokens /> },
   { path: '/policies', roles: VE, title: () => 'Playback policies', render: () => <Policies /> },
+  { path: '/policies/new', roles: ['editor'], title: () => 'New policy', render: () => <PolicyEdit key="new" /> },
   {
     path: '/policies/:code',
     roles: VE,
     title: (p) => req(p, 'code'),
     render: (p) => <PolicyDetail key={req(p, 'code')} code={req(p, 'code')} />,
+  },
+  {
+    path: '/policies/:code/edit',
+    roles: ['editor'],
+    title: (p) => `Edit ${req(p, 'code')}`,
+    render: (p) => <PolicyEdit key={req(p, 'code')} code={req(p, 'code')} />,
   },
   { path: '/assets', roles: VE, title: () => 'Assets', render: () => <Assets /> },
   {

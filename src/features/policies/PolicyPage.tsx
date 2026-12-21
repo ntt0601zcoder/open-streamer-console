@@ -1,7 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { type ReactNode, useId, useState } from 'react';
 import { Link } from 'wouter';
-import { ApiError } from '../../api/client';
 import { type Policy, type PolicyStatus, REFUSAL_REASONS, routeMissing } from '../../api/contract';
 import { usePolicy, usePolicyStatus, useSession } from '../../api/queries';
 import { useCan } from '../../app/useCan';
@@ -9,15 +8,13 @@ import { redactText } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { DataTable } from '../../ui/DataTable';
-import { EmptyState } from '../../ui/EmptyState';
 import { ErrorBanner, messageOf } from '../../ui/ErrorBanner';
 import { formatCount } from '../../ui/format';
 import { PageHeader } from '../../ui/PageHeader';
 import { DeletePolicy } from './DeletePolicy';
-import { listsOf, NO_POLICIES, REASON_TEXT, tokenText } from './rules';
+import { NoPolicies, NoSuchPolicy, noSuchPolicy } from './PolicyNotes';
+import { listsOf, REASON_TEXT, tokenText } from './rules';
 import './policies.css';
-
-const noSuchPolicy = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found';
 
 /**
  * One playback policy (contract C): its token rule and lists, the streams
@@ -35,26 +32,8 @@ export default function PolicyPage({ code }: { code: string }) {
   const policy = gone ? undefined : read.data?.data;
 
   let body: ReactNode;
-  if (gone)
-    body = (
-      <Card flush>
-        <EmptyState
-          icon="policy"
-          title={`No policy named ${code}.`}
-          action={
-            <Link href="/policies" className="btn btn-primary btn--primary">
-              All playback policies
-            </Link>
-          }
-        />
-      </Card>
-    );
-  else if (routeMissing(read.error))
-    body = (
-      <Card flush>
-        <EmptyState icon="policy" title={NO_POLICIES} />
-      </Card>
-    );
+  if (gone) body = <NoSuchPolicy code={code} />;
+  else if (routeMissing(read.error)) body = <NoPolicies />;
   else
     body = (
       <>
@@ -87,9 +66,14 @@ export default function PolicyPage({ code }: { code: string }) {
         titleClassName="font-monospace sd-name"
         actions={
           can.write && policy !== undefined ? (
-            <Button variant="quiet" icon="trash" onClick={() => setDeleting(true)}>
-              Delete
-            </Button>
+            <>
+              <Link href={`/policies/${encodeURIComponent(code)}/edit`} className="btn btn-primary btn--primary">
+                Edit
+              </Link>
+              <Button variant="quiet" icon="trash" onClick={() => setDeleting(true)}>
+                Delete
+              </Button>
+            </>
           ) : undefined
         }
       >

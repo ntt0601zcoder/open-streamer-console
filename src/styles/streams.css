@@ -630,8 +630,10 @@
 
 /* ---- One stream: the header, the player beside Now, the configuration, the documents. ---- */
 
-/* The pretitle as a way back up: Tabler's small caps, a link's colour; a stream name keeps its case. */
+/* The pretitle as a way back up: Tabler's small caps, a link's colour; a stream name or a policy's
+   code keeps its case, and wraps anywhere, as the title does. */
 .page-pretitle .pretitle-link {
+  overflow-wrap: anywhere;
   color: var(--tblr-link-color);
   text-decoration: none;
 }
