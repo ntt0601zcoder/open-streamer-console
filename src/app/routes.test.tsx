@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode, useRef } from 'react';
+import { StrictMode, useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useSession } from '../api/queries';
 import { signIn, signOut } from '../api/session';
@@ -62,6 +62,18 @@ afterEach(() => {
   clearKeptRoute();
   go('/');
 });
+
+/**
+ * What a link or a typed address does right after a load: the redirect to
+ * /login has run, but React subscribes to the hash only after it, and
+ * never sees the hash change.
+ */
+function GoesBack() {
+  useLayoutEffect(() => {
+    location.hash = '#/streams/cam1';
+  }, []);
+  return null;
+}
 
 describe('route table', () => {
   it('is exactly the brief’s table', () => {
@@ -257,6 +269,19 @@ describe('role routing', () => {
     });
     await waitFor(() => expect(hashPath()).toBe('/streams/cam1'));
     expect(peekKeptRoute()).toBeNull();
+  });
+
+  it('signed out → /login even when the address changes back as the page starts', async () => {
+    go('/streams/cam1');
+    render(
+      <>
+        <App />
+        <GoesBack />
+      </>,
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(hashPath()).toBe('/login');
+    expect(peekKeptRoute()).toBe('/streams/cam1');
   });
 
   it('a draft rescued at expiry survives landing on its page, and is dropped landing elsewhere (m9)', async () => {
