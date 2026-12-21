@@ -1,7 +1,7 @@
 import { Fragment, useId } from 'react';
 import { Link } from 'wouter';
 import type { Stream } from '../../../api/queries';
-import { useSession } from '../../../api/queries';
+import { usePolicies, useSession, useV201 } from '../../../api/queries';
 import type { components } from '../../../api/schema';
 import { allowed } from '../../../app/routes';
 import type { Unit } from '../../../lib/x13';
@@ -225,12 +225,18 @@ export function ConfigView({
   const editHref = (def: SectionDef) => `/streams/${encodeURIComponent(name)}/edit?section=${def.id}`;
   const editable = !runtime && canOpen(`/streams/${encodeURIComponent(name)}/edit`);
 
-  // A server older than v2.0.1 has no video settings: no mark for them.
+  // The policies' own read says whether the server has any: a v2.0.0 server answers its route with a plain 404.
+  const hasPolicies = useV201();
+  const policies = usePolicies({ enabled: hasPolicies }).data?.policies ?? null;
+  const facts: LiveFacts = { ...live, policies: { list: policies, missing: !hasPolicies } };
+
+  // A server older than v2.0.1 has no video settings and no playback policy: no mark for them.
   const video = showsVideo(resolved, live);
-  const unitsOf = (def: SectionDef) => (video ? def.units : def.units.filter((u) => u !== 'transcode.video'));
+  const unitsOf = (def: SectionDef) =>
+    def.units.filter((u) => (u === 'transcode.video' ? video : u === 'playback_policy' ? hasPolicies : true));
 
   const viewFor = (def: SectionDef): SectionView => {
-    const v = viewOf(def.id, resolved, live, endpoints);
+    const v = viewOf(def.id, resolved, facts, endpoints);
     if (def.id !== 'inputs' || columns === INPUT_COLUMNS || v.table === undefined) return v;
     return { ...v, table: tableOf(columns, resolved.inputs ?? [], live, (i) => `input-${i}`) };
   };

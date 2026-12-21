@@ -138,7 +138,7 @@ export async function reloadFromDisk(name: string, client: QueryClient = queryCl
 
 /** A 422's field paths, normalised: inputs[0].url is inputs.0.url. */
 const FIELD_RE =
-  /(?:^|[\s:])((?:name|disabled|template|inputs|layout|audio_language|transcode|thumbnail|dvr|outputs)(?:\[\d+\])?(?:\.[a-z_]+(?:\[\d+\]|\["[^"\s]+"\])?)*):\s/;
+  /(?:^|[\s:])((?:name|disabled|template|inputs|layout|audio_language|transcode|thumbnail|dvr|outputs|playback_policy)(?:\[\d+\])?(?:\.[a-z_]+(?:\[\d+\]|\["[^"\s]+"\])?)*):\s/;
 
 /**
  * The field path a 422 error text names, or null. A header is written

@@ -24,6 +24,22 @@ describe('DocumentView', () => {
     expect(screen.getByRole('heading', { name: 'As it runs' })).toBeInTheDocument();
   });
 
+  it('playback_policy absent in raw and present in resolved is marked inherited from t', () => {
+    const r = render(<DocumentView raw={RAW} resolved={{ ...RESOLVED, playback_policy: 'geo' }} />);
+    expect(within(row('playback_policy')).getByText('inherited from cams')).toBeInTheDocument();
+    expect(within(row('playback_policy')).getByText('playback_policy: ""')).toBeInTheDocument();
+    // Turned off is the stream's own.
+    r.rerender(<DocumentView raw={{ ...RAW, playback_policy: '' }} resolved={{ ...RESOLVED, playback_policy: '' }} />);
+    expect(within(row('playback_policy')).getByText('own')).toBeInTheDocument();
+  });
+
+  it('an older server: the units it does not know are not listed', () => {
+    render(<DocumentView raw={RAW} resolved={RESOLVED} v201={false} />);
+    expect(row('playback_policy')).toBeNull();
+    expect(row('transcode.video')).toBeNull();
+    expect(row('outputs')).not.toBeNull();
+  });
+
   it('without a template nothing is inherited', () => {
     const own = { name: 'a', outputs: { hls: true } };
     expect(unitSources(own, own)).toMatchObject({ outputs: 'own', dvr: 'unset' });

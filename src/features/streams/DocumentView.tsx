@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { Stream } from '../../api/queries';
-import { X13_UNITS } from '../../lib/x13';
+import { unitsFor, X13_UNITS } from '../../lib/x13';
 import { TableScroll } from '../../ui/TableScroll';
 import { inheritedUnits, writes } from './inherit';
 
@@ -39,9 +39,20 @@ const pretty = (s: Stream) => JSON.stringify(s, null, 2);
  * unit table says where each X13 unit comes from, with its off value as
  * help. Both documents are as the server sent them: every secret is
  * already the mask. A runtime stream has no record; its raw document is
- * {name, template}, so every unit it runs is inherited.
+ * {name, template}, so every unit it runs is inherited. v201 false leaves
+ * out the units a server older than v2.0.1 refuses.
  */
-export function DocumentView({ raw, resolved, runtime = false }: { raw: Stream; resolved: Stream; runtime?: boolean }) {
+export function DocumentView({
+  raw,
+  resolved,
+  runtime = false,
+  v201 = true,
+}: {
+  raw: Stream;
+  resolved: Stream;
+  runtime?: boolean;
+  v201?: boolean;
+}) {
   const template = raw.template ?? '';
   const sources = unitSources(raw, resolved);
   const id = useId();
@@ -69,7 +80,7 @@ export function DocumentView({ raw, resolved, runtime = false }: { raw: Stream; 
             </tr>
           </thead>
           <tbody>
-            {X13_UNITS.map(({ unit, off, note }) => (
+            {unitsFor(v201).map(({ unit, off, note }) => (
               <tr key={unit} data-unit={unit}>
                 <th scope="row" className="mono">
                   {unit}

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { X13_UNITS } from '../../lib/x13';
+import { unitsFor } from '../../lib/x13';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/icons';
 import { TableScroll } from '../../ui/TableScroll';
@@ -25,12 +25,14 @@ function usedBy(u: TemplateUse | undefined): string {
  * Templates are edited in the config text (M6.5: no route of their own).
  * This panel lists the config's templates with a jump to each, and X13 as
  * help: each unit a stream inherits whole and the value that turns it off.
- * The units come from X13_UNITS (P-14), never written out again here.
+ * The units come from X13_UNITS (P-14), never written out again here;
+ * v201 false leaves out those a server older than v2.0.1 refuses.
  */
 export function TemplatesHelp({
   templates,
   usage,
   missing,
+  v201 = true,
   onJump,
 }: {
   templates: OutlineItem[];
@@ -38,6 +40,8 @@ export function TemplatesHelp({
   usage?: ReadonlyMap<string, TemplateUse>;
   /** A template a link asked for (?t=) that the text does not have. */
   missing?: string;
+  /** Whether the server has v2.0.1's units (useV201). */
+  v201?: boolean;
   onJump(from: number): void;
 }) {
   const titleId = useId();
@@ -104,7 +108,7 @@ export function TemplatesHelp({
             </tr>
           </thead>
           <tbody>
-            {X13_UNITS.map((u) => (
+            {unitsFor(v201).map((u) => (
               <tr key={u.unit}>
                 <th scope="row" className="mono">
                   {u.unit}

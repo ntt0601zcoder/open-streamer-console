@@ -52,7 +52,7 @@ export interface FieldSpec {
   control: Control;
   unit: Unit | null;
   secret?: 'mask' | 'url';
-  task: '8b' | '8c' | '8d' | '13' | '14';
+  task: '8b' | '8c' | '8d' | '11' | '13' | '14';
 }
 
 const spec = (
@@ -94,6 +94,7 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
   spec('outputs.play_auth', 'Require a play token on every output', 'switch', 'outputs', '8c'),
   spec('outputs.srt_passphrase', 'SRT passphrase', 'secret', 'outputs', '8c', 'mask'),
   spec('outputs.push[].url', 'URL', 'mono', 'outputs', '8c', 'url'),
+  spec('playback_policy', 'Playback policy', 'select', 'playback_policy', '11'),
   spec(`${R}[].label`, 'Label', 'mono', R, '8d'),
   spec(`${R}[].copy`, 'Copy of the source (no encode)', 'switch', R, '8d'),
   spec(`${R}[].codec`, 'Codec', 'select', R, '13'),
@@ -221,6 +222,7 @@ const SHAPE: Shape = {
   template: 's',
   disabled: 'b',
   audio_language: 's',
+  playback_policy: 's',
   layout: 'list-s',
   inputs: [{ url: 's', timeout_sec: 'n', program: 'n', pids: 'list-n', headers: 'map-s' }],
   outputs: {
@@ -274,8 +276,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
 const leafOk = (t: 'n' | 'b' | 's', v: unknown) =>
   t === 'n' ? typeof v === 'number' && Number.isInteger(v) : t === 'b' ? typeof v === 'boolean' : typeof v === 'string';
 
-/** What a server older than v2.0.1 does not take, by index path: a rung's new fields, and the video settings. */
-const V201_FIELD = /^transcode\.(renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)|video)$/;
+/** What a server older than v2.0.1 does not take, by index path: a rung's new fields, the video settings, the policy. */
+const V201_FIELD =
+  /^(transcode\.(renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)|video)|playback_policy)$/;
 
 /**
  * What the form can't show of doc: unknown, every key outside the schema

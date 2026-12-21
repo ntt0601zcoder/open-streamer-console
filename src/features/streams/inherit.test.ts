@@ -10,6 +10,7 @@ import {
   seedUnit,
   setUnit,
   TEMPLATE_FIRST,
+  templateLines,
   unitValue,
   writtenUnits,
 } from './inherit';
@@ -46,6 +47,25 @@ describe('inherit (pure)', () => {
     expect(off.transcode).toEqual({ audio: { copy: true }, video: {} });
     expect(inheritedUnits(off, res)).toEqual([]);
     expect(setUnit(off, 'transcode.video', undefined)).toEqual(raw);
+  });
+
+  it('unitValue and setUnit treat playback_policy as a top-level string', () => {
+    const s: Stream = { name: 'a', template: 't' };
+    expect(unitValue(s, 'playback_policy')).toBeUndefined();
+    const off = setUnit(s, 'playback_policy', '');
+    expect(off).toEqual({ ...s, playback_policy: '' });
+    expect(unitValue(off, 'playback_policy')).toBe('');
+    expect(setUnit(off, 'playback_policy', 'geo').playback_policy).toBe('geo');
+    expect(setUnit(off, 'playback_policy', undefined)).toEqual(s);
+  });
+
+  it('inheritedUnits lists playback_policy when the stream leaves it out and the template sets it', () => {
+    const s: Stream = { name: 'a', template: 't' };
+    const res: Stream = { ...s, playback_policy: 'geo' };
+    expect(inheritedUnits(s, res)).toEqual(['playback_policy']);
+    // "" is written: the stream turned its template's off.
+    expect(inheritedUnits({ ...s, playback_policy: '' }, { ...s, playback_policy: '' })).toEqual([]);
+    expect(writtenUnits(s, { ...s, playback_policy: '' }, ['playback_policy'])).toEqual(['playback_policy']);
   });
 
   it('editing an inherited outputs unit seeds it from resolved: play_auth stays true and srt_passphrase is sent as xxxxx', () => {
@@ -86,6 +106,47 @@ describe('inherit (pure)', () => {
     });
     const u = planSave(RAW, RESOLVED, { ...RAW, dvr: {} });
     expect(u).toMatchObject({ kind: 'inherit', units: ['dvr'], template: 'cams' });
+  });
+
+  it("a protection loss: the template's policy turned off", () => {
+    const raw: Stream = { name: 'a', template: 't' };
+    const res: Stream = { ...raw, playback_policy: 'geo' };
+    const LOST = 'Its playback policy geo will no longer apply: anyone may play unless play_auth asks for a token.';
+    expect(protectionLost(res, { ...raw, playback_policy: '' })).toEqual([LOST]);
+    // The template left with the policy it gave; a policy of the stream's own removed.
+    expect(protectionLost(res, { name: 'a' })).toEqual([LOST]);
+    expect(protectionLost({ name: 'a', playback_policy: 'geo' }, { name: 'a' })).toEqual([LOST]);
+    // Still inherited, or not known (a template of its own may set one): nothing is claimed.
+    expect(protectionLost(res, raw)).toEqual([]);
+    expect(protectionLost(res, { name: 'a', template: 'u' })).toEqual([]);
+    // Only the units asked for.
+    expect(
+      protectionLost({ ...RESOLVED, playback_policy: 'geo' }, { ...RAW, playback_policy: '' }, ['playback_policy']),
+    ).toEqual([LOST]);
+    expect(
+      protectionLost({ ...RESOLVED, playback_policy: 'geo' }, { ...RAW, playback_policy: '', outputs: {} }, [
+        'outputs',
+      ]),
+    ).toEqual(['This stream may no longer require a play token.', 'Its SRT passphrase will go.']);
+  });
+
+  it('no loss when the stream moves to another policy', () => {
+    const raw: Stream = { name: 'a', template: 't' };
+    expect(protectionLost({ ...raw, playback_policy: 'geo' }, { ...raw, playback_policy: 'vip' })).toEqual([]);
+    expect(protectionLost(raw, { ...raw, playback_policy: '' })).toEqual([]);
+  });
+
+  it('a template change names the inherited policy, and that it may go', () => {
+    const raw: Stream = { name: 'a', template: 't' };
+    const res: Stream = { ...raw, playback_policy: 'geo' };
+    expect(templateLines(raw, res, { name: 'a', template: 'u' }, ['playback_policy'])).toEqual([
+      'This stream inherits playback_policy from t. After the change they come from u.',
+      'Its playback policy geo may no longer apply.',
+    ]);
+    // With no template it surely goes: protectionLost says so.
+    expect(templateLines(raw, res, { name: 'a' }, ['playback_policy'])).toEqual([
+      'This stream inherits playback_policy from t. After the change they are off.',
+    ]);
   });
 
   it('protectionLost and changedKeys', () => {

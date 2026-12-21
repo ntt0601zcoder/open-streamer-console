@@ -14,6 +14,11 @@ describe('SectionNav', () => {
       .getAllByRole('button')
       .map((b) => b.textContent);
     expect(names).toEqual([...SECTIONS.map((s) => s.title), 'Advanced (JSON)']);
+    expect(names.slice(names.indexOf('Play protection')).slice(0, 3)).toEqual([
+      'Play protection',
+      'Playback policy',
+      'Push destinations',
+    ]);
   });
 
   it('an edited section says "edited"; a section with errors says "1 error"', () => {

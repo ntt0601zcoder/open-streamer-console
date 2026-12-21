@@ -1,11 +1,11 @@
 import type { Transcode, TranscodeVideo } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import { MASK, redactTyped } from '../../../lib/redact';
-import { UNITS, type Unit } from '../../../lib/x13';
+import { type Unit, unitsFor } from '../../../lib/x13';
 import { ALL_OUTPUTS, type OutputName } from '../../play/urls';
 import { SECTIONS, type SectionId } from '../config/sections';
 import { formatLeaf } from '../config/values';
-import { canonical, clone, setUnit, unitValue, writes } from '../inherit';
+import { canonical, clone, protectionLost, setUnit, unitValue, writes } from '../inherit';
 import { OUTPUT_LABEL } from '../rows';
 import { normalRung } from './codecs';
 import { type CheckContext, effectiveUnit } from './effective';
@@ -90,6 +90,7 @@ const UNIT_TITLE: Record<Unit, string> = {
   'transcode.video': 'Video',
   dvr: 'Recording (DVR)',
   thumbnail: 'Thumbnail',
+  playback_policy: 'Playback policy',
 };
 
 const LABEL = new Map(FIELD_SPECS.map((s) => [s.path, s.label]));
@@ -332,6 +333,10 @@ export const REBUILD_LINE =
 /** The review's line when the transcoder's settings are written out and stay what they were (D9). */
 export const DEFAULTS_LINE = 'No effect on the running stream: these are the defaults.';
 
+/** The review's line when the playback policy changes: the server applies it as it applies the outputs. */
+export const POLICY_LINE =
+  'The playback policy changes at once: no restart. Viewers it refuses are disconnected within a second (HTTP-TS, RTMP, RTSP, SRT) or at their next request (HLS, DASH).';
+
 /** o without its zero values, or undefined when nothing is left: a unit that sets nothing. */
 function setFields(o: object | undefined): object | undefined {
   const kept = Object.entries(o ?? {}).filter(([, v]) => v !== undefined && v !== '' && v !== 0 && v !== false);
@@ -406,6 +411,15 @@ export function carriageLines(doc: Stream, ctx: CheckContext): { errors: string[
   return { errors, notes };
 }
 
+/**
+ * The review's own notes on doc, under "Check these": the playback policy
+ * the save drops, then carriageLines' notes. They never block a save.
+ */
+export function reviewNotes(doc: Stream, ctx: CheckContext): string[] {
+  const lost = ctx.resolved === undefined ? [] : protectionLost(ctx.resolved, doc, ['playback_policy']);
+  return [...lost, ...carriageLines(doc, ctx).notes];
+}
+
 /** spec.Diff's normalising: a unit that does nothing is none. ladder: the side has renditions. */
 function norm(unit: Unit, v: unknown, ladder: boolean): unknown {
   if (v === undefined || v === null) return undefined;
@@ -416,6 +430,7 @@ function norm(unit: Unit, v: unknown, ladder: boolean): unknown {
       return l.length === 0 || (l.includes('video') && l.includes('audio')) ? undefined : [...l].sort();
     }
     case 'audio_language':
+    case 'playback_policy':
       return v === '' ? undefined : v;
     case 'dvr':
       return (get(v, 'retention_hours') ?? 0) === 0 ? undefined : v;
@@ -461,8 +476,8 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
   const unknown: Unit[] = [];
   const b = new Map<Unit, unknown>();
   const a = new Map<Unit, unknown>();
-  // An older server has no video settings to decide on.
-  const units = ctx.v201 === false ? UNITS.filter((u) => u !== 'transcode.video') : UNITS;
+  // An older server has no video settings and no playback policy to decide on.
+  const units = unitsFor(ctx.v201 !== false).map((u) => u.unit);
   for (const u of units) {
     b.set(u, beforeOf(u));
     const e = effectiveUnit(doc, ctx, u);
@@ -512,6 +527,7 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     if (canonical(ob.push ?? []) !== canonical(oa.push ?? [])) out.push('Pushes start or stop.');
     return out;
   };
+  const policyLines = changed.has('playback_policy') ? [POLICY_LINE] : [];
   if (live) {
     const out = ['Applied to the running stream: its viewers keep playing.'];
     if (changed.has('inputs')) out.push('The input in use may change.');
@@ -519,9 +535,10 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
       if (nb('dvr') === undefined) out.push('Recording starts.');
       else if (na('dvr') === undefined) out.push('Recording stops; what was recorded ages out.');
     }
-    return [...out, ...outputLines()];
+    return [...out, ...outputLines(), ...policyLines];
   }
-  if (changed.has('outputs')) return ['Applied in place: the stream keeps running.', ...outputLines()];
+  if (changed.has('outputs')) return ['Applied in place: the stream keeps running.', ...outputLines(), ...policyLines];
+  if (policyLines.length > 0) return policyLines;
   if (ladderA && canonical(block(b)) !== canonical(block(a))) return [DEFAULTS_LINE];
   return ['Nothing changes in how it runs.'];
 }
