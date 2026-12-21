@@ -8,7 +8,9 @@ describe('IngestRate', () => {
   it('shows the active input rate', () => {
     const { container } = render(<IngestRate status={statsStatus('cam1')} measuring={false} />);
     const rate = container.querySelector('span.input-rate');
-    expect(rate).toHaveTextContent(/^4\.5 Mbit\/s$/);
+    expect(rate).toHaveTextContent(/^Ingest 4\.5 Mbit\/s$/);
+    // The word is for a screen reader: a grid card has no column to say what the rate is.
+    expect(screen.getByText('Ingest')).toHaveClass('visually-hidden');
     expect(rate).not.toHaveClass('input-rate--none');
   });
 
@@ -50,6 +52,8 @@ describe('QualityChip', () => {
     const chip = screen.getByText('FHD');
     expect(chip).toHaveClass('badge', 'os-chip');
     expect(chip).toHaveAttribute('title', '1920×1080');
+    expect(chip).toHaveTextContent(/^FHD \(1920×1080\)$/);
+    expect(screen.getByText('(1920×1080)')).toHaveClass('visually-hidden');
   });
 
   it('a 720-line source is HD', () => {
@@ -75,6 +79,7 @@ describe('LadderChip', () => {
     const chip = screen.getByText('3 renditions');
     expect(chip).toHaveClass('badge', 'os-chip');
     expect(chip).toHaveAttribute('title', '1080p, 720p, 480p');
+    expect(chip).toHaveTextContent(/^3 renditions \(1080p, 720p, 480p\)$/);
   });
 
   it('one rendition is singular', () => {

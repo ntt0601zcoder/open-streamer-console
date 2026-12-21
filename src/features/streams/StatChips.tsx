@@ -1,7 +1,7 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import type { Status } from '../../api/queries';
 import { formatCount } from '../../ui/format';
-import { formatKbps, hasStats, ingestKbps, qualityOf } from './stats';
+import { formatKbps, hasStats, ingestKbps, ladderOf, qualityOf } from './stats';
 
 /**
  * A stream's live statistics as v1's list showed them (contract A), for the
@@ -32,6 +32,7 @@ export function IngestRate({
   if (kbps > 0)
     return (
       <span className="input-rate" title="Ingest rate of the active input">
+        <span className="visually-hidden">Ingest </span>
         {formatKbps(kbps)}
       </span>
     );
@@ -45,25 +46,31 @@ export function IngestRate({
   );
 }
 
+/** A chip with more to say: title for the pointer, and the same words hidden after its text for a screen reader. */
+export function TitledChip({ title, children }: { title: string; children: ReactNode }): JSX.Element {
+  return (
+    <span className="badge os-chip" title={title}>
+      {children}
+      <span className="visually-hidden"> ({title})</span>
+    </span>
+  );
+}
+
 /** The source's quality word (4K, FHD, HD or SD) as a chip, its size in the title; null without a measured video. */
 export function QualityChip({ status }: { status: Status | undefined }): JSX.Element | null {
   if (!hasStats(status)) return null;
   const q = qualityOf(status.tracks);
   if (q === null) return null;
-  return (
-    <span className="badge os-chip" title={q.title}>
-      {q.label}
-    </span>
-  );
+  return <TitledChip title={q.title}>{q.label}</TitledChip>;
 }
 
 /** The ladder as a chip, "3 renditions", the labels in the title; null without a running ladder. */
 export function LadderChip({ status }: { status: Status | undefined }): JSX.Element | null {
-  const rungs = hasStats(status) ? (status.renditions ?? []) : [];
+  const rungs = ladderOf(status);
   if (rungs.length === 0) return null;
   return (
-    <span className="badge os-chip" title={rungs.map((r) => r.label).join(', ')}>
+    <TitledChip title={rungs.map((r) => r.label).join(', ')}>
       {`${formatCount(rungs.length)} ${rungs.length === 1 ? 'rendition' : 'renditions'}`}
-    </span>
+    </TitledChip>
   );
 }

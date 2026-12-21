@@ -278,7 +278,7 @@ describe('StreamTable', () => {
       await signInAs('viewer');
       renderUi(<StreamTable rows={statsRows(60_000)} />);
       const rate = inputCell('cam3').querySelector('.input-rate') as HTMLElement;
-      expect(rate).toHaveTextContent(/^4\.5 Mbit\/s$/);
+      expect(rate).toHaveTextContent(/^Ingest 4\.5 Mbit\/s$/);
       const dots = inputCell('cam3').querySelector('.input-state') as HTMLElement;
       expect(dots.compareDocumentPosition(rate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
@@ -309,7 +309,7 @@ describe('StreamTable', () => {
       renderUi(<StreamTable rows={statsRows(60_000)} />);
       const cell = tr('cam1').querySelector('td.st-protocols') as HTMLElement;
       const chips = [...cell.querySelectorAll('.badge')].map((b) => b.textContent);
-      expect(chips).toEqual(['HLS', 'FHD', '2 renditions']);
+      expect(chips).toEqual(['HLS', 'FHD (1920×1080)', '2 renditions (720p, 480p)']);
       expect(within(cell).getByText('FHD')).toHaveAttribute('title', '1920×1080');
       expect(within(cell).getByText('2 renditions')).toHaveAttribute('title', '720p, 480p');
     });
