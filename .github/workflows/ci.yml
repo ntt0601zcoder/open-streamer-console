@@ -159,3 +159,23 @@ jobs:
           OSC_E2E_OSCONSOLE_BIN: .e2e-bin/osconsole
           OSC_E2E_FIXTURES: .e2e-server/testdata/fixtures
         run: npx playwright test
+      # The older-server rule, on the last server without v2.0.1's routes: only its own spec, which skips on the server above.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ntt0601zcoder/open-streamer
+          ref: v2.0.0
+          path: .e2e-server-older
+      - name: build openstreamer v2.0.0
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -buildvcs=false
+        run: cd .e2e-server-older && go build -trimpath -o ../.e2e-bin/openstreamer-older ./cmd/openstreamer
+      - name: playwright test (standalone, on server v2.0.0)
+        env:
+          OSC_E2E_MODE: standalone
+          OSC_E2E_HARNESS: .e2e-bin/harness
+          OSC_E2E_SERVER_BIN: .e2e-bin/openstreamer-older
+          OSC_E2E_OSCONSOLE_BIN: .e2e-bin/osconsole
+          OSC_E2E_FIXTURES: .e2e-server-older/testdata/fixtures
+          OSC_E2E_OLDER_SERVER: "1"
+        run: npx playwright test --project main e2e/older-server.spec.ts
