@@ -28,7 +28,10 @@ import { Icon, type IconName } from './icons';
  * the viewport and never taller than its side's room, scrolling inside
  * past that. It closes on a resize and on any scroll outside the panel,
  * rather than following it; focus goes back to the toggle when it was in
- * the panel, so it never drops to <body>, and stays put otherwise.
+ * the panel, so it never drops to <body>, and stays put otherwise. While
+ * open it is placed again when its toggle moves for another reason (text
+ * beside it grew, a banner came, the table was sorted again), so it never
+ * sits beside another row, and closes when the toggle leaves the window.
  *
  * placement 'clamped' (for a menu in the page that nothing clips but whose
  * toggle may sit near the window's side, such as the stream page's Now
@@ -57,6 +60,8 @@ export function Menu(p: {
   const fixed = p.placement === 'fixed';
   const clamped = p.placement === 'clamped';
   const [place, setPlace] = useState<Place | null>(null);
+  // The viewport's foot, as placeOf measured it when the panel opened; a resize closes the panel.
+  const foot = useRef(0);
   const [shift, setShift] = useState<number | null>(null);
 
   useEffect(() => {
@@ -74,6 +79,7 @@ export function Menu(p: {
     if (focusToggle) toggle.current?.focus();
   }, []);
 
+  const align = p.align ?? 'start';
   // Fixed: measured before paint, each time it opens.
   useLayoutEffect(() => {
     if (!open || !fixed) {
@@ -83,10 +89,10 @@ export function Menu(p: {
     const t = toggle.current?.getBoundingClientRect();
     const m = panel.current?.getBoundingClientRect();
     if (t === undefined || m === undefined) return;
-    setPlace(placeOf(t, m, p.align ?? 'start', document.documentElement.clientWidth));
-  }, [open, fixed, p.align]);
+    foot.current = m.bottom;
+    setPlace(placeOf(t, m, foot.current, align, document.documentElement.clientWidth));
+  }, [open, fixed, align]);
 
-  const align = p.align ?? 'start';
   const clamp = useCallback(() => {
     const b = box.current?.getBoundingClientRect();
     const m = panel.current?.getBoundingClientRect();
@@ -122,11 +128,32 @@ export function Menu(p: {
     };
     window.addEventListener('scroll', scrolled, true);
     window.addEventListener('resize', shut);
+    // Nothing tells of an element that only moved (a memoised row does not render), so the toggle's
+    // box is read once a frame, while a menu is open and its tab shows.
+    let was = toggle.current?.getBoundingClientRect();
+    const watch = () => {
+      frame = requestAnimationFrame(watch);
+      const t = toggle.current?.getBoundingClientRect();
+      const el = panel.current;
+      if (t === undefined || el === null || (t.left === was?.left && t.top === was.top && t.width === was.width))
+        return;
+      was = t;
+      if (t.bottom <= 0 || t.top >= foot.current) {
+        shut();
+        return;
+      }
+      // Its box may be cut to the room it had: its content says how tall it wants to be.
+      const m = el.getBoundingClientRect();
+      const height = Math.max(m.height, el.scrollHeight + el.offsetHeight - el.clientHeight);
+      setPlace(placeOf(t, { width: m.width, height }, foot.current, align, document.documentElement.clientWidth));
+    };
+    let frame = requestAnimationFrame(watch);
     return () => {
       window.removeEventListener('scroll', scrolled, true);
       window.removeEventListener('resize', shut);
+      cancelAnimationFrame(frame);
     };
-  }, [open, fixed, close]);
+  }, [open, fixed, align, close]);
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the box only closes its own disclosure on Esc or when focus leaves it; its toggle and items are the controls.
@@ -191,16 +218,21 @@ const EDGE = 8;
 const GAP = 2;
 
 /**
- * A fixed panel's place from the toggle's box t and the panel's own m, in a
- * viewport vw wide: below the toggle when it fits, else on the side with
- * more room. max-height is always that side's room, as the content may
- * grow while open. m is measured with the panel on the viewport's foot
- * (styleOf(null)), so m.bottom is where CSS bottom counts from; innerHeight
- * would be off by a horizontal scrollbar, and clientHeight by a phone's
- * address bar.
+ * A fixed panel's place from the toggle's box t and the panel's own size m,
+ * in a viewport vw wide whose foot is at foot: below the toggle when it
+ * fits, else on the side with more room. max-height is always that side's
+ * room, as the content may grow while open. foot is the bottom of the panel
+ * measured on the viewport's foot (styleOf(null)), so it is where CSS bottom
+ * counts from; innerHeight would be off by a horizontal scrollbar, and
+ * clientHeight by a phone's address bar.
  */
-function placeOf(t: DOMRect, m: DOMRect, align: 'start' | 'end', vw: number): Place {
-  const foot = m.bottom;
+function placeOf(
+  t: DOMRect,
+  m: { width: number; height: number },
+  foot: number,
+  align: 'start' | 'end',
+  vw: number,
+): Place {
   const wanted = align === 'end' ? t.right - m.width : t.left;
   const left = Math.max(EDGE, Math.min(wanted, vw - EDGE - m.width));
   const below = foot - EDGE - (t.bottom + GAP);
