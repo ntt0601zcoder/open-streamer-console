@@ -227,8 +227,16 @@ export function ConfigView({
 
   // The policies' own read says whether the server has any: a v2.0.0 server answers its route with a plain 404.
   const hasPolicies = useV201();
-  const policies = usePolicies({ enabled: hasPolicies }).data?.policies ?? null;
-  const facts: LiveFacts = { ...live, policies: { list: policies, missing: !hasPolicies } };
+  const read = usePolicies({ enabled: hasPolicies });
+  const facts: LiveFacts = {
+    ...live,
+    policies: {
+      list: read.data?.policies ?? null,
+      missing: !hasPolicies,
+      // An answer read before still shows when a later read fails.
+      failed: read.data === undefined && read.error !== null,
+    },
+  };
 
   // A server older than v2.0.1 has no video settings and no playback policy: no mark for them.
   const video = showsVideo(resolved, live);

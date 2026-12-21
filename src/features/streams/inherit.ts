@@ -138,7 +138,7 @@ export function templateLines(raw: Stream, resolved: Stream, doc: Stream, inheri
   }
   // With no template it surely goes: protectionLost says that.
   if (to !== '' && inherited.includes('playback_policy') && (resolved.playback_policy ?? '') !== '')
-    lines.push(`Its playback policy ${resolved.playback_policy} may no longer apply.`);
+    lines.push(POLICY_MAY_GO(resolved.playback_policy ?? ''));
   return lines;
 }
 
@@ -162,6 +162,9 @@ export function planSave(raw: Stream, resolved: Stream, doc: Stream): SavePlan {
   return { kind: 'save', doc };
 }
 
+/** The line that warns of a playback policy that a template not read yet may not give back. */
+export const POLICY_MAY_GO = (code: string) => `Its playback policy ${code} may no longer apply.`;
+
 /** The line that warns of a playback policy that a save drops. */
 export const POLICY_LOST = (code: string) =>
   `Its playback policy ${code} will no longer apply: anyone may play unless play_auth asks for a token.`;
@@ -173,13 +176,16 @@ type Protection = 'outputs' | 'playback_policy';
  * Every protection the stream has now that a save of doc drops, of the
  * units asked for: the play token and the SRT passphrase, which newly
  * written outputs replace, and the playback policy, when doc turns it off
- * or leaves it out with no template to give one. A policy left out under a
- * template adds nothing: it is still inherited, or not known.
+ * or leaves it out with no template to give one. raw is the stored record:
+ * a policy that raw writes and doc leaves out under a template may go,
+ * since the template's own is not known. One that raw inherits adds
+ * nothing there: it is still inherited, or templateLines says it.
  */
 export function protectionLost(
   resolved: Stream,
   doc: Stream,
   units: readonly Protection[] = ['outputs', 'playback_policy'],
+  raw?: Stream,
 ): string[] {
   const out: string[] = [];
   if (units.includes('outputs')) {
@@ -192,7 +198,9 @@ export function protectionLost(
   if (units.includes('playback_policy')) {
     const now = resolved.playback_policy ?? '';
     const next = doc.playback_policy ?? (tpl(doc) === '' ? '' : undefined);
+    const own = raw?.playback_policy ?? '';
     if (now !== '' && next === '') out.push(POLICY_LOST(now));
+    else if (own !== '' && next === undefined) out.push(POLICY_MAY_GO(own));
   }
   return out;
 }

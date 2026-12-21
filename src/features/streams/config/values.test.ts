@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
-import { PENDING_SERVER_PATHS } from '../../../test/schemaPaths';
 import { status } from '../../../test/streams';
 import { inputStat, policy, renditionStat, statsStatus } from '../../../test/v201';
 import { formatDateTime } from '../../../ui/format';
@@ -67,6 +66,16 @@ describe('the policy card', () => {
       const v = viewOf('policy', s, live(p), EP);
       expect(v.rows.map((r) => r.text)).toEqual(['geo', '—', '—']);
     }
+  });
+
+  it('policies that could not be read say so, not a dash; a stream with none needs no policies', () => {
+    const p = { list: null, missing: false, failed: true };
+    const v = viewOf('policy', s, live(p), EP);
+    expect(v.rows.map((r) => r.text)).toEqual(['geo']);
+    expect(v.warnings).toEqual(['The policies could not be read.']);
+    expect(viewOf('policy', { name: 'a' }, live(p), EP)).toEqual({
+      rows: [{ path: 'playback_policy', label: 'Policy', text: 'None' }],
+    });
   });
 
   it("an older server's policy card says it has none", () => {
@@ -282,7 +291,10 @@ describe('viewOf', () => {
     const rungPaths = FIELD_PATHS.filter((p) => p.startsWith('transcode.renditions[].'));
     expect(paths(RUNG_V201_COLUMNS).sort()).toEqual([...rungPaths].sort());
     // An older server's columns: the fields it has.
-    expect(paths(RUNG_COLUMNS).sort()).toEqual(rungPaths.filter((p) => !PENDING_SERVER_PATHS.includes(p)).sort());
+    const v201 = ['codec', 'width', 'resize_mode', 'framerate', 'profile', 'level'];
+    expect(paths(RUNG_COLUMNS).sort()).toEqual(
+      rungPaths.filter((p) => !v201.includes(p.slice('transcode.renditions[].'.length))).sort(),
+    );
     for (const p of [...paths(INPUT_COLUMNS), ...paths(RUNG_COLUMNS)]) expect(FIELD_PATHS).toContain(p);
   });
 

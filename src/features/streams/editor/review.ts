@@ -336,6 +336,8 @@ export const DEFAULTS_LINE = 'No effect on the running stream: these are the def
 /** The review's line when the playback policy changes: the server applies it as it applies the outputs. */
 export const POLICY_LINE =
   'The playback policy changes at once: no restart. Viewers it refuses are disconnected within a second (HTTP-TS, RTMP, RTSP, SRT) or at their next request (HLS, DASH).';
+/** The review's line when the stream is left with no playback policy: nobody is refused by it. */
+export const POLICY_GONE_LINE = 'The playback policy goes at once: no restart.';
 
 /** o without its zero values, or undefined when nothing is left: a unit that sets nothing. */
 function setFields(o: object | undefined): object | undefined {
@@ -413,10 +415,10 @@ export function carriageLines(doc: Stream, ctx: CheckContext): { errors: string[
 
 /**
  * The review's own notes on doc, under "Check these": the playback policy
- * the save drops, then carriageLines' notes. They never block a save.
+ * the save drops or may drop, then carriageLines' notes. They never block a save.
  */
 export function reviewNotes(doc: Stream, ctx: CheckContext): string[] {
-  const lost = ctx.resolved === undefined ? [] : protectionLost(ctx.resolved, doc, ['playback_policy']);
+  const lost = ctx.resolved === undefined ? [] : protectionLost(ctx.resolved, doc, ['playback_policy'], ctx.base);
   return [...lost, ...carriageLines(doc, ctx).notes];
 }
 
@@ -527,7 +529,9 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     if (canonical(ob.push ?? []) !== canonical(oa.push ?? [])) out.push('Pushes start or stop.');
     return out;
   };
-  const policyLines = changed.has('playback_policy') ? [POLICY_LINE] : [];
+  const policyLines = changed.has('playback_policy')
+    ? [na('playback_policy') === undefined ? POLICY_GONE_LINE : POLICY_LINE]
+    : [];
   if (live) {
     const out = ['Applied to the running stream: its viewers keep playing.'];
     if (changed.has('inputs')) out.push('The input in use may change.');

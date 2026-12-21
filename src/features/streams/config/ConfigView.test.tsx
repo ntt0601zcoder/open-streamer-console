@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { signOut } from '../../../api/session';
 import { mockFetch } from '../../../test/http';
-import { noRoute, policyServer } from '../../../test/policyServer';
+import { noRoute, policyServer, refusal } from '../../../test/policyServer';
 import { renderUi, signInAs } from '../../../test/render';
 import { status } from '../../../test/streams';
 import { inputStat, policy, statsStatus } from '../../../test/v201';
@@ -196,6 +196,16 @@ describe('ConfigView', () => {
     expect(card).toHaveTextContent('Allow 1 address rule');
     expect(within(card).getByText('inherited from cams')).toBeInTheDocument();
     expect(srv.calls.map((c) => c.path)).toEqual(['/api/v1/policies']);
+  });
+
+  it('the Playback policy card says when the policies could not be read', async () => {
+    await signInAs('viewer');
+    mockFetch(() => refusal(403, 'forbidden', 'no'));
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const card = screen.getByRole('region', { name: 'Playback policy' });
+    expect(await within(card).findByText('The policies could not be read.')).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'geo' })).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('—');
   });
 
   it("an older server's Playback policy card says it has none, and marks no source", async () => {

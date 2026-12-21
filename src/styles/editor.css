@@ -778,6 +778,13 @@ h3.editor-sub-title {
   overflow-wrap: anywhere;
 }
 
+/* Each is a target of at least 24 px (WCAG 2.5.8). */
+.editor-links > a {
+  min-width: 0;
+  min-height: 1.5rem;
+  padding-block: 0.125rem;
+}
+
 /* ---- Watermark: the image beside its preview; the position as a small picture of the frame. ---- */
 
 .wm-image {

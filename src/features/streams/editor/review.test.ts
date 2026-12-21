@@ -247,6 +247,19 @@ describe('the playback policy in the review (server v2.0.1)', () => {
     expect(effectsOf(own, { ...own, playback_policy: '' }, ctx(own))).toEqual(['Nothing changes in how it runs.']);
   });
 
+  it('a policy that goes says so: nobody is refused by none', () => {
+    const GONE = 'The playback policy goes at once: no restart.';
+    const own: Stream = { name: 'a', inputs: [{ url: 'x' }], outputs: { hls: true }, playback_policy: 'geo' };
+    expect(effectsOf(own, { ...own, playback_policy: '' }, ctx(own))).toEqual([GONE]);
+    const { playback_policy: _, ...without } = own;
+    expect(effectsOf(own, without, ctx(own))).toEqual([GONE]);
+    expect(effectsOf(base, { ...base, playback_policy: '' }, ctx(base, res))).toEqual([GONE]);
+    expect(effectsOf(own, { ...own, audio_language: 'en', playback_policy: '' }, ctx(own))).toEqual([
+      'Applied to the running stream: its viewers keep playing.',
+      GONE,
+    ]);
+  });
+
   it('beside a change that is applied in place or live, the policy has its own line; a rebuild reconnects everyone', () => {
     const own: Stream = { name: 'a', inputs: [{ url: 'x' }], outputs: { hls: true } };
     expect(effectsOf(own, { ...own, outputs: {}, playback_policy: 'geo' }, ctx(own))).toEqual([
@@ -279,6 +292,13 @@ describe('the playback policy in the review (server v2.0.1)', () => {
     expect(reviewNotes({ ...base, playback_policy: '' }, ctx(base, res))).toEqual([LOST]);
     expect(reviewNotes({ ...base, playback_policy: 'vip' }, ctx(base, res))).toEqual([]);
     expect(reviewNotes({ name: 'n' }, { isNew: true, base: {}, resolved: undefined })).toEqual([]);
+  });
+
+  it("the stream's own policy reset to the template adds the may line under Check these", () => {
+    const own: Stream = { ...base, playback_policy: 'geo' };
+    expect(reviewNotes(base, ctx(own, { ...res, playback_policy: 'geo' }))).toEqual([
+      'Its playback policy geo may no longer apply.',
+    ]);
   });
 
   it('an older server has no policy to decide on', () => {

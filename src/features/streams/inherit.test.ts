@@ -130,6 +130,25 @@ describe('inherit (pure)', () => {
     ).toEqual(['This stream may no longer require a play token.', 'Its SRT passphrase will go.']);
   });
 
+  it('a policy of its own left out under a template may no longer apply', () => {
+    const own: Stream = { name: 'a', template: 't', playback_policy: 'geo' };
+    const MAY = 'Its playback policy geo may no longer apply.';
+    expect(protectionLost(own, { name: 'a', template: 't' }, undefined, own)).toEqual([MAY]);
+    expect(protectionLost(own, { name: 'a', template: 'u' }, undefined, own)).toEqual([MAY]);
+    // Kept, moved or turned off, there is no may; nor for "", nor for an inherited one (templateLines says it).
+    expect(protectionLost(own, own, undefined, own)).toEqual([]);
+    expect(protectionLost(own, { ...own, playback_policy: 'vip' }, undefined, own)).toEqual([]);
+    expect(protectionLost(own, { ...own, playback_policy: '' }, undefined, own)).toEqual([
+      'Its playback policy geo will no longer apply: anyone may play unless play_auth asks for a token.',
+    ]);
+    const off: Stream = { ...own, playback_policy: '' };
+    expect(protectionLost(off, { name: 'a', template: 't' }, undefined, off)).toEqual([]);
+    const raw: Stream = { name: 'a', template: 't' };
+    expect(protectionLost(own, { name: 'a', template: 'u' }, undefined, raw)).toEqual([]);
+    // Only the units asked for.
+    expect(protectionLost(own, raw, ['outputs'], own)).toEqual([]);
+  });
+
   it('no loss when the stream moves to another policy', () => {
     const raw: Stream = { name: 'a', template: 't' };
     expect(protectionLost({ ...raw, playback_policy: 'geo' }, { ...raw, playback_policy: 'vip' })).toEqual([]);
