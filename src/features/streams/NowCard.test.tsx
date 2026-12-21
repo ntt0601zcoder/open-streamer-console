@@ -5,7 +5,7 @@ import { signOut } from '../../api/session';
 import { mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
-import { inputStat, statsStatus } from '../../test/v201';
+import { inputStat, renditionStat, statsStatus } from '../../test/v201';
 import { formatDateTime } from '../../ui/format';
 import { inputWords } from './InputDots';
 import { NowCard } from './NowCard';
@@ -283,6 +283,32 @@ describe('NowCard', () => {
       rerender(el(3000, t0 + 15_000, false));
       expect(within(card()).getByRole('img', { name: 'Ingest bitrate, last 3 reads' })).toBeInTheDocument();
       expect(within(card()).queryByText('stale')).toBeNull();
+    });
+
+    it('no in-and-out line at 0 while the generation is measuring', async () => {
+      await signInAs('viewer');
+      const el = (kbps: number, out: number, since: string) => (
+        <NowCard
+          name="cam1"
+          status={{ ...at(kbps, since), renditions: [renditionStat('720p', { bitrate_kbps: out })] }}
+          statusAt={Date.now()}
+          statusFailed={false}
+          failed={[]}
+          resolved={RESOLVED}
+        />
+      );
+      const flow = () => card().querySelector('.media-flow')?.textContent ?? null;
+      const { rerender } = renderUi(el(0, 0, ago(5_000)));
+      expect(ingest()).toHaveTextContent('Measuring…');
+      expect(flow()).toBeNull();
+      // One side is known before the other: still no 0 beside it.
+      rerender(el(4500, 0, ago(5_000)));
+      expect(flow()).toBeNull();
+      rerender(el(4500, 2400, ago(5_000)));
+      expect(flow()).toBe('4.5 Mbit/s in → 2.4 Mbit/s out');
+      // Past the measuring window a 0 is a fact.
+      rerender(el(0, 0, ago(60_000)));
+      expect(flow()).toBe('0 kbit/s in → 0 kbit/s out');
     });
 
     it("the Tracks item becomes v1's media summary", async () => {

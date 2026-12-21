@@ -153,36 +153,38 @@ export function NowCard({
         )}
       </div>
 
-      <div className="now-viewers">
-        <div>
-          <div className="datagrid-title">Viewers</div>
-          <div className="now-figure">{formatCount(viewersOf(status))}</div>
-          {outputs.length > 0 && (
-            <div className="text-secondary now-sub">
-              {outputs.map(([k, v]) => `${OUTPUT_LABEL[k as OutputName] ?? k} ${formatCount(v)}`).join(', ')}
-            </div>
+      <div className="now-bands">
+        <div className="now-viewers">
+          <div>
+            <div className="datagrid-title">Viewers</div>
+            <div className="now-figure">{formatCount(viewersOf(status))}</div>
+            {outputs.length > 0 && (
+              <div className="text-secondary now-sub">
+                {outputs.map(([k, v]) => `${OUTPUT_LABEL[k as OutputName] ?? k} ${formatCount(v)}`).join(', ')}
+              </div>
+            )}
+          </div>
+          {points.length >= 2 && (
+            <Spark points={points} label={`Viewers, last ${points.length} reads`} tone="azure" stale={statusFailed} />
           )}
         </div>
-        {points.length >= 2 && (
-          <Spark points={points} label={`Viewers, last ${points.length} reads`} tone="azure" stale={statusFailed} />
+
+        {stats && (
+          <div className="now-viewers now-ingest">
+            <Item title="Ingest">
+              <IngestFigure status={status} at={statusAt} />
+            </Item>
+            {ingest.length >= 2 && (
+              <Spark
+                points={ingest}
+                label={`Ingest bitrate, last ${ingest.length} reads`}
+                tone="green"
+                stale={statusFailed}
+              />
+            )}
+          </div>
         )}
       </div>
-
-      {stats && (
-        <div className="now-viewers now-ingest">
-          <Item title="Ingest">
-            <IngestFigure status={status} at={statusAt} />
-          </Item>
-          {ingest.length >= 2 && (
-            <Spark
-              points={ingest}
-              label={`Ingest bitrate, last ${ingest.length} reads`}
-              tone="green"
-              stale={statusFailed}
-            />
-          )}
-        </div>
-      )}
 
       <div className="datagrid now-grid">
         <Item title="Inputs">
@@ -192,7 +194,9 @@ export function NowCard({
           </div>
         </Item>
         {stats ? (
-          <MediaSummary status={status} />
+          <div className="media-wrap">
+            <MediaSummary status={status} measuring={measuring(status, statusAt)} />
+          </div>
         ) : (
           <Item title="Tracks">
             {status.tracks.length === 0 ? (

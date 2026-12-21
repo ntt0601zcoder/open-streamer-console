@@ -4,6 +4,12 @@ import { redactText, redactUrl } from '../../lib/redact';
 import { formatAgo, formatCount } from '../../ui/format';
 import { formatKbps, hasStats, INPUT_STATE_WORD, lossText } from './stats';
 
+/** Whether input i is drawn, and counted, as failed: retrying by its statistics, else (server v2.0.0) seen failing. */
+function isDown(status: Status, i: number, failed: readonly number[]): boolean {
+  const state = status.input_stats?.find((s) => s.index === i)?.state;
+  return state === undefined ? i !== status.active_input && failed.includes(i) : state === 'backoff';
+}
+
 /** The words the dots stand for: which input is in use (and pinned, by hand) and the switches, or how many failed. */
 export function inputWords(status: Status, failed: readonly number[]): string {
   const n = status.inputs.length;
@@ -14,7 +20,7 @@ export function inputWords(status: Status, failed: readonly number[]): string {
     const pin = status.pinned_input === active ? ' · pinned' : '';
     return `Input ${active + 1} of ${n}${pin} · ${formatCount(s)} ${s === 1 ? 'switch' : 'switches'}`;
   }
-  const f = failed.filter((i) => i >= 0 && i < n).length;
+  const f = status.inputs.filter((_, i) => isDown(status, i, failed)).length;
   return `No input in use · ${f} of ${n} failed`;
 }
 
@@ -66,7 +72,6 @@ export function InputDots({
 }): JSX.Element {
   const words = inputWords(status, failed);
   const active = status.active_input;
-  const stats = hasStats(status) ? status.input_stats : undefined;
   // Read at render: a status read re-renders the dots, which is when the errors' ages can change.
   const now = new Date();
   return (
@@ -74,8 +79,6 @@ export function InputDots({
       {status.inputs.length > 0 && (
         <span className="input-dots" role="img" aria-label={words}>
           {status.inputs.map((_, i) => {
-            const state = stats?.find((s) => s.index === i)?.state;
-            const down = state === undefined ? i !== active && failed.includes(i) : state === 'backoff';
             return (
               <span
                 // Inputs are positional: the index is the input's identity.
@@ -83,8 +86,8 @@ export function InputDots({
                 key={i}
                 className="input-dot"
                 data-active={i === active ? 'true' : 'false'}
-                data-failed={down ? '' : undefined}
-                data-state={state}
+                data-failed={isDown(status, i, failed) ? '' : undefined}
+                data-state={status.input_stats?.find((s) => s.index === i)?.state}
                 title={dotTitle(status, i, failed, now)}
               />
             );
