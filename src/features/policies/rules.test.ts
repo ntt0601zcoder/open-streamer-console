@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { REFUSAL_REASONS } from '../../api/contract';
 import { MASK } from '../../lib/redact';
 import { policy } from '../../test/v201';
-import { LIST_LABEL, NO_POLICIES, REASON_TEXT, rulesSummary, tokenText } from './rules';
+import { LIST_LABEL, NO_POLICIES, REASON_TEXT, reasonWords, rulesSummary, tokenText } from './rules';
 
 describe('tokenText', () => {
   it('says whether a token is required, and whose secret signs it', () => {
@@ -52,6 +52,15 @@ describe('rulesSummary', () => {
   it('No rules with no list, or empty ones', () => {
     expect(rulesSummary(policy('p'))).toBe('No rules');
     expect(rulesSummary(policy('p', { deny_ips: [] }))).toBe('No rules');
+  });
+});
+
+describe('reasonWords', () => {
+  it('is a reason inside a sentence, and an unknown one as the server names it', () => {
+    expect(reasonWords('country_not_allowed')).toBe('country not allowed');
+    expect(reasonWords('geoip_unavailable')).toBe('no GeoIP database');
+    expect(reasonWords('moon_phase')).toBe('moon_phase');
+    expect(reasonWords('constructor')).toBe('constructor');
   });
 });
 

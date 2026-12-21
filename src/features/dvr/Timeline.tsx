@@ -12,6 +12,7 @@ import { useNow } from '../../ui/useNow';
 import { chooseEngine, detectSupport, noEngineText, type Support } from '../play/choose';
 import { Player } from '../play/Player';
 import { dvrUrl, type Endpoints, mediaHost, playUrls } from '../play/urls';
+import { READING_POLICY, usePlaybackPolicy } from '../play/usePlaybackPolicy';
 import { type PlayToken, usePlayToken } from '../play/usePlayToken';
 import { NEEDS_TOKEN, PLAY_PREVIEW, PREVIEW_ENDED } from '../play/usePreviewToken';
 import { ANCHOR_MS, DVR_LIMIT, MAX_DUR_SEC, type Selection, selectionOf, TEXT } from './limits';
@@ -304,6 +305,9 @@ function blockedOf(o: {
   info: DvrInfo;
   resolved: Stream | undefined;
   resolvedFailed: boolean;
+  /** Whether its playback policy is still being read, and whether it or play_auth needs a token. */
+  policyWaiting: boolean;
+  needsToken: boolean;
   support: Support;
   editor: boolean;
   host: string;
@@ -314,7 +318,8 @@ function blockedOf(o: {
   if (!o.info.enabled) return TEXT.off;
   if (o.resolved === undefined) return o.resolvedFailed ? TEXT.noResolved : 'Reading the stream…';
   if (o.resolved.outputs?.hls !== true) return TEXT.noHls;
-  const needsToken = o.resolved.outputs.play_auth === true;
+  if (o.policyWaiting) return READING_POLICY;
+  const needsToken = o.needsToken;
   if (needsToken && !o.editor) return NEEDS_TOKEN;
   if (chooseEngine({ type: 'hls', needsToken, ...o.support }) === 'none') return noEngineText('hls', needsToken);
   const http = playUrls({
@@ -345,6 +350,8 @@ function DvrPreview(p: {
   endpoints: Endpoints;
   pageHttps: boolean;
   onReplay(): void;
+  onRefused(): void;
+  refusal: string | undefined;
 }) {
   const t = p.token;
   const [failed, setFailed] = useState(false);
@@ -404,6 +411,8 @@ function DvrPreview(p: {
         label={`Recording of ${p.name} from ${formatDateTime(new Date(p.sel.from * 1000))}`}
         onFailed={() => setFailed(true)}
         onPlaying={() => setFailed(false)}
+        onRefused={p.onRefused}
+        refusal={p.refusal}
       />
       <p className="play-now">
         <span>{failed ? 'Stopped:' : 'Playing'}</span> <code className="dvr-url">{redactUrl(url)}</code>
@@ -499,7 +508,8 @@ export function Timeline({ name }: { name: string }) {
   );
   const dvr = useDvr(name, range, { live: true });
   const resolved = useResolved(name);
-  const needsToken = resolved.data?.outputs?.play_auth === true;
+  const policy = usePlaybackPolicy(resolved.data?.playback_policy ?? '');
+  const needsToken = resolved.data?.outputs?.play_auth === true || policy.requiresToken;
   // One token for the visit: every selection and Play again reuse it, and only Play preview mints.
   const token = usePlayToken(name, needsToken);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -547,6 +557,8 @@ export function Timeline({ name }: { name: string }) {
           info,
           resolved: resolved.data,
           resolvedFailed: resolved.error !== null,
+          policyWaiting: policy.waiting,
+          needsToken,
           support,
           editor,
           host,
@@ -656,6 +668,8 @@ export function Timeline({ name }: { name: string }) {
                 run={run}
                 onRun={() => setRun((n) => n + 1)}
                 onStop={() => setRun(0)}
+                onRefused={policy.onRefused}
+                refusal={policy.refusal}
               />
             </div>
           </Card>
@@ -681,6 +695,8 @@ function Stage(p: {
   run: number;
   onRun(): void;
   onStop(): void;
+  onRefused(): void;
+  refusal: string | undefined;
 }) {
   const blocked = p.blocked;
   if (blocked !== null) {
@@ -723,6 +739,8 @@ function Stage(p: {
           endpoints={p.endpoints}
           pageHttps={p.pageHttps}
           onReplay={p.onRun}
+          onRefused={p.onRefused}
+          refusal={p.refusal}
         />
       )}
     </>

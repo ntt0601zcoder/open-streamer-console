@@ -10,6 +10,7 @@ import { Button } from '../../ui/Button';
 import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
 import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce } from '../../ui/Toasts';
+import { reasonWords } from '../policies/rules';
 import './events.css';
 
 /**
@@ -159,6 +160,11 @@ export function summaryOf(e: FeedEvent): string {
       if (ms !== undefined) parts.push(formatDuration(ms / 1000));
       if (bytes !== undefined) parts.push(formatBytes(bytes));
       return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${str(d, 'remote')} ended: ${parts.filter((p) => p !== '').join(', ')}`;
+    }
+    case 'session.refused': {
+      const text = (k: string) => redactText(str(d, k));
+      const policy = text('policy');
+      return `Refused ${text('output')} play of ${text('served')} from ${text('remote')}: ${reasonWords(str(d, 'reason'))}${policy === '' ? '' : ` (policy ${policy})`}${d.timeshift === true ? ' (DVR)' : ''}`;
     }
     default:
       return '';

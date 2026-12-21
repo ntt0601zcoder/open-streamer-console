@@ -14,9 +14,10 @@ export type Stop = () => void;
 /**
  * Reports an engine that stopped on an error. retry is false when trying
  * again can't help (the server refused the stream: HTTP 401 or 403); a
- * lost connection, a missing playlist or a decode error may pass.
+ * lost connection, a missing playlist or a decode error may pass. status
+ * is the HTTP status the server answered, when one is known.
  */
-export type Fail = (message: string, retry?: boolean) => void;
+export type Fail = (message: string, retry?: boolean, status?: number) => void;
 
 /**
  * A running engine: how to stop it, the wall-clock time it is playing
@@ -33,7 +34,10 @@ const none = () => null;
 const stopped: Handle = { stop: () => {}, playingDate: none, autoLevel: none };
 
 /** Whether an HTTP status says the server refused: retrying can't help. */
-const refused = (code: number | undefined) => code === 401 || code === 403;
+export const refused = (code: number | undefined): code is 401 | 403 => code === 401 || code === 403;
+
+/** An HTTP status, or undefined for what the libraries give without one (0, -1 or nothing). */
+const statusOf = (code: number | undefined) => (code !== undefined && code > 0 ? code : undefined);
 
 interface HlsErrorData {
   fatal: boolean;
@@ -43,7 +47,8 @@ interface HlsErrorData {
 }
 
 const DECODE_FAILED = "The browser couldn't decode this stream.";
-const REFUSED = 'The media server refused this stream (HTTP 403).';
+/** What a 403 says when nothing more is known. */
+export const REFUSED = 'The media server refused this stream (HTTP 403).';
 
 /** hls.js and mpegts.js detail codes in words; a code with none stays as it is. */
 const DETAIL_WORDS: Record<string, string> = {
@@ -105,7 +110,8 @@ export async function startHls(video: HTMLVideoElement, url: string, fail: Fail,
       return;
     }
     stop();
-    fail(hlsMessage(data, Hls.ErrorTypes.MEDIA_ERROR), !refused(data.response?.code));
+    const code = data.response?.code;
+    fail(hlsMessage(data, Hls.ErrorTypes.MEDIA_ERROR), !refused(code), statusOf(code));
   });
   hls.loadSource(url);
   hls.attachMedia(video);
@@ -124,15 +130,16 @@ interface DashErrorEvent {
 }
 
 /**
- * What a dash.js error tells the user and whether a retry may help: a
- * download failure carries the response's HTTP status (403 is a refusal,
+ * What a dash.js error tells the user, whether a retry may help, and the
+ * HTTP status: a download failure carries the response's (403 is a refusal,
  * as for hls.js); anything else says what dash.js said, redacted later.
  */
-export function dashFailure(e: DashErrorEvent): { message: string; retry: boolean } {
+export function dashFailure(e: DashErrorEvent): { message: string; retry: boolean; status?: number } {
   const err = e.error;
   if (typeof err === 'object' && err !== null) {
     const status = err.data?.response?.status;
-    if (typeof status === 'number' && status > 0) return { message: loadMessage(status, ''), retry: !refused(status) };
+    if (typeof status === 'number' && status > 0)
+      return { message: loadMessage(status, ''), retry: !refused(status), status };
   }
   const m = typeof err === 'string' ? err : err?.message;
   return {
@@ -164,8 +171,8 @@ export async function startDash(
   player.on(dashjs.MediaPlayer.events.ERROR, (e: DashErrorEvent) => {
     if (done) return;
     stop();
-    const { message, retry } = dashFailure(e);
-    fail(message, retry);
+    const { message, retry, status } = dashFailure(e);
+    fail(message, retry, status);
   });
   player.initialize(video, url, true);
   return { stop, playingDate: none, autoLevel: none };
@@ -226,7 +233,7 @@ export async function startHttpTs(
   player.on(mpegts.Events.ERROR, (type: string, detail: string, info?: { code?: number }) => {
     if (done) return;
     stop();
-    fail(httpTsMessage(type, detail, info), !refused(info?.code));
+    fail(httpTsMessage(type, detail, info), !refused(info?.code), statusOf(info?.code));
   });
   player.attachMediaElement(video);
   player.load();

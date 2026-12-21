@@ -111,6 +111,56 @@ describe('SessionTable', () => {
     expect(screen.getByText('2 sessions')).toBeInTheDocument();
   });
 
+  describe('the Token column', () => {
+    /** The Token cell of r, as the table shows it. */
+    const tokenCell = async (r: SessionRecord) => {
+      await signInAs('viewer');
+      mockFetch(() => json(200, { sessions: [r], total: 1 }));
+      renderUi(<SessionTable />, { path: '/sessions' });
+      const table = await screen.findByRole('table', { name: 'Sessions' });
+      return table.querySelector('td.sess-token') as HTMLElement;
+    };
+
+    it("token_kind names the token's kind", async () => {
+      const cell = await tokenCell(rec({ token_kind: 'server' }));
+      expect(within(cell).getByText('viewer-7')).toHaveClass('mono');
+      const kind = within(cell).getByText('Server token');
+      expect(kind).toHaveClass('sess-sub');
+      expect(cell).toHaveTextContent(/^viewer-7Server tokenExpires /);
+    });
+
+    it('a server token with no ID is named by its kind', async () => {
+      const cell = await tokenCell(rec({ token_kind: 'server', token_id: undefined, token_expires_at: undefined }));
+      expect(cell).toHaveTextContent(/^Server token$/);
+    });
+
+    it('a policy token has no ID', async () => {
+      const cell = await tokenCell(rec({ token_kind: 'policy', token_id: undefined }));
+      expect(cell).toHaveTextContent(/^Policy tokenExpires /);
+      expect(cell).not.toHaveTextContent('Verified');
+    });
+
+    it("an older server's row keeps today's cell", async () => {
+      expect(await tokenCell(rec())).toHaveTextContent(/^viewer-7Expires /);
+    });
+
+    it("an older server's token with no ID stays Verified", async () => {
+      const cell = await tokenCell(rec({ token_id: undefined, token_expires_at: undefined }));
+      expect(cell).toHaveTextContent(/^Verified$/);
+    });
+
+    it('a kind that comes with a later read shows', async () => {
+      await signInAs('viewer');
+      let r = rec();
+      mockFetch(() => json(200, { sessions: [r], total: 1 }));
+      const { client } = renderUi(<SessionTable />, { path: '/sessions' });
+      await screen.findByText('viewer-7');
+      r = rec({ token_kind: 'server' });
+      await act(() => client.invalidateQueries());
+      expect(await screen.findByText('Server token')).toBeInTheDocument();
+    });
+  });
+
   it('the table sits in a card with the filters in its header', async () => {
     await signInAs('viewer');
     mockFetch(() => json(200, { sessions: [rec()], total: 1 }));

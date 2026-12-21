@@ -921,6 +921,42 @@ describe('Player', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
+  it('a refusal calls onRefused once with its status; refusal says it in place of the player', async () => {
+    withMse(true);
+    const onRefused = vi.fn();
+    const player = (refusal?: string) => (
+      <Player
+        src={{ type: 'httpts', url: TS_URL }}
+        needsToken={false}
+        label="P"
+        bar="live"
+        onRefused={onRefused}
+        refusal={refusal}
+      />
+    );
+    const { rerender } = render(player());
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(1));
+    act(() => {
+      fakes.state.mpegts[0]?.emit('error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 403 });
+      fakes.state.mpegts[0]?.emit('error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 403 });
+    });
+    expect(onRefused.mock.calls).toEqual([[403]]);
+    rerender(player('Its policy refused it.'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Its policy refused it.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('HTTP 403');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+    // A later failure that is no refusal says its own reason.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fakes.state.mpegts).toHaveLength(2));
+    act(() => {
+      fakes.state.mpegts[1]?.emit('error', 'NetworkError', 'Exception', {});
+    });
+    expect(screen.getByText(/the connection failed/)).toBeInTheDocument();
+    expect(screen.queryByText('Its policy refused it.')).toBeNull();
+    expect(onRefused).toHaveBeenCalledTimes(1);
+  });
+
   it('a playing engine starts the retry waits afresh', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     withMse(true);
