@@ -533,6 +533,18 @@ fieldset {
   overflow: auto;
 }
 
+/* A title or a line may hold a name of 64 characters with nowhere to break.
+   The body breaks words without letting its tables shrink to letters
+   (anywhere would); they scroll in their own box. */
+.os-dialog .modal-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.os-dialog .modal-body {
+  overflow-wrap: break-word;
+}
+
 /* Grid items would grow to their content: a diff's long lines scroll inside it instead. */
 .os-dialog .modal-body > * {
   min-width: 0;
@@ -586,6 +598,9 @@ fieldset {
   flex: 1;
   display: grid;
   gap: 0.25rem;
+  /* A message may hold a name with nowhere to break. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .banner-body > p {
@@ -611,6 +626,8 @@ fieldset {
 
 .toasts [role="status"] {
   display: grid;
+  /* As wide as the region, whatever a toast holds: a long name wraps in it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
 
@@ -644,11 +661,18 @@ fieldset {
 
 .toast-text {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 0.375rem 0;
   color: var(--tblr-body-color);
 }
 
-/* Empty states: Tabler's .empty, left as it is, with a quieter subtitle. */
+/* Empty states: Tabler's .empty, left as it is, with a title that wraps a long name and a quieter subtitle. */
+.empty-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .empty-subtitle {
   max-width: 48ch;
   color: var(--tblr-secondary-color);

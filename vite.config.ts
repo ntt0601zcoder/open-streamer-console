@@ -144,6 +144,10 @@ export default defineConfig({
     // font-src is 'self' (R-CN19): never inline an asset as a data: URL.
     assetsInlineLimit: 0,
     sourcemap: false,
+    // Everything the page loads first stays in one chunk. Without this rolldown moves what the
+    // entry shares with a new lazy page into a chunk of its own: one more request, and about
+    // 2 KiB more gzip for the same code.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'entry', tags: ['$initial'] }] } } },
     // Vite's 500 kB warning measures raw size; the real limit is the gzip
     // budget scripts/budget.mjs enforces (450 KiB a lazy chunk, R-CN14).
     // The lazy hls.js and dash.js chunks are about 820 and 580 kB raw,

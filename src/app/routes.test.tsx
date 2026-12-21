@@ -35,6 +35,8 @@ const SAMPLES: Record<string, string> = {
   '/dvr': '/dvr',
   '/dvr/:name': '/dvr/cam1',
   '/tokens': '/tokens',
+  '/policies': '/policies',
+  '/policies/:code': '/policies/geo-vn',
   '/assets': '/assets',
   '/vod/:mount?/*?': '/vod/media/shows/a.mp4',
   '/config': '/config',
@@ -71,6 +73,8 @@ describe('route table', () => {
       ['/dvr', 'viewer,editor'],
       ['/dvr/:name', 'viewer,editor'],
       ['/tokens', 'editor,token'],
+      ['/policies', 'viewer,editor'],
+      ['/policies/:code', 'viewer,editor'],
       ['/assets', 'viewer,editor'],
       ['/vod/:mount?/*?', 'viewer,editor'],
       ['/config', 'editor'],
@@ -139,6 +143,38 @@ describe('role routing', () => {
     go('/dvr');
     render(<App />);
     await waitFor(() => expect(hashPath()).toBe('/tokens'));
+  });
+
+  it('/policies and /policies/:code open for viewers and editors; a token user goes to /tokens', async () => {
+    expect(matchPath('/policies/geo-vn')).toMatchObject({
+      route: { path: '/policies/:code' },
+      params: { code: 'geo-vn' },
+    });
+    const title = (path: string) => ROUTES.find((r) => r.path === path)?.title({ code: 'geo-vn' });
+    expect(title('/policies')).toBe('Playback policies');
+    expect(title('/policies/:code')).toBe('geo-vn');
+    const pages = [
+      ['/policies', 'Playback policies'],
+      ['/policies/geo-vn', 'geo-vn'],
+    ] as const;
+    for (const [path, name] of pages) {
+      expect(allowed(path, 'token')).toBe(false);
+      for (const role of ['viewer', 'editor'] as const) {
+        await signInAs(role);
+        go(path);
+        const { unmount } = render(<App />);
+        expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
+        expect(hashPath()).toBe(path);
+        unmount();
+        signOut('user');
+      }
+      await signInAs('token');
+      go(path);
+      const { unmount } = render(<App />);
+      await waitFor(() => expect(hashPath()).toBe('/tokens'));
+      unmount();
+      signOut('user');
+    }
   });
 
   it('a viewer on /config goes to /', async () => {

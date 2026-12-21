@@ -205,6 +205,35 @@ describe('Dialog', () => {
     }
   });
 
+  it('a dialog that another replaces does not close the one that took its place', async () => {
+    // A browser may fire close before React runs the passive cleanups; here it fires at once.
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+      close(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+        this.dispatchEvent(new Event('close'));
+      },
+    });
+    try {
+      const onClose = vi.fn();
+      const ask = (title: string) => (
+        <Dialog key={title} open title={title} onClose={onClose}>
+          <button type="button">Inside</button>
+        </Dialog>
+      );
+      const { rerender, unmount } = render(ask('Delete it?'));
+      rerender(ask('In use'));
+      expect(screen.getByRole('dialog', { name: 'In use' })).toHaveAttribute('open');
+      expect(onClose).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+    }
+  });
+
   it('when the opener is gone, closing focuses main#content', async () => {
     const user = userEvent.setup();
     render(<Gone />);

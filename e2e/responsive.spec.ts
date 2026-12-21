@@ -4,11 +4,13 @@ import {
   firstMount,
   go,
   inputSwitches,
+  LONG_POLICY,
   mediaOrigin,
   menu,
   need,
   type OtherEditor,
   serveFeed,
+  servePolicies,
   serveSwitchable,
   serveWebhooks,
   signIn,
@@ -137,6 +139,25 @@ const PAGES: {
     before: serveWebhooks,
     ready: (p) => p.getByRole('table', { name: 'Webhook targets' }),
     fitsFrom: FITS_WEBHOOKS,
+  },
+  {
+    // One policy with the longest code, name and entries (served: a v2.0.0 server has none).
+    name: 'playback policies, a long one',
+    path: () => '/policies',
+    before: servePolicies,
+    ready: (p) => p.getByRole('table', { name: 'Playback policies' }),
+  },
+  {
+    name: "a long policy's page",
+    path: () => `/policies/${LONG_POLICY.code}`,
+    before: servePolicies,
+    ready: (p) => p.getByRole('table', { name: 'Refusals by reason' }),
+  },
+  {
+    name: 'a policy that is not there',
+    path: () => `/policies/${'none'.padEnd(64, 'long0123456789')}`,
+    before: servePolicies,
+    ready: (p) => p.getByRole('link', { name: 'All playback policies' }),
   },
   {
     name: 'the 404 page',
@@ -306,6 +327,85 @@ test.describe('375 px dialogs', () => {
     });
   }
 });
+
+/**
+ * A policy's delete dialogs with the longest code and stream names: the
+ * confirm, that it changed, who still names the policy, and the toast once
+ * it is gone. Every line is inside its box, so a person can read which
+ * stream to fix. The links to who uses it are at least 24 px tall.
+ */
+for (const size of WIDTHS.filter((s) => s.width <= 768)) {
+  test(`${size.width} px: a long policy's page and its delete dialogs show every name whole`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await servePolicies(page, ['precondition_failed', 'policy_in_use', 'not_found']);
+    await go(page, `/policies/${LONG_POLICY.code}`);
+
+    const links = page.getByRole('region', { name: 'Used by' }).getByRole('link');
+    await expect(links).toHaveCount(LONG_POLICY.streams.length);
+    const heights = await links.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    expect(Math.min(...heights), 'Used by link height').toBeGreaterThanOrEqual(24);
+
+    const dialog = page.getByRole('dialog', { name: `Delete policy ${LONG_POLICY.code}?` });
+    /** The box's text that is cut at its edge, or hidden by its body's sideways scroll. */
+    const cut = (of: Locator) =>
+      of.evaluate((d) => {
+        const b = d.getBoundingClientRect();
+        const out: string[] = [];
+        const walk = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const r of range.getClientRects())
+            if (r.left < b.left || r.right > b.right) out.push(`${n.textContent} at ${r.left}..${r.right}`);
+        }
+        const body = d.querySelector('.modal-body');
+        if (body !== null && body.scrollWidth > body.clientWidth) out.push('the body scrolls sideways');
+        return out;
+      });
+
+    const open = page.getByRole('main').getByRole('button', { name: 'Delete', exact: true }).first();
+    const confirm = dialog.getByRole('button', { name: 'Delete', exact: true });
+    await open.click();
+    await expect(dialog).toContainText('This cannot be undone.');
+    expect(await cut(dialog), 'the confirm').toEqual([]);
+    await fits(page, 'the confirm');
+
+    await confirm.click();
+    await expect(dialog.getByRole('alert')).toContainText('Someone changed policy');
+    expect(await cut(dialog), 'the changed notice').toEqual([]);
+    await dialog.getByRole('button', { name: 'Read again' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await open.click();
+    await confirm.click();
+    await expect(dialog.getByRole('link')).toHaveCount(LONG_POLICY.streams.length + 1);
+    expect(await cut(dialog), 'the in-use list').toEqual([]);
+    await fits(page, 'the in-use list');
+    const users = await dialog
+      .getByRole('link')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    expect(Math.min(...users), 'in-use link height').toBeGreaterThanOrEqual(24);
+    await page.keyboard.press('Escape');
+
+    await open.click();
+    await confirm.click();
+    const toast = page.locator('.toast', { hasText: 'was already deleted.' });
+    await expect(toast).toBeVisible();
+    expect(await cut(toast), 'the toast').toEqual([]);
+    const at = await toast.boundingBox();
+    expect((at?.x ?? -1) >= 0 && (at?.x ?? 0) + (at?.width ?? 0) <= size.width, 'the toast is in the window').toBe(
+      true,
+    );
+
+    // The list it goes to: the long code wraps, so the name beside it keeps a readable width.
+    const row = page.getByRole('table', { name: 'Playback policies' }).locator('tbody tr').first();
+    await expect(row).toBeVisible();
+    const actions = await row.getByRole('button', { name: /^Actions for / }).boundingBox();
+    expect((actions?.x ?? 0) + (actions?.width ?? 0), 'the row actions need no sideways scroll').toBeLessThanOrEqual(
+      size.width,
+    );
+  });
+}
 
 /**
  * The mint result in its dialog (the stream page's Mint a play token): it
