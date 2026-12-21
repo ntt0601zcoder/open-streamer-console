@@ -525,6 +525,16 @@ describe('ConfigEditor', () => {
     expect(panel).toHaveTextContent('server.api.cors.headers lists header names, so it shows as written.');
     expect(panel).toHaveTextContent('A comment beside it is masked');
     expect(panel).toHaveTextContent('or copy it into another stream, and the server refuses it: retype the whole URL');
+    // Both servers' ways: v2.0.1 masks the password hashes, an older one sends them as they are.
+    expect(panel).toHaveTextContent(
+      "sessions.token_secret, a user's password hash, any value under a key named secret",
+    );
+    expect(panel).toHaveTextContent(
+      "The server keeps a password hash shown as xxxxx by the user's name, and refuses one under a new or changed name: set that user's password again.",
+    );
+    expect(panel).toHaveTextContent(
+      'A server older than v2.0.1 shows the password hashes as they are: they are hashes, not passwords.',
+    );
   });
 
   it('the Users and Templates tabs edit and read the same text', async () => {

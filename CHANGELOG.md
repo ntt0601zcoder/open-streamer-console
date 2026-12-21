@@ -217,7 +217,9 @@ follow `vMAJOR.MINOR.PATCH`.
   mouse passes over it and away; a card focused by a click still stops when
   the pointer leaves.
 - **The config editor's subtitle** says the document is as the server
-  sends it, and that what the server masks shows as xxxxx.
+  sends it, and that what the server masks shows as xxxxx. Its Secrets
+  help says how Open Streamer v2.0.1 masks and keeps users' password
+  hashes, and that an older server shows them.
 
 ## v2.0.0 (2026-12-14)
 

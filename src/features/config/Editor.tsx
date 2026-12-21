@@ -843,8 +843,8 @@ function SecretsHelp() {
     <div className="cfg-help">
       <p>
         <code className="mono">xxxxx</code> stands for a stored secret: a password or key inside a URL, a stream key, an
-        SRT passphrase, <span className="mono">sessions.token_secret</span>, any value under a key named secret, and
-        every header value.
+        SRT passphrase, <span className="mono">sessions.token_secret</span>, a user's password hash, any value under a
+        key named secret, and every header value.
       </p>
       <ul className="cfg-help-list">
         <li>
@@ -865,7 +865,11 @@ function SecretsHelp() {
           <span className="mono">server.api.cors.headers</span> lists header names, so it shows as written. A comment
           beside it is masked, as beside any headers key.
         </li>
-        <li>Users' password hashes are shown as they are: they are hashes, not passwords.</li>
+        <li>
+          The server keeps a password hash shown as <code className="mono">xxxxx</code> by the user's name, and refuses
+          one under a new or changed name: set that user's password again. A server older than v2.0.1 shows the password
+          hashes as they are: they are hashes, not passwords.
+        </li>
       </ul>
     </div>
   );
