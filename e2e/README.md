@@ -15,13 +15,26 @@ OSV2_SERVER_DIR=../open-streamer npm run e2e:local -- e2e/play.spec.ts --project
 ```
 
 `OSV2_SERVER_DIR` is a checkout of the server repo, at whatever branch is
-checked out there (during M6b, the `m6b/impl` worktree). `scripts/e2e-local.sh`:
+checked out there (during M6b, the `m6b/impl` worktree). With a v2.0.1
+server, the streams with a ladder also need its transcoder, which
+`make ostranscoder` builds in that checkout:
+
+```sh
+OSV2_SERVER_DIR=../open-streamer \
+  OSV2_TRANSCODER=../open-streamer/dist/ostranscoder-amd64/ostranscoder npm run e2e:local
+```
+
+`scripts/e2e-local.sh`:
 
 1. builds `site/` in `node:<.nvmrc>-bookworm` unless it is newer than every source;
 2. builds `openstreamer`, `osconsole` and `e2e/harness` in
    `golang:1.26.12-bookworm` into `.e2e-bin/` (Go's caches go to
    `OSC_E2E_CACHE`, by default `~/.cache/open-streamer-console-e2e`);
-3. runs the harness on the host, which writes `.e2e-bin/e2e-env.json`;
+3. runs the harness on the host, which writes `.e2e-bin/e2e-env.json`. When
+   the server's `internal/api/openapi.json` has the playback policies, it
+   passes `-v201`, and with `OSV2_TRANSCODER` it first copies that binary's
+   whole directory to `.e2e-bin/ostranscoder-amd64/` (the binary loads libav
+   from the `lib/` beside it only) and passes `-transcoder-bin`;
 4. runs `npx playwright test` in the pinned image with that file;
 5. stops the harness, which fails the run if any process printed a sentinel.
 
@@ -31,7 +44,9 @@ stopped on an interrupt. Every port is `127.0.0.1:0`.
 In CI (`e2e` job) the image is the job container and `OSC_E2E_MODE=standalone`
 with no `OSC_E2E_SERVER_URL` makes `globalSetup` start the harness itself, from
 `OSC_E2E_HARNESS`, `OSC_E2E_SERVER_BIN`, `OSC_E2E_OSCONSOLE_BIN` and
-`OSC_E2E_FIXTURES`. The server's console smoke test (Task 21) sets the env
+`OSC_E2E_FIXTURES`, with `-v201` told as above from the checkout that holds
+the fixtures. CI has no transcoder, so the ladder specs skip there: run them
+locally with `OSV2_TRANSCODER`. The server's console smoke test (Task 21) sets the env
 contract itself, in embedded mode.
 
 No trace, video or screenshot is kept, and CI uploads no report: they would
@@ -42,7 +57,8 @@ has already checked.
 ## The harness
 
 `e2e/harness` (stdlib Go) takes `-server-bin`, `-osconsole-bin`,
-`-fixtures DIR` (the server's `testdata/fixtures`) and `-out FILE`. It starts:
+`-fixtures DIR` (the server's `testdata/fixtures`) and `-out FILE`, and two
+optional flags, `-v201` and `-transcoder-bin BIN` (below). It starts:
 
 - osconsole **A** with no server list: `OSC_E2E_CONSOLE_URL`;
 - osconsole **C** over HTTPS with a self-signed certificate:
@@ -55,6 +71,22 @@ has already checked.
   stream below. It reads the `api` and `http` lines of the server's stdout;
 - osconsole **B** with `OPENSTREAMER_CONSOLE_SERVERS=smoke=127.0.0.1:<api>`:
   its origin is not in `cors.origins`, and its picker lists `smoke`.
+
+`-v201` adds what a v2.0.1 server takes and an older one refuses. Without it
+the config is the one v2.0.0 takes, byte for byte
+(`e2e/harness/testdata/config.golden.yaml`). It holds:
+
+- the policies `osc-deny` (denies 127.0.0.0/8 and ::1) and `osc-require`
+  (requires a token, signed with `sessions.token_secret`);
+- `osc-switch`, two inputs that both play: `h264_aac.mp4` and
+  `h264_aac_loop.ts`, which the `media` mount then holds too;
+- `osc-policy` under `osc-deny`, and `osc-reqtok` under `osc-require`.
+
+`-transcoder-bin BIN`, with `-v201` only, writes `server.transcoder.binary`
+and two streams with a ladder: `osc-ladder` (720p and 360p in H.264, a key
+frame every 2 s) and `osc-hevc` (540p in H.265 first, then 360p in H.264).
+Without it neither stream exists, and the specs that need one skip, naming
+the transcoder.
 
 On SIGTERM it stops every process group (SIGTERM, then SIGKILL to every
 group still running after 10 s) and exits 1 when:
@@ -91,6 +123,12 @@ mount name of the harness is assumed), and find config lines by their text.
 | `OSC_E2E_EVENTS_STREAM`                                                                                                   | `events.spec` only: open; edited to raise `stream.updated`                                                                                                                                                                                                                                       |
 | `OSC_E2E_CONFIG_TEMPLATE`, `OSC_E2E_CONFIG_STREAM`                                                                        | `config.spec` only: a template whose entry in the config file has the lines `hls: true` and `dash: true` or `dash: false` under its `outputs` (in any order, without comments on them), and a stream inheriting its outputs                                                                      |
 | `OSC_E2E_RUNTIME_STREAM`                                                                                                  | optional, read only                                                                                                                                                                                                                                                                              |
+| `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec` and `input-switch.spec` skip                                                                                                                                                                      |
+| `OSC_E2E_SWITCH_STREAM`                                                                                                   | with `OSC_E2E_V201`: open, `hls` on, exactly two inputs that both deliver H.264 and AAC; `input-switch.spec` alone switches it, and adds and removes a third input                                                                                                                               |
+| `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which denies the address the browser plays from                                                                                                                                                                                     |
+| `OSC_E2E_REQTOKEN_STREAM`, `OSC_E2E_REQUIRE_POLICY`                                                                       | with `OSC_E2E_V201`: a stream without `play_auth` and its playback policy, which requires a token and has no secret of its own                                                                                                                                                                   |
+| `OSC_E2E_LADDER_STREAM`                                                                                                   | with a transcoder: a 4:3 source in the renditions `720p` (2500 kbit/s) and `360p`, both H.264; its checks skip without it                                                                                                                                                                        |
+| `OSC_E2E_HEVC_STREAM`                                                                                                     | with a transcoder: the renditions `540p` in H.265 first, then `360p` in H.264; its checks skip without it                                                                                                                                                                                        |
 | `OSC_E2E_SENTINELS`                                                                                                       | a comma list of every password, the token secret, the header value and the passphrase                                                                                                                                                                                                            |
 
 What the server must hold, besides the variables:
@@ -126,6 +164,12 @@ What the server must hold, besides the variables:
   change, so a pointer held still is then over a neighbour. A test that
   points at a card, or waits for one to preview, first filters the grid to
   that stream.
+- **The switch stream** (`OSC_E2E_SWITCH_STREAM`): `input-switch.spec` makes
+  it automatic and on input 1 before each test by activating input 0. A
+  stream starts on whichever input delivers first, and the server never
+  fails back to a short looped file: each pass of the file restarts the
+  10 s that an input above the active one must read. Every other spec only
+  reads the stream, on either input.
 - **Workers: 3 for every project together** (R4-2), WebKit included, so at
   most three editor feeds are open against the server's cap of 4.
 - **Projects:** `main` (Chromium: every spec but `config` and `a11y`),

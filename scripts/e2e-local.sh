@@ -10,7 +10,10 @@
 #      with Go's caches in OSC_E2E_CACHE (default
 #      ${XDG_CACHE_HOME:-~/.cache}/open-streamer-console-e2e), outside the
 #      tree so that gofmt -l . never walks the module cache;
-#   3. runs the harness on the host, which writes .e2e-bin/e2e-env.json;
+#   3. runs the harness on the host, which writes .e2e-bin/e2e-env.json. A
+#      server with the playback policies gets the v2.0.1 fixtures (-v201),
+#      and with OSV2_TRANSCODER (its ostranscoder, inside the bundle that
+#      `make ostranscoder` builds) the ladder streams too;
 #   4. runs `npx playwright test` in the Task 0 image
 #      (osv2-console-e2e-<pid>, --network host, --ipc=host), with the env
 #      file, passing this script's arguments through (a spec, --project …);
@@ -19,7 +22,8 @@
 # Every container runs as the calling user with --rm and is stopped on an
 # interrupt. Messages name the step, never a host path or a secret.
 #
-# usage: OSV2_SERVER_DIR=<server checkout> npm run e2e:local [-- playwright args]
+# usage: OSV2_SERVER_DIR=<server checkout> [OSV2_TRANSCODER=<bundle>/ostranscoder] \
+#          npm run e2e:local [-- playwright args]
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -42,6 +46,8 @@ SERVER_DIR=${OSV2_SERVER_DIR:-../open-streamer}
 [ -d "$SERVER_DIR/cmd/openstreamer" ] || fail "OSV2_SERVER_DIR is not an open-streamer checkout (it has no cmd/openstreamer)"
 [ -f "$SERVER_DIR/testdata/fixtures/h264_aac.mp4" ] || fail "OSV2_SERVER_DIR has no testdata/fixtures/h264_aac.mp4"
 SERVER_DIR=$(cd "$SERVER_DIR" && pwd)
+# The v2.0.1 fixtures hold keys an older server refuses.
+V201=$(grep -q '"/api/v1/policies"' "$SERVER_DIR/internal/api/openapi.json" && echo 1 || echo 0)
 [ -d node_modules/@playwright/test ] || fail "node_modules is missing: run npm ci first"
 command -v docker > /dev/null || fail "docker is needed"
 
@@ -76,6 +82,29 @@ container() {
 	wait $!
 }
 
+# The transcoder, for the ladder streams: its whole bundle directory, since
+# the binary loads libav from the lib/ beside it (DT_RPATH $ORIGIN/lib) only.
+# It is copied under the worktree: the harness runs no binary from elsewhere.
+BUNDLE="$BIN/ostranscoder-amd64"
+rm -rf "${BUNDLE:?}"
+V201_FLAG=
+TRANSCODER_BIN=
+if [ "$V201" = 1 ]; then
+	V201_FLAG=-v201
+	if [ -n "${OSV2_TRANSCODER:-}" ]; then
+		[ -f "$OSV2_TRANSCODER" ] && [ -x "$OSV2_TRANSCODER" ] || fail "OSV2_TRANSCODER is not an executable file"
+		cp -a "$(dirname "$OSV2_TRANSCODER")" "$BUNDLE"
+		[ -d "$BUNDLE/lib" ] || fail "the transcoder bundle has no lib/ beside it"
+		[ -x "$BUNDLE/ostranscoder" ] || fail "OSV2_TRANSCODER is not named ostranscoder"
+		TRANSCODER_BIN="$BUNDLE/ostranscoder"
+		echo "e2e:local: v2.0.1 fixtures, with the ladder streams"
+	else
+		echo "e2e:local: v2.0.1 fixtures; no ladder stream without OSV2_TRANSCODER"
+	fi
+elif [ -n "${OSV2_TRANSCODER:-}" ]; then
+	echo "e2e:local: this server is older than v2.0.1: OSV2_TRANSCODER is not used"
+fi
+
 # 1. The site, built by .nvmrc's Node only (R-CN14), when a source is newer than it.
 if [ -f site/index.html ] &&
 	[ -z "$(find src index.html vite.config.ts tsconfig.json package.json package-lock.json .nvmrc -newer site/index.html -print 2> /dev/null | head -n 1)" ]; then
@@ -107,7 +136,8 @@ RUNNING=
 ENV_FILE="$BIN/e2e-env.json"
 rm -f "$ENV_FILE"
 TMPDIR="$BIN/tmp" "$BIN/harness" -server-bin "$BIN/openstreamer" -osconsole-bin "$BIN/osconsole" \
-	-fixtures "$SERVER_DIR/testdata/fixtures" -out "$ENV_FILE" > "$BIN/harness.log" 2>&1 &
+	-fixtures "$SERVER_DIR/testdata/fixtures" -out "$ENV_FILE" $V201_FLAG \
+	${TRANSCODER_BIN:+-transcoder-bin "$TRANSCODER_BIN"} > "$BIN/harness.log" 2>&1 &
 HPID=$!
 deadline=$(($(date +%s) + 90))
 until [ -f "$ENV_FILE" ]; do

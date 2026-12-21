@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnvFile } from './envfile';
 
@@ -13,7 +13,9 @@ import { loadEnvFile } from './envfile';
  * The harness gets its inputs from:
  * - OSC_E2E_HARNESS: a built harness binary (default: go build ./e2e/harness);
  * - OSC_E2E_SERVER_BIN, OSC_E2E_OSCONSOLE_BIN: the binaries it starts;
- * - OSC_E2E_FIXTURES: the server's testdata/fixtures directory.
+ * - OSC_E2E_FIXTURES: the server's testdata/fixtures directory, in its
+ *   checkout: the API document there says whether the harness writes the
+ *   v2.0.1 fixtures (hasPolicies). No ladder stream: CI has no transcoder.
  */
 export default async function globalSetup(): Promise<(() => Promise<void>) | undefined> {
   if (process.env.OSC_E2E_MODE !== 'standalone' || (process.env.OSC_E2E_SERVER_URL ?? '') !== '') return undefined;
@@ -39,7 +41,10 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
 
   const child = spawn(
     harness,
-    ['-server-bin', serverBin, '-osconsole-bin', consoleBin, '-fixtures', fixtures, '-out', out],
+    [
+      ...['-server-bin', serverBin, '-osconsole-bin', consoleBin, '-fixtures', fixtures, '-out', out],
+      ...(hasPolicies(fixtures) ? ['-v201'] : []),
+    ],
     { stdio: ['ignore', 'pipe', 'pipe'] },
   );
   // The harness prints only its own lines (never a child's output, a path or a secret).
@@ -72,6 +77,13 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
     rmSync(out, { force: true });
     if (code !== 0) throw new Error(`e2e: the harness failed its checks at stop (exit ${code}):\n${log}`);
   };
+}
+
+/** Whether the server checkout that holds fixtures has the playback policies, as scripts/e2e-local.sh tells a v2.0.1 server. */
+function hasPolicies(fixtures: string): boolean {
+  const doc = resolve(fixtures, '../../internal/api/openapi.json');
+  if (!existsSync(doc)) throw new Error('e2e: OSC_E2E_FIXTURES is not testdata/fixtures of a server checkout');
+  return readFileSync(doc, 'utf8').includes('"/api/v1/policies"');
 }
 
 /** Resolves once out exists; rejects if the harness exits first or takes over 90 s. */
