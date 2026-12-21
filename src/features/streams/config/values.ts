@@ -1,3 +1,4 @@
+import type { Rendition } from '../../../api/contract';
 import type { Status, Stream } from '../../../api/queries';
 import type { components } from '../../../api/schema';
 import { redactText, redactUrl } from '../../../lib/redact';
@@ -23,7 +24,6 @@ import type { SectionId } from './sections';
 
 type Input = components['schemas']['Input'];
 type Push = components['schemas']['Push'];
-type Rendition = components['schemas']['Rendition'];
 type StatusPush = components['schemas']['StatusPush'];
 
 /** The live facts merged into the cards. failed: the inputs seen failing (health.ts). */
@@ -81,6 +81,7 @@ export const CODEC_TEXT: Record<string, string> = {
   aac: 'AAC',
   opus: 'Opus',
   mp3: 'MP3',
+  av1: 'AV1',
 };
 
 export const codecText = (codec: string): string => CODEC_TEXT[codec.toLowerCase()] ?? codec.toUpperCase();

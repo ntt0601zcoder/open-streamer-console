@@ -1,6 +1,16 @@
 import { QueryClient, type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api } from './client';
+import {
+  type Policy,
+  type PolicyList,
+  type PolicyStatus,
+  routeMissing,
+  type SessionList,
+  type Status,
+  type StatusList,
+  type Stream,
+} from './contract';
 import { useFeedState } from './freshness';
 import type { paths } from './schema';
 import { currentSession, onSession, type Session } from './session';
@@ -113,9 +123,10 @@ export function useLiveInterval(live: boolean): number | false {
   return live ? liveInterval(state) : false;
 }
 
-/** useApi's options: a live read, or a fixed refetchInterval (which wins over live). */
+/** useApi's options: a live read, or a fixed refetchInterval (which wins over live); enabled false holds the read. */
 interface ApiOptions extends ReadOptions {
   refetchInterval?: number | false;
+  enabled?: boolean;
 }
 
 function useApi<T>(tail: QueryKeyTail, path: string, o: ApiOptions = {}): UseQueryResult<T> {
@@ -124,13 +135,17 @@ function useApi<T>(tail: QueryKeyTail, path: string, o: ApiOptions = {}): UseQue
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
     queryFn: async ({ signal }) => (await api<T>(path, { signal })).data,
-    enabled: s !== null,
+    enabled: s !== null && o.enabled !== false,
     refetchInterval: o.refetchInterval ?? live,
     refetchIntervalInBackground: false,
   });
 }
 
-function useVersioned<T>(tail: QueryKeyTail, path: string): UseQueryResult<Versioned<T>> {
+function useVersioned<T>(
+  tail: QueryKeyTail,
+  path: string,
+  o: { enabled?: boolean } = {},
+): UseQueryResult<Versioned<T>> {
   const s = useSession();
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
@@ -138,15 +153,13 @@ function useVersioned<T>(tail: QueryKeyTail, path: string): UseQueryResult<Versi
       const r = await api<T>(path, { signal });
       return r.etag === undefined ? { data: r.data } : { data: r.data, etag: r.etag };
     },
-    enabled: s !== null,
+    enabled: s !== null && o.enabled !== false,
   });
 }
 
 export type StreamList = Got<'/api/v1/streams'>;
-export type StatusList = Got<'/api/v1/status'>;
-export type Stream = Got<'/api/v1/streams/{name}'>;
-export type Status = Got<'/api/v1/streams/{name}/status'>;
-export type SessionList = Got<'/api/v1/sessions'>;
+/** Stream, Status, StatusList and SessionList carry server v2.0.1's fields (contract.ts); a v2.0.0 answer fits them too. */
+export type { SessionList, Status, StatusList, Stream };
 export type DvrInfo = Got<'/api/v1/streams/{name}/dvr'>;
 export type AssetList = Got<'/api/v1/assets'>;
 export type VodMounts = Got<'/api/v1/vod'>;
@@ -189,3 +202,24 @@ export const useWebhooks = (o?: ReadOptions) => useApi<Webhooks>(['webhooks'], '
  * is hidden.
  */
 export const useMetricsText = (o?: { refetchInterval?: number | false }) => useApi<string>(['metrics'], '/metrics', o);
+export const usePolicies = (o?: ReadOptions) => useApi<PolicyList>(['policies'], '/api/v1/policies', o);
+export const usePolicy = (code: string) =>
+  useVersioned<Policy>(['policy', code], `/api/v1/policies/${seg(code)}`, { enabled: code !== '' });
+export const usePolicyStatus = (code: string, o?: ReadOptions) =>
+  useApi<PolicyStatus>(['policy-status', code], `/api/v1/policies/${seg(code)}/status`, {
+    ...o,
+    enabled: code !== '',
+  });
+
+/**
+ * Whether the server has v2.0.1's fields (the older-server rule): true when
+ * st carries pinned_input, or when the policies read did not answer as a
+ * route the server lacks; true while that read is pending. It shares the
+ * Policies page's cached read, so callers add no request. The pinned_input
+ * test is canSwitch's (features/streams/stats.ts), written here so src/api
+ * imports nothing from src/features.
+ */
+export function useV201(st?: Status): boolean {
+  const policies = usePolicies();
+  return typeof st?.pinned_input === 'number' || !routeMissing(policies.error);
+}
