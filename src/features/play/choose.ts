@@ -7,6 +7,8 @@
  * that needs no token: a token URL never goes into the DOM (R-CN9).
  */
 
+import { videoOf } from './codecs';
+
 /** What a source is: an HLS playlist, a DASH manifest or an HTTP-TS stream. */
 export type PlayType = 'hls' | 'dash' | 'httpts';
 export type Engine = 'hls.js' | 'dash.js' | 'mpegts.js' | 'native' | 'none';
@@ -17,8 +19,13 @@ const NO_DASH = "This browser can't play DASH in the page: use HLS, or an extern
 const NO_HLS = "This browser can't play this stream in the page: use an external player.";
 const NO_HTTPTS = "This browser can't play HTTP-TS in the page: use HLS, or an external player.";
 
-/** Why the engine 'none' plays nothing: the text shown in place of a player. */
-export function noEngineText(type: PlayType, needsToken: boolean): string {
+/**
+ * Why nothing plays: the text shown in place of a player. codecs are the
+ * names (codecName) of what this browser cannot decode, when that is why;
+ * without any, it is the engine that is missing.
+ */
+export function noEngineText(type: PlayType, needsToken: boolean, codecs: readonly string[] = []): string {
+  if (codecs.length > 0) return `This browser cannot play ${codecs.join(' or ')}.`;
   if (needsToken) return EXTERNAL_ONLY;
   if (type === 'dash') return NO_DASH;
   if (type === 'httpts') return NO_HTTPTS;
@@ -29,6 +36,15 @@ export interface Support {
   mse: boolean;
   managedMse: boolean;
   nativeHls: boolean;
+  /** Whether MediaSource takes a codecs string ("avc1.64001F,mp4a.40.2"); false without MSE. */
+  canPlay(codecs: string): boolean;
+  /** Whether <video src> does, for the native engine. */
+  canPlayNative(codecs: string): boolean;
+}
+
+/** Whether what plays here (MSE, else the video element) decodes a codecs string. */
+export function codecsOk(s: Support, codecs: string): boolean {
+  return s.mse || s.managedMse ? s.canPlay(codecs) : s.canPlayNative(codecs);
 }
 
 export function chooseEngine(o: {
@@ -45,11 +61,23 @@ export function chooseEngine(o: {
   return o.nativeHls && !o.needsToken ? 'native' : 'none';
 }
 
+/** The MIME type of a codecs string: audio/mp4 when it holds no video. */
+const mimeOf = (codecs: string) => `${videoOf(codecs) === null ? 'audio' : 'video'}/mp4; codecs="${codecs}"`;
+
 /** What this browser has. */
 export function detectSupport(): Support {
-  const w = window as unknown as { MediaSource?: unknown; ManagedMediaSource?: unknown };
+  type Source = { isTypeSupported(type: string): boolean };
+  const w = window as unknown as { MediaSource?: Source; ManagedMediaSource?: Source };
   const mse = typeof w.MediaSource === 'function' || (typeof w.MediaSource === 'object' && w.MediaSource !== null);
   const managedMse = typeof w.ManagedMediaSource === 'function';
-  const nativeHls = document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '';
-  return { mse, managedMse, nativeHls };
+  const source = mse ? w.MediaSource : managedMse ? w.ManagedMediaSource : undefined;
+  const video = document.createElement('video');
+  const nativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+  return {
+    mse,
+    managedMse,
+    nativeHls,
+    canPlay: (codecs) => source?.isTypeSupported(mimeOf(codecs)) ?? false,
+    canPlayNative: (codecs) => video.canPlayType(mimeOf(codecs)) !== '',
+  };
 }

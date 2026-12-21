@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DvrInfo, Stream } from '../../api/queries';
+import { lacking, support } from '../../test/players';
 import { TEXT } from '../dvr/limits';
-import { EXTERNAL_ONLY, noEngineText, type Support } from './choose';
+import { EXTERNAL_ONLY, noEngineText } from './choose';
 import {
   afterEnd,
   continueAt,
@@ -47,8 +48,8 @@ function info(over: Partial<DvrInfo> = {}): DvrInfo {
   };
 }
 
-const MSE: Support = { mse: true, managedMse: false, nativeHls: false };
-const NONE: Support = { mse: false, managedMse: false, nativeHls: false };
+const MSE = support();
+const NONE = support({ mse: false });
 const EP = { http: 8080 };
 const blocked = (o: Partial<Parameters<typeof dvrBlockedText>[0]> = {}) =>
   dvrBlockedText({
@@ -59,6 +60,7 @@ const blocked = (o: Partial<Parameters<typeof dvrBlockedText>[0]> = {}) =>
     host: '10.0.0.5',
     endpoints: EP,
     pageHttps: false,
+    presentation: null,
     ...o,
   });
 
@@ -190,6 +192,12 @@ describe('why the DVR tab cannot play', () => {
     expect(blocked({ endpoints: {} })).toBe(TEXT.noHttp);
     // 5: the blocked origin.
     expect(blocked({ host: '10.0.0.5', pageHttps: true })).toBe(HTTPS_MISSING);
+    // 3b: a recording this browser cannot decode, said before any token is asked for.
+    const presentation = { name: 'cam1', variants: [{ label: '720p', codecs: 'hvc1.1.6.L93.B0,mp4a.40.2' }] };
+    const noHevc = support({ canPlay: lacking('hvc1') });
+    expect(blocked({ presentation, support: noHevc })).toBe('This browser cannot play H.265 Main.');
+    expect(blocked({ presentation, support: noHevc, needsToken: true })).toBe('This browser cannot play H.265 Main.');
+    expect(blocked({ presentation })).toBeNull();
     expect(blocked()).toBeNull();
     expect(blocked({ resolved: { name: 'cam1', outputs: { hls: true, play_auth: true } } })).toBeNull();
   });

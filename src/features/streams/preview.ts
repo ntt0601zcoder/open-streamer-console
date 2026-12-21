@@ -1,5 +1,7 @@
 import { chooseEngine, type PlayType, type Support } from '../play/choose';
-import { type Endpoints, type PlayKind, playUrls } from '../play/urls';
+import { servedCodecs } from '../play/codecs';
+import { codecPlays, type LiveId, liveBlockedText } from '../play/protocols';
+import { type Endpoints, playUrls } from '../play/urls';
 import type { StreamRow } from './rows';
 import { type PolicyStreams, policyOfRow } from './usePolicyStreams';
 
@@ -34,7 +36,7 @@ export function isProtected(r: StreamRow): boolean {
  * The kinds a preview tries, in order: HTTP-TS starts at the live edge
  * with the smallest engine, then the CMAF master, HLS (TS) and DASH.
  */
-const ORDER: readonly { kind: PlayKind; type: PlayType }[] = [
+const ORDER: readonly { kind: LiveId; type: PlayType }[] = [
   { kind: 'httpts', type: 'httpts' },
   { kind: 'hls-fmp4', type: 'hls' },
   { kind: 'hls-ts', type: 'hls' },
@@ -52,8 +54,9 @@ export const UNKNOWN_POLICIES = 'Playback policies decide who may play here: ope
 
 /**
  * What r's card plays: the first kind of ORDER that it serves, that this
- * browser has an engine for and whose URL the page may fetch, under its
- * first served name. Null for a protected stream, one not running, one
+ * browser has an engine and the codecs for and whose URL the page may
+ * fetch, under its first served name. When only the codecs are in the way,
+ * the skip names them. Null for a protected stream, one not running, one
  * with no status, and one with nothing the page can play.
  *
  * A stream under a playback policy is skipped, whatever the policy says: a
@@ -69,21 +72,25 @@ export function previewSource(
   if (r.status === undefined || r.state !== 'running' || isProtected(r)) return null;
   const src = firstPlayable(r, o);
   if (src === null) return null;
+  const policy = o.policies === null ? undefined : policyOfRow(o.policies, r);
+  if (policy?.require_token === true) return { skip: 'token' };
+  // Opening the stream would not play it either, so this comes before a policy that may refuse.
+  if ('skip' in src) return src;
   if (o.policies === null) return { skip: 'policy', title: UNKNOWN_POLICIES };
-  const policy = policyOfRow(o.policies, r);
   if (policy === undefined) return src;
-  if (policy.require_token === true) return { skip: 'token' };
   return {
     skip: 'policy',
     title: `Its playback policy ${policy.code} decides who may play: open the stream to play it.`,
   };
 }
 
-/** The first kind of ORDER that r serves and this page can play; null with none. */
+/** The first kind of ORDER that r serves and this page can play; the codec skip when only codecs rule out every one; null with none. */
 function firstPlayable(
   r: StreamRow,
   o: { host: string; endpoints: Endpoints; pageHttps: boolean; support: Support },
-): { type: PlayType; url: string } | null {
+): { type: PlayType; url: string } | { skip: 'codec'; title: string } | null {
+  const served = servedCodecs(r.status)[0] ?? null;
+  let cannot: LiveId | null = null;
   const urls = playUrls({
     host: o.host,
     endpoints: o.endpoints,
@@ -95,7 +102,10 @@ function firstPlayable(
     const u = urls.find((x) => x.kind === k.kind);
     if (u === undefined || u.blockedReason !== undefined) continue;
     if (chooseEngine({ type: k.type, needsToken: false, ...o.support }) === 'none') continue;
-    return { type: k.type, url: u.url };
+    if (codecPlays(k.kind, served, o.support)) return { type: k.type, url: u.url };
+    cannot ??= k.kind;
   }
-  return null;
+  if (cannot === null) return null;
+  const title = liveBlockedText({ id: cannot, served, support: o.support, needsToken: false });
+  return title === null ? null : { skip: 'codec', title };
 }

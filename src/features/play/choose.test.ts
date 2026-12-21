@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chooseEngine, detectSupport, EXTERNAL_ONLY, noEngineText } from './choose';
+import { support } from '../../test/players';
+import { chooseEngine, codecsOk, detectSupport, EXTERNAL_ONLY, noEngineText } from './choose';
 
 const base = { mse: false, managedMse: false, nativeHls: false, needsToken: false };
 
@@ -56,20 +57,59 @@ describe('detectSupport', () => {
     vi.stubGlobal('MediaSource', { isTypeSupported: () => true });
     vi.stubGlobal('ManagedMediaSource', undefined);
     const canPlay = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
-    expect(detectSupport()).toEqual({ mse: true, managedMse: false, nativeHls: true });
+    expect(detectSupport()).toMatchObject({ mse: true, managedMse: false, nativeHls: true });
     expect(canPlay).toHaveBeenCalledWith('application/vnd.apple.mpegurl');
   });
 
   it('jsdom alone has none of them', () => {
     vi.stubGlobal('MediaSource', undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
-    expect(detectSupport()).toEqual({ mse: false, managedMse: false, nativeHls: false });
+    expect(detectSupport()).toMatchObject({ mse: false, managedMse: false, nativeHls: false });
   });
 
   it('a ManagedMediaSource without MediaSource (iOS 17.1+)', () => {
     vi.stubGlobal('MediaSource', undefined);
     vi.stubGlobal('ManagedMediaSource', vi.fn());
     vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
-    expect(detectSupport()).toEqual({ mse: false, managedMse: true, nativeHls: true });
+    expect(detectSupport()).toMatchObject({ mse: false, managedMse: true, nativeHls: true });
+  });
+
+  it("detectSupport's canPlay asks MediaSource, then ManagedMediaSource", () => {
+    const asked = vi.fn((t: string) => !t.includes('hvc1'));
+    const managed = vi.fn(() => true);
+    vi.stubGlobal('MediaSource', { isTypeSupported: asked });
+    vi.stubGlobal('ManagedMediaSource', Object.assign(vi.fn(), { isTypeSupported: managed }));
+    expect(detectSupport().canPlay('avc1.64001F,mp4a.40.2')).toBe(true);
+    expect(asked).toHaveBeenLastCalledWith('video/mp4; codecs="avc1.64001F,mp4a.40.2"');
+    expect(detectSupport().canPlay('hvc1.1.6.L93.B0')).toBe(false);
+    expect(detectSupport().canPlay('mp4a.40.2')).toBe(true);
+    expect(asked).toHaveBeenLastCalledWith('audio/mp4; codecs="mp4a.40.2"');
+    expect(managed).not.toHaveBeenCalled();
+
+    vi.stubGlobal('MediaSource', undefined);
+    expect(detectSupport().canPlay('hvc1.1.6.L93.B0')).toBe(true);
+    expect(managed).toHaveBeenLastCalledWith('video/mp4; codecs="hvc1.1.6.L93.B0"');
+  });
+
+  it('with no MSE canPlay is false, and canPlayNative asks the video element', () => {
+    vi.stubGlobal('MediaSource', undefined);
+    vi.stubGlobal('ManagedMediaSource', undefined);
+    const canPlay = vi
+      .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockImplementation((t) => (t.includes('hvc1') ? '' : 'probably'));
+    const s = detectSupport();
+    expect(s.canPlay('avc1.64001F')).toBe(false);
+    expect(s.canPlayNative('avc1.64001F')).toBe(true);
+    expect(canPlay).toHaveBeenLastCalledWith('video/mp4; codecs="avc1.64001F"');
+    expect(s.canPlayNative('hvc1.1.6.L93.B0')).toBe(false);
+  });
+});
+
+describe('codecsOk', () => {
+  it('asks what will play the source: MSE, else the video element', () => {
+    const asks = { canPlay: () => true, canPlayNative: () => false };
+    expect(codecsOk(support(asks), 'x')).toBe(true);
+    expect(codecsOk(support({ ...asks, mse: false, managedMse: true }), 'x')).toBe(true);
+    expect(codecsOk(support({ ...asks, mse: false, nativeHls: true }), 'x')).toBe(false);
   });
 });

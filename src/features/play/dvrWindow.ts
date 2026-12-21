@@ -1,6 +1,8 @@
 import type { DvrInfo, Stream } from '../../api/queries';
 import { MAX_DUR_SEC, type Selection, selectionOf, TEXT } from '../dvr/limits';
-import { chooseEngine, noEngineText, type Support } from './choose';
+import type { Support } from './choose';
+import type { Served } from './codecs';
+import { liveBlockedText } from './protocols';
 import { type Endpoints, playUrls } from './urls';
 import { NEEDS_TOKEN } from './usePreviewToken';
 
@@ -95,7 +97,9 @@ export function afterEnd(
 /**
  * Why the DVR tab can't play, from what the page knows without a read
  * (rows 1 to 5, in order), or null when it can: HLS off, a stream that needs
- * a token (play_auth or its playback policy) for anyone but an editor, no engine, no HTTP listener, a blocked origin.
+ * a token (play_auth or its playback policy) for anyone but an editor, no
+ * engine or none of the codecs, no HTTP listener, a blocked origin. The
+ * recording is the stream's presentation (every rung), whatever name plays.
  */
 export function dvrBlockedText(o: {
   resolved: Stream;
@@ -105,11 +109,14 @@ export function dvrBlockedText(o: {
   host: string;
   endpoints: Endpoints;
   pageHttps: boolean;
+  /** What the stream's own name carries (servedCodecs' first); null when nothing says. */
+  presentation: Served | null;
 }): string | null {
   if (o.resolved.outputs?.hls !== true) return TEXT.noHls;
   const needsToken = o.needsToken;
   if (needsToken && !o.editor) return NEEDS_TOKEN;
-  if (chooseEngine({ type: 'hls', needsToken, ...o.support }) === 'none') return noEngineText('hls', needsToken);
+  const cannot = liveBlockedText({ id: 'hls-fmp4', served: o.presentation, support: o.support, needsToken });
+  if (cannot !== null) return cannot;
   const http = playUrls({
     host: o.host,
     endpoints: o.endpoints,
