@@ -26,6 +26,12 @@
   }
 }
 
+/* A name of 128 characters may hold no space: anywhere, not break-word, which
+   still counts the whole word in the header column's least width. */
+.pol-subtitle {
+  overflow-wrap: anywhere;
+}
+
 .pol-description {
   max-width: 80ch;
   margin: 0;
@@ -55,13 +61,37 @@
   overflow-wrap: anywhere;
 }
 
+/* Who names the policy, as a wrapping row of names. */
+.pol-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin: 0;
+  padding: 0;
+  line-height: 1.5rem;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .pol-users {
   margin: 0.5rem 0 0;
   padding-inline-start: 1.25rem;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
 }
 
-.pol-users li {
-  padding-block: 0.125rem;
+/* A link as tall as its line (24 px), to touch; a block, so that a wrapped one's bullet stays by its first line. */
+.pol-names a,
+.pol-users a {
+  display: block;
+  width: fit-content;
+}
+
+/* A long code wraps too; the least width keeps a short one whole. */
+.policies .pol-code a {
+  display: block;
+  min-width: 14ch;
+  overflow-wrap: anywhere;
 }
 
 /* The reasons with no refusal, folded under the table and level with its cells. */

@@ -5,7 +5,7 @@ import { POLL_MS } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { MASK } from '../../lib/redact';
 import { mockFetch } from '../../test/http';
-import { noRoute, policyServer } from '../../test/policyServer';
+import { noRoute, policyServer, refusal } from '../../test/policyServer';
 import { renderUi, signInAs } from '../../test/render';
 import { policy, policyStatus } from '../../test/v201';
 import PolicyPage from './PolicyPage';
@@ -29,6 +29,18 @@ describe('PolicyPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'geo-vn' })).toBeInTheDocument();
     expect(screen.getByText('See http://xxxxx@host/a')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it('redacts a token in the name and in a list entry', async () => {
+    await signInAs('viewer');
+    policyServer({
+      policies: [policy('geo-vn', { name: 'Ask token=abc123', deny_user_agents: ['Bot token=def456'] })],
+    });
+    const { container } = open();
+    const list = within(await card('Rules')).getByRole('list', { name: 'Denied players' });
+    expect(list).toHaveTextContent('Bot token=xxxxx');
+    expect(screen.getByText('Ask token=xxxxx')).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/abc123|def456/);
   });
 
   it('a viewer has no Delete', async () => {
@@ -138,6 +150,46 @@ describe('PolicyPage', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 10));
     expect(reads()).toBe(2);
     expect(screen.getByRole('link', { name: 'cam9' })).toBeInTheDocument();
+  });
+
+  it('a policy deleted elsewhere: the live status finds out, and the page says so', async () => {
+    await signInAs('editor');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const srv = policyServer({ policies: [policy('geo-vn')] });
+    open();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByRole('region', { name: 'Rules' })).toBeInTheDocument();
+    srv.policies = [];
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 10));
+    // Only the status was read again: the policy itself is still cached.
+    expect(srv.calls.filter((c) => c.path === '/api/v1/policies/geo-vn')).toHaveLength(1);
+    expect(screen.getByText('No policy named geo-vn.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Rules' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('a live status read that starts failing says the counts are old, until one succeeds', async () => {
+    await signInAs('viewer');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const srv = policyServer({
+      policies: [policy('geo-vn')],
+      status: { 'geo-vn': policyStatus('geo-vn', { streams: ['cam1'] }) },
+    });
+    open();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByRole('link', { name: 'cam1' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    srv.statusAnswer = () => refusal(500, 'internal', 'the status could not be read');
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 10));
+    // One notice for both cards, which keep the last good read.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Used by and Refusals show the last good read: the status could not be read',
+    );
+    expect(screen.getByRole('link', { name: 'cam1' })).toBeInTheDocument();
+    srv.statusAnswer = null;
+    await act(async () => screen.getByRole('button', { name: 'Retry' }).click());
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('a missing policy says No policy named x', async () => {

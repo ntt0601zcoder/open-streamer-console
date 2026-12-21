@@ -487,6 +487,84 @@ export async function serveWebhooks(page: Page): Promise<void> {
   );
 }
 
+/**
+ * A playback policy with everything as long as the contract allows: a
+ * 64-character code, a 128-character name and list entries, with nowhere to
+ * break (not even a hyphen); and the streams and the template that name it. Invented values.
+ */
+export const LONG_POLICY = {
+  code: 'policy'.padEnd(64, 'long0123456789'),
+  name: 'Name'.padEnd(128, 'withnospace'),
+  streams: ['stream'.padEnd(64, 'long0123456789'), 'cam1', 'cam2'],
+  template: 'template'.padEnd(64, 'long0123456789'),
+} as const;
+
+/**
+ * Serves the policy routes as a v2.0.1 server would, holding LONG_POLICY
+ * alone: the list, the policy with an ETag, its status, and each DELETE
+ * refused with the next of refusals (the last one again after them).
+ * Nothing reaches the server.
+ */
+export async function servePolicies(
+  page: Page,
+  refusals: readonly ('policy_in_use' | 'precondition_failed' | 'not_found')[] = ['policy_in_use'],
+): Promise<void> {
+  let deletes = 0;
+  const { code, name, streams: users, template } = LONG_POLICY;
+  const policy = {
+    code,
+    name,
+    description: 'Description'.padEnd(200, 'withnospace'),
+    require_token: true,
+    deny_user_agents: ['Player'.padEnd(256, 'withnospace')],
+    allow_countries: ['vn', 'th', 'la', 'kh', 'mm'],
+  };
+  const refused = Object.fromEntries(
+    [
+      'ip_denied',
+      'ip_not_allowed',
+      'country_denied',
+      'country_not_allowed',
+      'user_agent_denied',
+      'user_agent_not_allowed',
+      'domain_not_allowed',
+      'geoip_unavailable',
+      'missing',
+      'invalid',
+      'expired',
+    ].map((r, i) => [r, i % 3 === 0 ? 1200 * i + 4 : 0]),
+  );
+  const own = `/api/v1/policies/${code}`;
+  await page.route(
+    (url) => url.pathname === '/api/v1/policies' || url.pathname.startsWith('/api/v1/policies/'),
+    async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const method = route.request().method();
+      // Standalone, the server is another origin: the CORS answer the server would give.
+      const cors = {
+        'Access-Control-Allow-Origin': (await route.request().headerValue('origin')) ?? '*',
+        'Access-Control-Allow-Headers': 'Authorization, Accept, If-Match',
+        'Access-Control-Allow-Methods': 'GET, DELETE',
+        'Access-Control-Expose-Headers': 'ETag',
+      };
+      const answer = (status: number, json: unknown, more: Record<string, string> = {}) =>
+        route.fulfill({ status, headers: { ...cors, ...more }, json });
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (method === 'DELETE' && path === own) {
+        const code = refusals[Math.min(deletes++, refusals.length - 1)];
+        const errors = code === 'policy_in_use' ? [...users.map((s) => `stream ${s}`), `template ${template}`] : [];
+        const status = code === 'policy_in_use' ? 409 : code === 'precondition_failed' ? 412 : 404;
+        return answer(status, { error: { code, message: 'refused', errors } });
+      }
+      if (method === 'GET' && path === '/api/v1/policies') return answer(200, { policies: [policy] });
+      if (method === 'GET' && path === own) return answer(200, policy, { ETag: '"p1"' });
+      if (method === 'GET' && path === `${own}/status`)
+        return answer(200, { code, streams: users, templates: [template], refused });
+      return answer(404, { error: { code: 'not_found', message: 'no such policy', errors: [] } });
+    },
+  );
+}
+
 /** What serveSwitchable changes further in each running stream's status. */
 type SwitchState = { active_input?: number; pinned_input?: number; input_switches?: number };
 

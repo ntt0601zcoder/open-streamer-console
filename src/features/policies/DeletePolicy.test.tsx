@@ -42,6 +42,18 @@ describe('DeletePolicy', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it('sends the ETag read when it opened, not one the page read since', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    const srv = policyServer({ policies: [policy('geo-vn')] });
+    const ui = renderUi(<DeletePolicy policy={policy('geo-vn')} etag={'"p7"'} onDone={() => {}} />, {
+      path: '/policies/geo-vn',
+    });
+    ui.rerender(<DeletePolicy policy={policy('geo-vn', { name: 'New' })} etag={'"p8"'} onDone={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(srv.calls.find((c) => c.method === 'DELETE')?.ifMatch).toBe('"p7"'));
+  });
+
   it('the 409 policy_in_use list links each stream to its editor', async () => {
     const { user, dlg, onDone, history } = await pressed(
       refusal(409, 'policy_in_use', 'the policy is in use', ['stream cam1', 'stream cam2', 'template cams']),

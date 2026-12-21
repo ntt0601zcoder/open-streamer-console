@@ -9,13 +9,11 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { Menu } from '../../ui/Menu';
-import { PageHeader } from '../../ui/PageHeader';
 import { TableGhost } from '../../ui/TableGhost';
 import { DeletePolicy } from './DeletePolicy';
+import { PoliciesHead, policyHeads } from './PoliciesHead';
 import { NO_POLICIES, rulesSummary, tokenText } from './rules';
 import './policies.css';
-
-const HEADS = ['Code', 'Name', 'Token', 'Rules'];
 
 const byCode = (a: Policy, b: Policy) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 
@@ -42,6 +40,7 @@ export default function PoliciesPage() {
           </Link>
         ),
         sort: byCode,
+        className: 'pol-code',
       },
       { key: 'name', header: 'Name', cell: (p) => redactText(p.name ?? ''), className: 'pol-name' },
       { key: 'token', header: 'Token', cell: tokenText, className: 'pol-token' },
@@ -81,12 +80,7 @@ export default function PoliciesPage() {
   const list = policies.data?.policies;
   return (
     <section className="os-page">
-      <PageHeader pretitle="Admin" title="Playback policies">
-        <p className="page-subtitle text-secondary mt-1 mb-0">
-          Rules that decide who may play a stream: addresses, countries, players, page domains and tokens. A stream
-          names one in its Playback policy section.
-        </p>
-      </PageHeader>
+      <PoliciesHead />
       {!v201 ? (
         <Card flush>
           <EmptyState icon="policy" title={NO_POLICIES} />
@@ -97,7 +91,7 @@ export default function PoliciesPage() {
           {list === undefined ? (
             policies.error === null && (
               <Card flush>
-                <TableGhost heads={can.write ? [...HEADS, 'Actions'] : HEADS} label="Reading the policies…" />
+                <TableGhost heads={policyHeads(can.write)} label="Reading the policies…" />
               </Card>
             )
           ) : (

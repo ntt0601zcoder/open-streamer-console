@@ -1,16 +1,16 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Fragment, type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Link } from 'wouter';
 import { ApiError } from '../../api/client';
 import { type Policy, type PolicyStatus, REFUSAL_REASONS, routeMissing } from '../../api/contract';
-import { usePolicy, usePolicyStatus } from '../../api/queries';
+import { usePolicy, usePolicyStatus, useSession } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { redactText } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { DataTable } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
-import { ErrorBanner } from '../../ui/ErrorBanner';
+import { ErrorBanner, messageOf } from '../../ui/ErrorBanner';
 import { formatCount } from '../../ui/format';
 import { PageHeader } from '../../ui/PageHeader';
 import { DeletePolicy } from './DeletePolicy';
@@ -28,6 +28,7 @@ export default function PolicyPage({ code }: { code: string }) {
   const read = usePolicy(code);
   const status = usePolicyStatus(code, { live: true });
   const can = useCan();
+  const role = useSession()?.role;
   const [deleting, setDeleting] = useState(false);
   // A policy deleted elsewhere: the live status finds out first.
   const gone = noSuchPolicy(read.error) || noSuchPolicy(status.error);
@@ -58,6 +59,12 @@ export default function PolicyPage({ code }: { code: string }) {
     body = (
       <>
         {read.error !== null && <ErrorBanner error={read.error} onRetry={() => void read.refetch()} />}
+        {policy !== undefined && status.error !== null && status.data !== undefined && (
+          <ErrorBanner
+            error={`Used by and Refusals show the last good read: ${messageOf(status.error, role)}`}
+            onRetry={() => void status.refetch()}
+          />
+        )}
         {policy !== undefined ? (
           <Cards policy={policy} status={status} />
         ) : (
@@ -86,7 +93,7 @@ export default function PolicyPage({ code }: { code: string }) {
           ) : undefined
         }
       >
-        {name !== '' && <p className="page-subtitle text-secondary mt-1 mb-0">{name}</p>}
+        {name !== '' && <p className="page-subtitle pol-subtitle text-secondary mt-1 mb-0">{name}</p>}
       </PageHeader>
       {description !== '' && <p className="pol-description">{description}</p>}
       {body}
@@ -135,7 +142,11 @@ function Cards({ policy, status }: { policy: Policy; status: UseQueryResult<Poli
   );
 }
 
-/** What the status read gives, or that it is running, or its error; pad for a flush card. */
+/**
+ * What the status read gives, or that it is running, or its error; pad for
+ * a flush card. A live read that fails later keeps the last good one, and
+ * the page says so above the cards.
+ */
 function StatusRead({
   status,
   pad = false,
@@ -214,27 +225,39 @@ function Entries({ label, entries }: { label: string; entries: readonly string[]
 }
 
 function UsedBy({ status }: { status: PolicyStatus }) {
+  const id = useId();
   if (status.streams.length === 0 && status.templates.length === 0)
     return <p className="text-secondary m-0">No stream or template names it.</p>;
   return (
     <div className="datagrid pol-rules-grid">
       {status.streams.length > 0 && (
         <div className="datagrid-item">
-          <div className="datagrid-title">Streams</div>
-          <div className="datagrid-content font-monospace">
-            {status.streams.map((s, i) => (
-              <Fragment key={s}>
-                {i > 0 && ', '}
-                <Link href={`/streams/${encodeURIComponent(s)}`}>{s}</Link>
-              </Fragment>
-            ))}
+          <div className="datagrid-title" id={`${id}-s`}>
+            Streams
+          </div>
+          <div className="datagrid-content">
+            <ul className="pol-names font-monospace" aria-labelledby={`${id}-s`}>
+              {status.streams.map((s) => (
+                <li key={s}>
+                  <Link href={`/streams/${encodeURIComponent(s)}`}>{s}</Link>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       )}
       {status.templates.length > 0 && (
         <div className="datagrid-item">
-          <div className="datagrid-title">Templates</div>
-          <div className="datagrid-content font-monospace">{status.templates.join(', ')}</div>
+          <div className="datagrid-title" id={`${id}-t`}>
+            Templates
+          </div>
+          <div className="datagrid-content">
+            <ul className="pol-names font-monospace" aria-labelledby={`${id}-t`}>
+              {status.templates.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
     </div>

@@ -9,6 +9,8 @@ export interface PolicyServer {
   etag: string;
   /** Answers the next DELETE; 204, and the policy gone, without one. */
   deleteAnswer: Response | null;
+  /** Answers every status read, in place of status; the default without one. */
+  statusAnswer: (() => Response) | null;
   calls: { method: string; path: string; ifMatch: string | null }[];
 }
 
@@ -22,7 +24,15 @@ export const noRoute = () =>
 
 /** A fake API of the policy routes; mutate the returned state to change what it serves. */
 export function policyServer(o: Partial<Omit<PolicyServer, 'calls'>> = {}): PolicyServer {
-  const st: PolicyServer = { policies: [], status: {}, etag: '"p1"', deleteAnswer: null, calls: [], ...o };
+  const st: PolicyServer = {
+    policies: [],
+    status: {},
+    etag: '"p1"',
+    deleteAnswer: null,
+    statusAnswer: null,
+    calls: [],
+    ...o,
+  };
   const notFound = () => refusal(404, 'not_found', 'no such policy');
   mockFetch((url, init) => {
     const path = new URL(url).pathname;
@@ -34,6 +44,7 @@ export function policyServer(o: Partial<Omit<PolicyServer, 'calls'>> = {}): Poli
     if (method === 'DELETE' && st.deleteAnswer !== null) return st.deleteAnswer;
     const p = st.policies.find((x) => x.code === code);
     if (p === undefined) return notFound();
+    if (m?.[2] !== undefined && st.statusAnswer !== null) return st.statusAnswer();
     if (m?.[2] !== undefined) return json(200, st.status[code] ?? policyStatus(code));
     if (method === 'DELETE') {
       st.policies = st.policies.filter((x) => x !== p);
