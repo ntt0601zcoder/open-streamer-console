@@ -4,6 +4,7 @@ import {
   type BrowserContext,
   test as base,
   expect,
+  type Locator,
   type Page,
 } from '@playwright/test';
 
@@ -128,6 +129,24 @@ export async function go(page: Page, path: string): Promise<void> {
   await page.evaluate((h) => {
     location.hash = h;
   }, `#${path}`);
+}
+
+/**
+ * Filters the Streams grid already shown to name alone and returns its card,
+ * for a test that points at a card or waits for it to preview. Other specs
+ * make and delete streams while it runs (osc-ed-…, osc-st-…, osc-ex-…,
+ * osc-del-…, rsp…), and in the whole grid each one moves the cards after
+ * it by a slot: the browser recomputes hover after a layout change, so a
+ * pointer held still is then over a neighbour, whose card plays instead or
+ * nothing plays, and a focused card can move off screen and stop. Filtered,
+ * no other spec's stream enters the grid.
+ */
+export async function soleCard(page: Page, name: string): Promise<Locator> {
+  await page.getByRole('searchbox', { name: 'Filter streams' }).fill(name);
+  const cards = page.locator('.stream-card');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toHaveAttribute('data-name', name);
+  return page.locator(`.stream-card[data-name="${name}"]`);
 }
 
 /** Clicks the user menu's item, with the user menu (top right, "User menu: {user}, {role}") opened first. */
