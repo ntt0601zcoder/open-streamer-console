@@ -24,3 +24,8 @@ test('a player of the kick stream is listed, and Kick removes it', async ({ page
   // The hold: the same viewer is refused.
   expect((await media.get(playlist)).status()).toBe(403);
 });
+
+/** The other kind, Server token, is policies.spec's: a session of the console's own preview. */
+test('a policy token session shows Policy token', () => {
+  test.skip(true, 'the console mints no policy token: signing one needs the openstreamer sign-token command');
+});

@@ -123,12 +123,12 @@ mount name of the harness is assumed), and find config lines by their text.
 | `OSC_E2E_EVENTS_STREAM`                                                                                                   | `events.spec` only: open; edited to raise `stream.updated`                                                                                                                                                                                                                                       |
 | `OSC_E2E_CONFIG_TEMPLATE`, `OSC_E2E_CONFIG_STREAM`                                                                        | `config.spec` only: a template whose entry in the config file has the lines `hls: true` and `dash: true` or `dash: false` under its `outputs` (in any order, without comments on them), and a stream inheriting its outputs                                                                      |
 | `OSC_E2E_RUNTIME_STREAM`                                                                                                  | optional, read only                                                                                                                                                                                                                                                                              |
-| `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec` and `input-switch.spec` skip                                                                                                                                                                      |
+| `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec`, `input-switch.spec` and `policies.spec` skip                                                                                                                                                     |
 | `OSC_E2E_SWITCH_STREAM`                                                                                                   | with `OSC_E2E_V201`: open, `hls` on, exactly two inputs that both deliver H.264 and AAC; `input-switch.spec` alone switches it, and adds and removes a third input                                                                                                                               |
-| `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which denies the address the browser plays from                                                                                                                                                                                     |
-| `OSC_E2E_REQTOKEN_STREAM`, `OSC_E2E_REQUIRE_POLICY`                                                                       | with `OSC_E2E_V201`: a stream without `play_auth` and its playback policy, which requires a token and has no secret of its own                                                                                                                                                                   |
-| `OSC_E2E_LADDER_STREAM`                                                                                                   | with a transcoder: a 4:3 source in the renditions `720p` (2500 kbit/s) and `360p`, both H.264; its checks skip without it                                                                                                                                                                        |
-| `OSC_E2E_HEVC_STREAM`                                                                                                     | with a transcoder: the renditions `540p` in H.265 first, then `360p` in H.264; its checks skip without it                                                                                                                                                                                        |
+| `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which denies the address the browser plays from; read by `policies.spec` alone, and no other stream or template names the policy                                                                                                    |
+| `OSC_E2E_REQTOKEN_STREAM`, `OSC_E2E_REQUIRE_POLICY`                                                                       | with `OSC_E2E_V201`: a stream without `play_auth` and its playback policy, which requires a token and has no secret of its own; `policies.spec` alone plays it                                                                                                                                   |
+| `OSC_E2E_LADDER_STREAM`                                                                                                   | with a transcoder: a 4:3 source in the renditions `720p` (2500 kbit/s) and `360p`, both H.264 and written `codec: h264`, `hls` and `httpts` on; read only, `renditions.spec` edits a copy; its checks skip without it                                                                            |
+| `OSC_E2E_HEVC_STREAM`                                                                                                     | with a transcoder: the renditions `540p` in H.265 first, then `360p` in H.264, `hls`, `dash` and `httpts` on; its checks skip without it                                                                                                                                                         |
 | `OSC_E2E_SENTINELS`                                                                                                       | a comma list of every password, the token secret, the header value and the passphrase                                                                                                                                                                                                            |
 
 What the server must hold, besides the variables:
@@ -170,6 +170,14 @@ What the server must hold, besides the variables:
   fails back to a short looped file: each pass of the file restarts the
   10 s that an input above the active one must read. Every other spec only
   reads the stream, on either input.
+- **The policy streams**: `policies.spec` alone plays `OSC_E2E_POLICY_STREAM`
+  and `OSC_E2E_REQTOKEN_STREAM`, one test at a time, so the deny policy's
+  refusal counts move only when a test there makes them. It writes only
+  policies and a stream of its own (`osc-e2e-…`, `osc-pol-…`).
+- **Renditions** (`renditions.spec`, with a transcoder) edits a running copy
+  of the ladder stream, `osc-ladder-e2e`, which it makes and deletes for each
+  test. Its B-frame cap test encodes H.265 with NVENC and skips when no cap
+  is counted: without a GPU, or on one that encodes the B-frames asked.
 - **Workers: 3 for every project together** (R4-2), WebKit included, so at
   most three editor feeds are open against the server's cap of 4.
 - **Projects:** `main` (Chromium: every spec but `config` and `a11y`),
@@ -192,7 +200,9 @@ What the server must hold, besides the variables:
   the page URL after each navigation, every `<video>` src, and at the end
   both storages and the whole document, must hold no sentinel and no
   `token=` followed by anything but `xxxxx`. The mint dialog's open state is
-  the one exemption, for the minted token only. `noleak.spec` plants each
+  the one exemption, for the minted token only. A secret that a test makes
+  itself joins the sentinels with `noleak.addSentinel(secret)`; that test
+  ends on a page with no field holding it. `noleak.spec` plants each
   kind of leak and expects the check to fail.
 - **No fixed sleeps**: `expect` with deadlines, `expect.poll` and `toPass`.
 - **The always-on player**: opening the open stream's page plays it at once

@@ -370,6 +370,25 @@ test('375 px: the policy section links are targets of 24 px, and a long code wra
   await fits(page, 'the policy section');
 });
 
+/** A rendition's one line, too long for a phone, wraps beside its chevron and not under it. Nothing is saved. */
+test("375 px: a rendition's long summary wraps beside its chevron", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await go(page, `/streams/${streams.edit()}/edit`);
+  const card = page.getByRole('region', { name: 'Transcoder' });
+  await card.getByRole('button', { name: 'Add rendition' }).click();
+  await card.getByRole('textbox', { name: 'Label' }).fill('a-long-label-for-one-rung');
+  const summary = card.locator('.rung summary');
+  await expect(summary).toContainText('a-long-label-for-one-rung');
+  const at = await summary.evaluate((el) => {
+    const text = el.querySelector('.rung-summary')?.getBoundingClientRect();
+    return { indent: (text?.left ?? 0) - el.getBoundingClientRect().left, height: text?.height ?? 0 };
+  });
+  expect(at.height, 'the summary takes two lines').toBeGreaterThan(30);
+  expect(at.indent, 'beside the chevron').toBeGreaterThan(20);
+  await fits(page, 'the rendition');
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+});
+
 /**
  * A policy's delete dialogs with the longest code and stream names: the
  * confirm, that it changed, who still names the policy, and the toast once

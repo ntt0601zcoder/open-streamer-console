@@ -182,6 +182,14 @@ export interface NoLeak {
    */
   allowToken(token: string): () => void;
   /**
+   * Makes secret, one this test made, a sentinel from now on: every later
+   * scan looks for it, the one at the end too. Add it before it is typed.
+   * The last scan reads the whole document, where React keeps a controlled
+   * input's value in its value attribute, so a test that typed the secret
+   * must end on a page with no field holding it.
+   */
+  addSentinel(secret: string): void;
+  /**
    * noleak.spec only: this test plants a leak, and noleak must report one
    * whose text holds where. The test then passes on noleak's own finding.
    */
@@ -336,6 +344,10 @@ export const test = base.extend<Fixtures>({
             allowed.delete(token);
             allowed.delete(encodeURIComponent(token));
           };
+        },
+        addSentinel(secret) {
+          // The array the scanner reads.
+          sentinels.push(secret);
         },
         expectLeak(where) {
           planted = where;

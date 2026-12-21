@@ -734,8 +734,12 @@ h3.editor-sub-title {
   grid-column: auto;
 }
 
+/* A long one wraps beside its chevron, not under it. */
 .rung-summary {
+  flex: 1 1 0;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .rung-grid {
