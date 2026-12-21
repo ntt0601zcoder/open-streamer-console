@@ -1,4 +1,6 @@
+import type { Status } from '../../api/contract';
 import type { MetricFamily } from '../metrics/parse';
+import { hasStats, ingestKbps } from '../streams/stats';
 
 /**
  * What the dashboard's Ingest bitrate and Transcoders cards read from
@@ -25,6 +27,24 @@ export function ingestBytes(families: MetricFamily[]): number | null {
   let sum = 0;
   for (const s of f.samples) if (Number.isFinite(s.value)) sum += s.value;
   return sum;
+}
+
+/**
+ * The ingest rate in bit/s from a v2.0.1 status list: the sum of each
+ * running stream's active input rate (contract A). It reads each input's
+ * own rate, so it neither drops when an input closes nor spikes when one
+ * opens, as a sum of /metrics byte counters does. null when no status
+ * carries input_stats (an older server: the card keeps its /metrics path).
+ */
+export function ingestFromStatuses(list: readonly Status[]): number | null {
+  let stats = false;
+  let kbps = 0;
+  for (const st of list) {
+    if (!hasStats(st)) continue;
+    stats = true;
+    if (st.state === 'running') kbps += ingestKbps(st) ?? 0;
+  }
+  return stats ? kbps * 1000 : null;
 }
 
 /** Bits per second between two reads; null when no time passed or the counter went back (a restart). */

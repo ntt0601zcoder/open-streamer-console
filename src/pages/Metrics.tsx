@@ -1,5 +1,6 @@
 import { Fragment, useDeferredValue, useId, useMemo, useState } from 'react';
 import { useMetricsText, useSession } from '../api/queries';
+import { groupsPresent } from '../features/metrics/groups';
 import { filterByPrefix, type MetricFamily, parseMetrics } from '../features/metrics/parse';
 import { redactText } from '../lib/redact';
 import { Button } from '../ui/Button';
@@ -121,7 +122,8 @@ function Family({ f }: { f: MetricFamily }) {
 /**
  * The metrics (R-CN13): where Prometheus scrapes them, a scrape job with
  * placeholder credentials, and the exposition as this user reads it now,
- * filtered by a name prefix. It is read on open and on Refresh.
+ * filtered by a name prefix, which a family group's button sets (and a
+ * second press clears). It is read on open and on Refresh.
  */
 export function Metrics() {
   const session = useSession();
@@ -134,6 +136,7 @@ export function Metrics() {
     () => (families === undefined ? undefined : filterByPrefix(families, shownPrefix)),
     [families, shownPrefix],
   );
+  const groups = useMemo(() => (families === undefined ? [] : groupsPresent(families)), [families]);
   if (session === null) return null;
   const url = scrapeUrl(session.server.url);
   const snippet = scrapeSnippet(session.server.url);
@@ -188,6 +191,25 @@ export function Metrics() {
                   value={prefix}
                   onChange={(e) => setPrefix(e.target.value)}
                 />
+                {groups.length > 0 && (
+                  // biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, not a form fieldset.
+                  <div className="nav nav-segmented mx-groups" role="group" aria-label="Show">
+                    {groups.map((g) => {
+                      const on = prefix === g.prefix;
+                      return (
+                        <button
+                          key={g.prefix}
+                          type="button"
+                          className={`nav-link mx-group${on ? ' active' : ''}`}
+                          aria-pressed={on}
+                          onClick={() => setPrefix(on ? '' : g.prefix)}
+                        >
+                          {g.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {shown !== undefined && families !== undefined && (
                   <p className="toolbar-count">
                     {shown.length === families.length

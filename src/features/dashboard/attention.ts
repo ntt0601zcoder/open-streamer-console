@@ -1,6 +1,7 @@
 import type { ConfigStatus, Status, Webhooks } from '../../api/queries';
 import type { components } from '../../api/schema';
 import { redactText } from '../../lib/redact';
+import type { MetricFamily } from '../metrics/parse';
 
 export type WebhooksStatus = Webhooks;
 type StatusPush = components['schemas']['StatusPush'];
@@ -12,7 +13,7 @@ type StatusPush = components['schemas']['StatusPush'];
  * its tally lamp.
  */
 export interface Attention {
-  kind: 'stream' | 'push' | 'load' | 'stale' | 'restart' | 'cert' | 'webhook';
+  kind: 'stream' | 'push' | 'load' | 'policy' | 'stale' | 'restart' | 'cert' | 'webhook';
   text: string;
   href?: string;
   since?: string;
@@ -24,6 +25,8 @@ export const CERT_WARN_DAYS = 14;
 /** How many restart keys a line names before it counts the rest. */
 const RESTART_NAMED = 5;
 const DAY_MS = 86_400_000;
+/** Contract G's policy refusals, by policy and reason; it never resets while a code is in force. */
+const POLICY_REFUSED = 'openstreamer_policy_refused_total';
 
 /**
  * The severity tiers, most severe first. A stream with no input is off
@@ -163,12 +166,54 @@ function webhookItems(w: WebhooksStatus, out: [number, Attention][]) {
   }
 }
 
+/** The last two /metrics reads, parsed: now, and the one before (null on the first read). */
+export interface MetricReads {
+  now: readonly MetricFamily[];
+  before: readonly MetricFamily[] | null;
+}
+
+/** Each policy's geoip_unavailable refusals in one read. */
+function geoipRefusals(families: readonly MetricFamily[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const s of families.find((f) => f.name === POLICY_REFUSED)?.samples ?? []) {
+    const code = s.labels.policy;
+    if (code === undefined || s.labels.reason !== 'geoip_unavailable' || !Number.isFinite(s.value)) continue;
+    out.set(code, (out.get(code) ?? 0) + s.value);
+  }
+  return out;
+}
+
+/**
+ * A line per policy whose geoip_unavailable count grew between the two
+ * reads: it names countries, and no GeoIP database is in force, so it
+ * refuses every play. The counter never resets while a code is in force,
+ * so the line shows only while it grows. A code new since the read before
+ * counts from 0; a count that went back (a server restart) says nothing.
+ */
+function policyItems(m: MetricReads, out: [number, Attention][]) {
+  if (m.before === null) return;
+  const before = geoipRefusals(m.before);
+  for (const [code, n] of geoipRefusals(m.now)) {
+    const grew = n - (before.get(code) ?? 0);
+    if (!(grew > 0)) continue;
+    out.push([
+      TIER.load,
+      {
+        kind: 'policy',
+        text: `Playback policy ${redactText(code)} refused ${plural(grew, 'play', 'plays')} since the last read: no GeoIP database is in force (sessions.geoip_db).`,
+        href: `/policies/${encodeURIComponent(code)}`,
+      },
+    ]);
+  }
+}
+
 /**
  * What needs an operator, most severe first (R-CN15): streams with no
  * input or in backoff, failing pushes, entries that did not load and a
- * failed reload, a stale config file, a certificate within
- * CERT_WARN_DAYS of its end (or past it, or failing to reload), failing
- * webhook targets, and keys waiting for a restart. Within a tier the
+ * failed reload, a playback policy refusing plays for want of a GeoIP
+ * database (from the last two /metrics reads), a stale config file, a
+ * certificate within CERT_WARN_DAYS of its end (or past it, or failing to
+ * reload), failing webhook targets, and keys waiting for a restart. Within a tier the
  * order is the input's (statuses come sorted by name). Every server text
  * is redacted again (R-CN9).
  */
@@ -177,10 +222,12 @@ export function attention(s: {
   config: ConfigStatus;
   webhooks: WebhooksStatus;
   now: Date;
+  metrics?: MetricReads | null;
 }): Attention[] {
   const out: [number, Attention][] = [];
   for (const st of s.statuses) streamItems(st, out);
   configItems(s.config, s.now, out);
+  if (s.metrics !== undefined && s.metrics !== null) policyItems(s.metrics, out);
   webhookItems(s.webhooks, out);
   // Array.prototype.sort is stable, so each tier keeps the input's order.
   return out.sort((a, b) => a[0] - b[0]).map(([, a]) => a);

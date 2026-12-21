@@ -5,6 +5,7 @@ import { type ServerChoice, signOut } from '../api/session';
 import { json, mockFetch } from '../test/http';
 import { EXPOSITION } from '../test/metrics';
 import { renderUi, signInAs } from '../test/render';
+import { V201_EXPOSITION } from '../test/v201';
 import { Metrics, scrapeSnippet, scrapeUrl } from './Metrics';
 
 afterEach(() => signOut('user'));
@@ -151,5 +152,60 @@ describe('Metrics', () => {
     renderUi(<Metrics />);
     expect(await screen.findByRole('alert')).toHaveTextContent('the server is stopping');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('the family groups set the filter', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(V201_EXPOSITION));
+    const user = userEvent.setup();
+    renderUi(<Metrics />);
+    const group = await screen.findByRole('group', { name: 'Show' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Inputs', 'Tracks', 'Transcoders', 'Sessions', 'Play refusals', 'Policies']);
+    const inputs = within(group).getByRole('button', { name: 'Inputs' });
+    expect(inputs).toHaveAttribute('aria-pressed', 'false');
+    await user.click(inputs);
+    const filter = screen.getByRole('textbox', { name: 'Name starts with' });
+    expect(filter).toHaveValue('openstreamer_stream_input_');
+    expect(inputs).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() =>
+      expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+        'openstreamer_stream_input_bytes_total',
+        'openstreamer_stream_input_frames_total',
+        'openstreamer_stream_input_packets_lost_total',
+        'openstreamer_stream_input_packets_received_total',
+      ]),
+    );
+    // Pressing it again clears the filter.
+    await user.click(inputs);
+    expect(filter).toHaveValue('');
+    expect(inputs).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(4));
+  });
+
+  it('a group button is pressed only while the filter is its prefix', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(V201_EXPOSITION));
+    const user = userEvent.setup();
+    renderUi(<Metrics />);
+    const group = await screen.findByRole('group', { name: 'Show' });
+    await user.click(within(group).getByRole('button', { name: 'Tracks' }));
+    await user.click(within(group).getByRole('button', { name: 'Policies' }));
+    expect(screen.getByRole('textbox', { name: 'Name starts with' })).toHaveValue('openstreamer_policy_');
+    expect(within(group).getByRole('button', { name: 'Tracks' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(group).getByRole('button', { name: 'Policies' })).toHaveAttribute('aria-pressed', 'true');
+    await user.type(screen.getByRole('textbox', { name: 'Name starts with' }), 'r');
+    expect(within(group).getByRole('button', { name: 'Policies' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('an exposition with none of the groups has no group bar', async () => {
+    await signInAs('viewer');
+    mockFetch(() => text(EXPOSITION));
+    renderUi(<Metrics />);
+    await screen.findByRole('heading', { name: 'openstreamer_streams', level: 3 });
+    expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
   });
 });
