@@ -64,7 +64,7 @@ export const SECTIONS: readonly SectionDef[] = [
   {
     id: 'transcoder',
     title: 'Transcoder',
-    units: ['transcode.renditions', 'transcode.audio'],
+    units: ['transcode.renditions', 'transcode.video', 'transcode.audio'],
     paths: [
       ...each('transcode.renditions[].', [
         'label',
@@ -83,6 +83,7 @@ export const SECTIONS: readonly SectionDef[] = [
         'b_frames',
         'no_fallback',
       ]),
+      ...each('transcode.video.', ['deinterlace', 'keyframe_interval_sec']),
       ...each('transcode.audio.', ['copy', 'bitrate_kbps', 'channels', 'sample_rate']),
     ],
   },

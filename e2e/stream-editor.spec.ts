@@ -303,7 +303,7 @@ test.describe('the stream editor', () => {
     await expect(review(page)).toContainText('Rendition 1 added: sd');
     await expect(review(page)).toContainText('Text: None → osc %H:%M');
     await expect(review(page)).toContainText('It stays disabled');
-    await expect(review(page)).not.toContainText('The transcoder restarts.');
+    await expect(review(page)).not.toContainText('The transcoder restarts');
     await review(page).getByRole('button', { name: 'Confirm save' }).click();
     await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
     expect(puts()).toBe(5);

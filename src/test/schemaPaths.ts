@@ -89,4 +89,6 @@ export const PENDING_SERVER_PATHS: readonly string[] = [
   'transcode.renditions[].framerate',
   'transcode.renditions[].profile',
   'transcode.renditions[].level',
+  'transcode.video.deinterlace',
+  'transcode.video.keyframe_interval_sec',
 ];

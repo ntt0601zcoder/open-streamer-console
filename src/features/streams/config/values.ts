@@ -9,6 +9,7 @@ import {
   bframesDefault,
   CODECS,
   codecOf,
+  deinterlaceLabel,
   encoderLabel,
   encoderOf,
   presetsFor,
@@ -201,6 +202,8 @@ const LEAVES: Record<string, Leaf> = {
     return n === -1 ? 'None' : String(n);
   },
   'transcode.renditions[].no_fallback': onOff,
+  'transcode.video.deinterlace': (v) => deinterlaceLabel(str(v)),
+  'transcode.video.keyframe_interval_sec': (v) => (num(v) === 0 ? "Follows the source's key frames" : `${num(v)} s`),
   'transcode.audio.copy': onOff,
   'transcode.audio.bitrate_kbps': (v) => (num(v) === 0 ? '128 kbit/s (default)' : `${count(num(v))} kbit/s`),
   'transcode.audio.channels': channelsText,
@@ -509,6 +512,9 @@ const rungBase = (ladder: readonly Rendition[], live: LiveFacts) =>
     ? RUNG_V201_COLUMNS
     : RUNG_COLUMNS;
 
+/** Whether the stream has video settings to show: a v2.0.1 server's status, or a document that writes them. */
+export const showsVideo = (s: Stream, live: LiveFacts) => canSwitch(live.status) || s.transcode?.video !== undefined;
+
 /** A rung's live figures: its size, frame rate, rate against its target and speed, e.g. "1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×". */
 export function rungNow(r: RenditionStat): string {
   return renditionFigures(r);
@@ -681,6 +687,16 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
           label: 'Renditions',
           text: 'None: the source video as it comes',
         });
+      if (ladder.length > 0 && showsVideo(resolved, live))
+        view.rows.push(
+          leafRow('transcode.video.deinterlace', 'Deinterlace', resolved.transcode?.video, 'deinterlace'),
+          leafRow(
+            'transcode.video.keyframe_interval_sec',
+            'Key frame every',
+            resolved.transcode?.video,
+            'keyframe_interval_sec',
+          ),
+        );
       if (audio === undefined)
         view.rows.push({
           path: 'transcode.audio',

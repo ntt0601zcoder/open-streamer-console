@@ -30,6 +30,7 @@ function reviewOf(doc: Stream, o: Partial<Review> = {}, before: Stream | null = 
     lines: changeLines(base, doc, known, before === null ? undefined : RESOLVED),
     effects: effectsOf(before, doc, { isNew: before === null, base, resolved: RESOLVED }),
     warnings: [],
+    notes: [],
     inherit: null,
     templateLines: null,
     ...o,
@@ -83,6 +84,15 @@ describe('ReviewStep', () => {
     );
     expect(screen.getByRole('heading', { name: 'Check these' })).toBeInTheDocument();
     expect(screen.getByText('Inputs: Input 1 URL: look')).toBeInTheDocument();
+  });
+
+  it('notes show under "Check these" too', () => {
+    render(
+      <ReviewStep
+        model={testModel({ review: reviewOf({ ...RAW, audio_language: 'en' }, { notes: ['AV1 is fMP4 only.'] }) })}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Check these' })).toHaveTextContent('AV1 is fMP4 only.');
   });
 
   it('the behind note shows when the stored record changed since the draft began', () => {

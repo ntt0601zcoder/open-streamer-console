@@ -7,8 +7,8 @@ type Transcode = NonNullable<Stream['transcode']>;
 
 /**
  * Units of a stream document (X13, C-2). A unit is written when:
- * inputs and layout are non-empty lists; renditions, audio and watermark
- * have their key inside transcode; every other unit has its key. These
+ * inputs and layout are non-empty lists; renditions, audio, watermark and
+ * video have their key inside transcode; every other unit has its key. These
  * are pure functions on copies: nothing here changes its arguments.
  */
 
@@ -32,6 +32,8 @@ export function unitValue(s: Stream, unit: Unit): unknown {
       return s.transcode?.audio;
     case 'transcode.watermark':
       return s.transcode?.watermark;
+    case 'transcode.video':
+      return s.transcode?.video;
     case 'thumbnail':
       return s.thumbnail;
     case 'dvr':
@@ -50,13 +52,16 @@ const TRANSCODE_KEY = {
   'transcode.renditions': 'renditions',
   'transcode.audio': 'audio',
   'transcode.watermark': 'watermark',
+  'transcode.video': 'video',
 } as const;
+
+const inTranscode = (u: Unit): u is keyof typeof TRANSCODE_KEY => Object.hasOwn(TRANSCODE_KEY, u);
 
 /** A copy of s with unit set to a copy of v, or left out when v is undefined. */
 export function setUnit(s: Stream, unit: Unit, v: unknown): Stream {
   const out = clone(s);
   const val = clone(v);
-  if (unit === 'transcode.renditions' || unit === 'transcode.audio' || unit === 'transcode.watermark') {
+  if (inTranscode(unit)) {
     const key = TRANSCODE_KEY[unit];
     const t: Record<string, unknown> = { ...(out.transcode ?? {}) };
     if (val === undefined) delete t[key];

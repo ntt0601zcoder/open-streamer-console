@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
-import { type Draft, dropRow, fromDoc, prepare, rowMap, sameDraft, settle, toDoc, toKey } from './draft';
+import { type Draft, dropRow, fromDoc, isOff, prepare, rowMap, sameDraft, settle, toDoc, toKey } from './draft';
 import type { CheckContext } from './effective';
 
 const FULL: Stream = {
@@ -28,6 +28,7 @@ const FULL: Stream = {
     ],
     audio: { bitrate_kbps: 96, channels: 2 },
     watermark: { text: 'LIVE', position: 'br', opacity_pct: 60 },
+    video: { deinterlace: 'auto', keyframe_interval_sec: 2 },
   },
   dvr: { retention_hours: 2, max_size_mb: 200 },
   thumbnail: { interval_sec: 30, height: 240, quality: 70 },
@@ -343,6 +344,39 @@ describe('draft', () => {
     // Empty fields are left out.
     const plain: Stream = { name: 'a', transcode: { renditions: [{ label: 'x', height: 720, bitrate_kbps: 1 }] } };
     expect(toDoc(fromDoc(plain), plain)).toEqual(plain);
+  });
+
+  it('video round-trips; progressive and 0 count as off', () => {
+    const base: Stream = {
+      name: 'a',
+      transcode: {
+        renditions: [{ label: 'x', height: 720, bitrate_kbps: 1 }],
+        video: { deinterlace: 'tff', keyframe_interval_sec: 4 },
+      },
+    };
+    const d = fromDoc(base);
+    expect(d.video).toEqual({ deinterlace: 'tff', keyframe: '4' });
+    expect(toDoc(d, base)).toEqual(base);
+
+    expect(isOff('transcode.video', {})).toBe(true);
+    expect(isOff('transcode.video', { deinterlace: 'progressive', keyframe_interval_sec: 0 })).toBe(true);
+    expect(isOff('transcode.video', { deinterlace: 'auto' })).toBe(false);
+    expect(isOff('transcode.video', { keyframe_interval_sec: 1 })).toBe(false);
+
+    // With no template an off video is left out, or given back as stored; a template's is written off.
+    const off = { ...d, video: { deinterlace: 'progressive' as const, keyframe: '0' } };
+    expect(toDoc(off, base).transcode?.video).toBeUndefined();
+    const stored: Stream = { ...base, transcode: { ...base.transcode, video: { deinterlace: 'progressive' } } };
+    expect(toDoc(fromDoc(stored), stored)).toEqual(stored);
+    expect(toDoc({ ...d, template: 't', video: { deinterlace: '', keyframe: '' } }, base).transcode?.video).toEqual({});
+  });
+
+  it('an interval that is no number is refused, on its field', () => {
+    const base: Stream = { name: 'a', inputs: [{ url: 'x' }] };
+    const d = fromDoc({ ...base, transcode: { renditions: [{ label: 'x', height: 720, bitrate_kbps: 1 }] } });
+    expect(prepare({ ...d, video: { deinterlace: '', keyframe: '2.5' } }, ctx(base)).errors).toEqual({
+      'transcode.video.keyframe_interval_sec': 'A whole number of seconds from 0 to 10 (0 follows the source).',
+    });
   });
 
   it("a side that is no number is refused in its codec's words", () => {

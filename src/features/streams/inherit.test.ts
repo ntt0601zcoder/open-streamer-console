@@ -34,6 +34,20 @@ describe('inherit (pure)', () => {
     });
   });
 
+  it('transcode.video is a transcode unit: inherited, own and off', () => {
+    const raw: Stream = { name: 'a', template: 't', transcode: { audio: { copy: true } } };
+    const res: Stream = { ...raw, transcode: { audio: { copy: true }, video: { deinterlace: 'auto' } } };
+    expect(inheritedUnits(raw, res)).toEqual(['transcode.video']);
+    const own = seedUnit(raw, res, 'transcode.video');
+    expect(own.transcode).toEqual({ audio: { copy: true }, video: { deinterlace: 'auto' } });
+    expect(writtenUnits(raw, own, ['transcode.video'])).toEqual(['transcode.video']);
+    // Off is written: it stops the template's.
+    const off = setUnit(raw, 'transcode.video', {});
+    expect(off.transcode).toEqual({ audio: { copy: true }, video: {} });
+    expect(inheritedUnits(off, res)).toEqual([]);
+    expect(setUnit(off, 'transcode.video', undefined)).toEqual(raw);
+  });
+
   it('editing an inherited outputs unit seeds it from resolved: play_auth stays true and srt_passphrase is sent as xxxxx', () => {
     const seeded = seedUnit(RAW, RESOLVED, 'outputs');
     expect(seeded.outputs).toEqual({ hls: true, srt: true, play_auth: true, srt_passphrase: 'xxxxx' });

@@ -26,7 +26,7 @@ describe('fields', () => {
       'outputs.rtsp',
       'outputs.srt',
     ]);
-    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d', '13']).toContain(s.task);
+    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d', '13', '14']).toContain(s.task);
     expect(FIELD_SPECS.find((s) => s.path === 'outputs.srt_passphrase')?.task).toBe('8c');
     expect(FIELD_SPECS.find((s) => s.path === 'transcode.watermark.text')?.task).toBe('8d');
   });
@@ -113,6 +113,33 @@ describe('fields', () => {
     });
   });
 
+  it("a 422 on transcode.video lands on its control, or on the unit; an older server's form can't show the unit", () => {
+    const doc = { name: 'a', transcode: { video: { keyframe_interval_sec: 11 } } };
+    const { placed, unplaced } = placeServerErrors(
+      [
+        'stream "a": transcode.video.keyframe_interval_sec: 11, want 0 to 10',
+        'stream "a": transcode.video.deinterlace: "yes", want auto, tff, bff or progressive',
+        'stream "a": transcode.video: needs transcode.renditions',
+      ],
+      doc,
+    );
+    expect(Object.keys(placed)).toEqual([
+      'transcode.video.keyframe_interval_sec',
+      'transcode.video.deinterlace',
+      'transcode.video',
+    ]);
+    expect(unplaced).toEqual([]);
+    const d = fromDoc(doc);
+    expect(Object.keys(placed).map((k) => labelOf(k, d))).toEqual(['Key frame every', 'Deinterlace', 'Video']);
+    for (const k of Object.keys(placed)) expect(hasControl(k, false), k).toBe(true);
+
+    expect(formGaps(doc)).toEqual({ unknown: [], types: {} });
+    expect(formGaps(doc, false).unknown).toEqual(['transcode.video']);
+    expect(formGaps({ transcode: { video: { keyframe_interval_sec: '4' } } }).types).toEqual({
+      'transcode.video.keyframe_interval_sec': 'Expected a whole number.',
+    });
+  });
+
   it.each([
     ['codec', 'Codec'],
     ['width', 'Width (px)'],
@@ -170,7 +197,7 @@ describe('fields', () => {
         .replace('outputs.push[]', `outputs.push.@${p}`)
         .replace('transcode.renditions[]', `transcode.renditions.@${r}`),
     );
-    expect(keys).toHaveLength(49);
+    expect(keys).toHaveLength(51);
     for (const k of [
       ...keys,
       'transcode',

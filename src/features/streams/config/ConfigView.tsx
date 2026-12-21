@@ -14,6 +14,7 @@ import {
   INPUT_COLUMNS,
   type LiveFacts,
   type SectionView,
+  showsVideo,
   tableOf,
   type ViewCell,
   type ViewColumn,
@@ -63,17 +64,27 @@ function Row({ r, canOpen }: { r: ViewRow; canOpen(href: string): boolean }) {
   );
 }
 
-function Marks({ def, sources, template }: { def: SectionDef; sources: Record<string, string>; template: string }) {
-  if (def.units.length === 0) return null;
+function Marks({
+  units,
+  part,
+  sources,
+  template,
+}: {
+  units: readonly Unit[];
+  part: boolean;
+  sources: Record<string, string>;
+  template: string;
+}) {
+  if (units.length === 0) return null;
   const mark = (u: Unit) => (
     <SourceMark source={(sources[u] ?? 'unset') as 'own' | 'inherited' | 'unset'} template={template} />
   );
   return (
     <span className="sc-marks">
-      {PART_OF_OUTPUTS.has(def.id) && <span>Part of outputs:</span>}
-      {def.units.map((u) => (
+      {part && <span>Part of outputs:</span>}
+      {units.map((u) => (
         <Fragment key={u}>
-          {def.units.length > 1 ? (
+          {units.length > 1 ? (
             <span className="sc-mark">
               <span className="font-monospace">{u}</span> {mark(u)}
             </span>
@@ -214,6 +225,10 @@ export function ConfigView({
   const editHref = (def: SectionDef) => `/streams/${encodeURIComponent(name)}/edit?section=${def.id}`;
   const editable = !runtime && canOpen(`/streams/${encodeURIComponent(name)}/edit`);
 
+  // A server older than v2.0.1 has no video settings: no mark for them.
+  const video = showsVideo(resolved, live);
+  const unitsOf = (def: SectionDef) => (video ? def.units : def.units.filter((u) => u !== 'transcode.video'));
+
   const viewFor = (def: SectionDef): SectionView => {
     const v = viewOf(def.id, resolved, live, endpoints);
     if (def.id !== 'inputs' || columns === INPUT_COLUMNS || v.table === undefined) return v;
@@ -238,7 +253,16 @@ export function ConfigView({
               flush
               title={def.title}
               className="sc-card"
-              subtitle={def.units.length === 0 ? undefined : <Marks def={def} sources={sources} template={template} />}
+              subtitle={
+                def.units.length === 0 ? undefined : (
+                  <Marks
+                    units={unitsOf(def)}
+                    part={PART_OF_OUTPUTS.has(def.id)}
+                    sources={sources}
+                    template={template}
+                  />
+                )
+              }
               actions={
                 editable ? (
                   <Link href={editHref(def)} className="btn btn-sm" aria-label={`Edit ${def.title}`}>

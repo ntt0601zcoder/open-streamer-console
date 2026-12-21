@@ -25,7 +25,7 @@ import {
 } from './draft';
 import { type CheckContext, type Effective, effectiveUnit } from './effective';
 import { formGaps, labelOf, placeServerErrors } from './fields';
-import { changeLines, effectsOf, knownUrls } from './review';
+import { carriageLines, changeLines, effectsOf, knownUrls } from './review';
 import { parseDoc } from './sections/Advanced';
 import { validate, warnings as warningsOf } from './validate';
 
@@ -44,6 +44,8 @@ export interface Review {
   effects: string[];
   /** `{section}: {label}: {text}`. */
   warnings: string[];
+  /** carriageLines' notes on doc: what the outputs make of the codecs, never blocking. */
+  notes: string[];
   inherit: { units: Unit[]; template: string; lost: string[] } | null;
   templateLines: string[] | null;
 }
@@ -234,7 +236,7 @@ function useModel(
     const known = knownUrls(at.base, at.resolved, host.pin.base);
     const before = isNew ? null : at.base;
     const lines = changeLines(at.base, d, known, isNew ? undefined : at.resolved);
-    const effects = effectsOf(before, d, ctxOf(at.base, at.resolved));
+    const c = ctxOf(at.base, at.resolved);
     const out: Review = {
       doc: d,
       at,
@@ -242,8 +244,9 @@ function useModel(
       known,
       behind,
       lines,
-      effects,
+      effects: effectsOf(before, d, c),
       warnings: warns,
+      notes: carriageLines(d, c).notes,
       inherit: null,
       templateLines: null,
     };

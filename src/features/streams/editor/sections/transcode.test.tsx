@@ -163,7 +163,7 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     const adv = within(region('Transcoder')).getByText('Advanced options').closest('details') as HTMLDetailsElement;
     expect(adv.open).toBe(false);
     expect(adv.querySelector('.editor-adv-body')).toHaveTextContent(
-      'Changing the ladder or the audio rebuilds the stream: its viewers reconnect.',
+      'Changing the ladder, the video settings or the audio rebuilds the stream: its viewers reconnect.',
     );
   });
 

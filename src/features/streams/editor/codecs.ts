@@ -1,4 +1,4 @@
-import type { Codec, Encoder, Rendition, ResizeMode } from '../../../api/contract';
+import type { Codec, Deinterlace, Encoder, Rendition, ResizeMode } from '../../../api/contract';
 import { SOFTWARE_PRESETS } from './presets';
 
 /**
@@ -62,6 +62,8 @@ export const NVENC_DEFAULT = 'p4';
 
 export const MAX_W = 7680;
 export const MAX_H = 4320;
+/** The longest key frame interval, in seconds (codecs.MaxKeyframeSec). */
+export const MAX_KEYFRAME_SEC = 10;
 /** The highest bitrate SVT-AV1 opens with, in kbit/s; H.264 and H.265 have none (codecs.MaxBitrateKbps). */
 export const MAX_AV1_KBPS = 100000;
 
@@ -89,6 +91,13 @@ export const RESIZE_LABEL: Record<Exclude<ResizeMode, ''>, string> = {
   crop: 'Crop',
   stretch: 'Stretch',
   fit: 'Fit inside',
+};
+
+/** The deinterlace modes that do something. */
+export const DEINTERLACE_LABEL: Record<Exclude<Deinterlace, '' | 'progressive'>, string> = {
+  auto: 'Auto (detect)',
+  tff: 'Top field first',
+  bff: 'Bottom field first',
 };
 
 const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
@@ -120,6 +129,13 @@ export const profileLabel = (profile: string): string => own(PROFILE_LABEL, prof
 
 /** A resize mode's name as people write it; an unknown one as it is. */
 export const resizeLabel = (mode: string): string => own(RESIZE_LABEL, mode) ?? mode;
+
+/** A deinterlace mode in words, its two off values told apart; an unknown one as it is. */
+export function deinterlaceLabel(mode: string): string {
+  if (mode === '') return 'Off (default)';
+  if (mode === 'progressive') return 'Off (progressive)';
+  return own(DEINTERLACE_LABEL, mode) ?? mode;
+}
 
 /** The preset choices and their default for a codec and encoder. */
 export function presetsFor(codec: Codec, encoder: Exclude<Encoder, ''>): { list: readonly string[]; dflt: string } {
@@ -164,4 +180,15 @@ export function normalRung(r: Rendition): Rendition {
   if (takesEncoder(codec, r.encoder ?? '') && out.preset === presetsFor(codec, encoderOf(r)).dflt) delete out.preset;
   if (out.resize_mode === 'pad' && out.width !== undefined && out.height !== undefined) delete out.resize_mode;
   return out;
+}
+
+/** The video defaults, by field: each counts as not written (D9). */
+const VIDEO_OFF: Record<string, readonly unknown[]> = {
+  deinterlace: [undefined, '', 'progressive'],
+  keyframe_interval_sec: [undefined, 0],
+};
+
+/** Whether v is a video block with every field at its default, {} included. */
+export function videoOff(v: unknown): boolean {
+  return v !== null && typeof v === 'object' && Object.entries(v).every(([k, x]) => VIDEO_OFF[k]?.includes(x) === true);
 }
