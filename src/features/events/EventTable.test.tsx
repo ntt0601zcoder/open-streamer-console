@@ -163,6 +163,34 @@ describe('EventTable', () => {
     for (const [e, want] of cases) expect(summaryOf(e)).toContain(want);
   });
 
+  it('session.refused says why', () => {
+    const refused = (o: object) =>
+      summaryOf(
+        E(1, 'session.refused', {
+          served: 'cam1',
+          output: 'hls',
+          remote: '192.0.2.4',
+          timeshift: false,
+          reason: 'country_not_allowed',
+          policy: 'geo-vn',
+          ...o,
+        }),
+      );
+    expect(refused({})).toBe('Refused hls play of cam1 from 192.0.2.4: country not allowed (policy geo-vn)');
+    expect(refused({ timeshift: true })).toBe(
+      'Refused hls play of cam1 from 192.0.2.4: country not allowed (policy geo-vn) (DVR)',
+    );
+    // The server leaves timeshift out when it is false.
+    expect(refused({ timeshift: undefined })).not.toContain('DVR');
+    expect(refused({ reason: 'held', policy: '' })).toBe(
+      'Refused hls play of cam1 from 192.0.2.4: kicked a moment ago',
+    );
+    // A reason of a newer server shows as the server names it.
+    expect(refused({ reason: 'moon_phase', policy: '' })).toBe('Refused hls play of cam1 from 192.0.2.4: moon_phase');
+    // Its family is the opt-in one.
+    expect(familiesOf(['*']).has('session')).toBe(false);
+  });
+
   it('pause and resume', async () => {
     const user = userEvent.setup();
     renderUi(<Fed initial={[E(1, 'stream.started', {}, 'cam1')]} />);

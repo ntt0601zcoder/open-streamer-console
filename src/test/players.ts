@@ -16,6 +16,8 @@ export interface FakeEngine {
   destroyed: boolean;
   /** Makes the engine fail as the real one does on a lost connection. */
   failNetwork(): void;
+  /** Makes the engine fail as the real one does when the server refuses its playlist, manifest or stream. */
+  refuse(status: 401 | 403): void;
 }
 
 type Listener = (...a: unknown[]) => void;
@@ -59,6 +61,14 @@ class FakeHls implements FakeEngine {
   failNetwork() {
     this.handlers.emit('hlsError', 'hlsError', { fatal: true, type: 'networkError', details: 'manifestLoadError' });
   }
+  refuse(status: 401 | 403) {
+    this.handlers.emit('hlsError', 'hlsError', {
+      fatal: true,
+      type: 'networkError',
+      details: 'manifestLoadError',
+      response: { url: this.url, code: status, text: 'Forbidden' },
+    });
+  }
   loadSource(url: string) {
     this.url = url;
   }
@@ -84,6 +94,11 @@ class FakeDash implements FakeEngine {
   failNetwork() {
     this.handlers.emit('error', { error: { message: 'manifest load failed' } });
   }
+  refuse(status: 401 | 403) {
+    this.handlers.emit('error', {
+      error: { code: 25, message: `${this.url} is not available`, data: { response: { status } } },
+    });
+  }
   updateSettings() {}
   on(event: string, h: Listener) {
     this.handlers.on(event, h);
@@ -108,6 +123,9 @@ class FakeMpegtsPlayer implements FakeEngine {
   handlers = new Handlers();
   failNetwork() {
     this.handlers.emit('error', 'NetworkError', 'Exception', {});
+  }
+  refuse(status: 401 | 403) {
+    this.handlers.emit('error', 'NetworkError', 'HttpStatusCodeInvalid', { code: status, msg: 'Forbidden' });
   }
   on(event: string, h: Listener) {
     this.handlers.on(event, h);

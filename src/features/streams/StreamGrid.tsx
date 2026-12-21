@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Link } from 'wouter';
-import { useSession } from '../../api/queries';
+import { usePolicies, useSession } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { readPrefs, subscribePrefs } from '../../lib/prefs';
 import { formatCount } from '../../ui/format';
@@ -19,19 +19,27 @@ import { StatusLamp } from '../../ui/StatusLamp';
 import { useAnnounce } from '../../ui/Toasts';
 import { useMediaQuery } from '../../ui/useMediaQuery';
 import { useNow } from '../../ui/useNow';
-import type { PlayType } from '../play/choose';
 import { detectSupport } from '../play/choose';
 import { mediaHost } from '../play/urls';
 import { CardPreview } from './CardPreview';
 import { codecText } from './config/values';
 import { HealthBadge } from './HealthBadge';
 import { LastError } from './LastError';
-import { CAN_HOVER, isProtected, type PreviewMode, previewMode, previewSource, REDUCED_MOTION } from './preview';
+import {
+  CAN_HOVER,
+  isProtected,
+  type PreviewMode,
+  type PreviewSource,
+  previewMode,
+  previewSource,
+  REDUCED_MOTION,
+} from './preview';
 import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
 import { OUTPUT_LABEL, type StreamRow } from './rows';
 import { IngestRate, LadderChip, QualityChip } from './StatChips';
 import { sameRow } from './same';
+import { usePolicyStreams } from './usePolicyStreams';
 
 /** How long the pointer rests on a card before it plays: a pass across the grid starts nothing. */
 export const HOVER_MS = 250;
@@ -46,11 +54,9 @@ export const FOCUS_MS = 600;
 /** Watches el on the grid's one IntersectionObserver; returns the unwatch. */
 type Observe = (el: Element, onScreen: (on: boolean) => void) => () => void;
 
-type Source = { type: PlayType; url: string } | null;
-
 interface CardProps {
   r: StreamRow;
-  src: Source;
+  src: PreviewSource;
   mode: PreviewMode;
   active: boolean;
   /** Whether the tab is visible: a hidden tab plays nothing, and a card still pointed at plays again on return. */
@@ -63,7 +69,13 @@ interface CardProps {
   observe: Observe;
 }
 
-const sameSrc = (a: Source, b: Source) => a === b || (a !== null && b !== null && a.type === b.type && a.url === b.url);
+/** Whether two sources draw the same: both play the same URL, or both skip for the same reason. */
+function sameSrc(a: PreviewSource, b: PreviewSource): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  if ('skip' in a || 'skip' in b) return 'skip' in a && 'skip' in b && a.skip === b.skip && a.title === b.title;
+  return a.type === b.type && a.url === b.url;
+}
 
 /**
  * One card: the thumbnail (and the live preview over it), the name and
@@ -86,7 +98,9 @@ const StreamCard = memo(
     const pointerFocus = useRef(false);
     const pressed = useRef(false);
     const [onScreen, setOnScreen] = useState(true);
-    const playable = src !== null;
+    const play = src !== null && !('skip' in src) ? src : null;
+    const skip = src !== null && 'skip' in src ? src : null;
+    const playable = play !== null;
     const name = r.name;
     const href = `/streams/${encodeURIComponent(name)}`;
 
@@ -122,7 +136,7 @@ const StreamCard = memo(
     };
     const onFail = useCallback(() => announce(`Couldn't play the preview of ${name}`), [announce, name]);
     const tracks = r.status?.tracks ?? [];
-    const locked = isProtected(r);
+    const locked = isProtected(r) || skip?.skip === 'token';
 
     return (
       <li
@@ -158,7 +172,7 @@ const StreamCard = memo(
       >
         <div className="stream-card-media">
           <RowThumb name={name} size="card" />
-          {active && src !== null && <CardPreview src={src} label={`Live preview of ${name}`} onFail={onFail} />}
+          {active && play !== null && <CardPreview src={play} label={`Live preview of ${name}`} onFail={onFail} />}
         </div>
         <div className="card-body stream-card-body">
           <div className="stream-card-title">
@@ -183,6 +197,7 @@ const StreamCard = memo(
           {(r.outputs.length > 0 ||
             r.recording === true ||
             locked ||
+            skip !== null ||
             tracks.length > 0 ||
             (r.status?.renditions?.length ?? 0) > 0) && (
             <div className="st-chips stream-card-chips">
@@ -198,6 +213,12 @@ const StreamCard = memo(
                 <span className="badge os-chip">
                   <Icon name="lock" />
                   Needs a token
+                </span>
+              )}
+              {skip?.skip === 'policy' && (
+                <span className="badge os-chip" title={skip.title}>
+                  <Icon name="policy" />
+                  No preview: policy
                 </span>
               )}
               {tracks.map((t) => (
@@ -259,7 +280,8 @@ const StreamCard = memo(
  * mode); else only after its Preview button is pressed, which is how a
  * touch screen previews: a tap on Preview, never on the card, so a tap on
  * the name still opens the stream. A protected stream never plays here
- * and never mints a token. A preview stops when focus leaves, when the
+ * and never mints a token, and neither does one under a playback policy
+ * (previewSource), whose card says so. A preview stops when focus leaves, when the
  * pointer leaves (unless keyboard focus rests in the card: a click's focus
  * goes with the pointer), when the card scrolls out of view (one
  * IntersectionObserver for the grid), or when the tab is hidden; a card
@@ -315,14 +337,18 @@ export function StreamGrid({ rows }: { rows: StreamRow[] }): JSX.Element {
 
   const onStart = useCallback((name: string) => setPreviewing(name), []);
   const onStop = useCallback((name: string) => setPreviewing((p) => (p === name ? null : p)), []);
+  const policies = usePolicyStreams();
+  // Until the list of policies answers there may be none: no card plays, and none blames a policy.
+  const listed = usePolicies({ enabled: false }).data !== undefined;
   const where =
-    session === null
+    session === null || (policies === null && !listed)
       ? null
       : {
           host: mediaHost(session.server),
           endpoints: session.endpoints,
           pageHttps: location.protocol === 'https:',
           support,
+          policies,
         };
 
   return (

@@ -55,6 +55,24 @@ describe('invalidationsFor', () => {
   });
 });
 
+describe('session.refused', () => {
+  const refused = (policy: string): FeedEvent => ({
+    ...ev('session.refused', 'cam1'),
+    data: { served: 'cam1', output: 'hls', remote: '192.0.2.4', reason: 'ip_denied', policy },
+  });
+
+  it("session.refused invalidates its policy's status", () => {
+    // A refusal starts no session: neither the lists nor the viewers move.
+    expect(invalidationsFor(refused('geo-vn'))).toEqual([['policy-status', 'geo-vn'], ['webhooks']]);
+    expect(invalidationsFor(refused(''))).toEqual([['webhooks']]);
+    expect(invalidationsFor(ev('session.refused', 'cam1'))).toEqual([['webhooks']]);
+  });
+
+  it('a flood of refusals reads it at most once per POLL_MS', () => {
+    expect(floorFor(refused('geo-vn'), ['policy-status', 'geo-vn'])).toBe(POLL_MS);
+  });
+});
+
 describe('makeInvalidator', () => {
   const S = { server: { url: 'http://h:1' }, user: 'alice' };
   let client: QueryClient;

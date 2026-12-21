@@ -5,6 +5,7 @@ import type { DvrInfo, Stream } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { type FetchCall, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
+import { policy, policyStatus } from '../../test/v201';
 import { MAX_DUR_SEC, NEEDS_TOKEN, selectionOf, TEXT, Timeline } from './Timeline';
 
 type PlayerProps = {
@@ -362,6 +363,93 @@ describe('Timeline', () => {
     expect(mintCount(calls)).toBe(2);
     expect(new URL(lastPlayer()?.src.url ?? '').searchParams.get('token')).toBe(TOKEN);
     expect(document.body.textContent).not.toContain(TOKEN);
+  });
+
+  describe('a playback policy', () => {
+    /** cam1 under policy code; its status answers refused() and its document answers document(). */
+    function servePolicy(
+      code: string,
+      o: { requireToken?: boolean; refused?: () => object; document?: () => Response | Promise<Response> } = {},
+    ) {
+      return mockFetch((url, init) => {
+        const path = new URL(url).pathname;
+        if (path === '/api/v1/streams/cam1/token' && init.method === 'POST')
+          return json(200, { token: TOKEN, expires_at: new Date(Date.now() + 900_000).toISOString() });
+        if (path === '/api/v1/streams/cam1/resolved') return json(200, { ...OPEN, playback_policy: code });
+        if (path === '/api/v1/streams/cam1/dvr') return json(200, dvr());
+        if (path === `/api/v1/policies/${code}`)
+          return o.document?.() ?? json(200, policy(code, o.requireToken === true ? { require_token: true } : {}));
+        if (path === `/api/v1/policies/${code}/status`)
+          return json(200, policyStatus(code, { refused: { ...policyStatus(code).refused, ...o.refused?.() } }));
+        return json(404, { error: { code: 'not_found', message: 'no such route' } });
+      });
+    }
+
+    it('a require_token policy makes a DVR selection need a token', async () => {
+      await signInAs('editor');
+      const { calls } = servePolicy('tok', { requireToken: true });
+      const user = userEvent.setup();
+      const { unmount } = renderUi(<Timeline name="cam1" />);
+      const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+      await user.click(plays[0] as HTMLElement);
+      const preview = await screen.findByRole('button', { name: PLAY_PREVIEW });
+      expect(mintCount(calls)).toBe(0);
+      expect(screen.queryByTestId('player')).not.toBeInTheDocument();
+      await user.click(preview);
+      await screen.findByTestId('player');
+      expect(lastPlayer()?.needsToken).toBe(true);
+      expect(lastPlayer()?.src.url).toContain(`&token=${encodeURIComponent(TOKEN)}`);
+      expect(mintCount(calls)).toBe(1);
+      unmount();
+      signOut('user');
+
+      await signInAs('viewer');
+      servePolicy('tok', { requireToken: true });
+      renderUi(<Timeline name="cam1" />);
+      expect(await screen.findByText(NEEDS_TOKEN)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Play from start/ })).not.toBeInTheDocument();
+    });
+
+    it('while the policy reads, nothing plays', async () => {
+      await signInAs('viewer');
+      let answer: (r: Response) => void = () => {};
+      servePolicy('geo', { document: () => new Promise<Response>((r) => (answer = r)) });
+      renderUi(<Timeline name="cam1" />);
+      expect(await screen.findByText("Reading the stream's playback policy…")).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Play from start/ })).not.toBeInTheDocument();
+      await act(async () => answer(json(200, policy('geo'))));
+      expect((await screen.findAllByRole('button', { name: /Play from start/ })).length).toBeGreaterThan(0);
+    });
+
+    it('a refusal names the policy and why, and Play again stays', async () => {
+      players.real = true;
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+      await signInAs('viewer');
+      let refused: object = {};
+      servePolicy('geo-vn', { refused: () => refused });
+      const user = userEvent.setup();
+      renderUi(<Timeline name="cam1" />);
+      const plays = await screen.findAllByRole('button', { name: /Play from start/ });
+      await user.click(plays[0] as HTMLElement);
+      await waitFor(() => expect(players.hls).toHaveLength(1));
+      refused = { country_not_allowed: 1 };
+      act(() => {
+        players.hls[0]?.emit('hlsError', {
+          fatal: true,
+          type: 'networkError',
+          details: 'manifestLoadError',
+          response: { code: 403 },
+        });
+      });
+      await waitFor(
+        () =>
+          expect(screen.getByRole('alert')).toHaveTextContent(
+            'The media server refused this stream: its playback policy geo-vn refused it (country not allowed).',
+          ),
+        { timeout: 4000 },
+      );
+      expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument();
+    });
   });
 
   it('one mint per visit: a second selection reuses the token', async () => {

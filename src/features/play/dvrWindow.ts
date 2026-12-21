@@ -94,11 +94,12 @@ export function afterEnd(
 
 /**
  * Why the DVR tab can't play, from what the page knows without a read
- * (rows 1 to 5, in order), or null when it can: HLS off, a protected stream
- * for anyone but an editor, no engine, no HTTP listener, a blocked origin.
+ * (rows 1 to 5, in order), or null when it can: HLS off, a stream that needs
+ * a token (play_auth or its playback policy) for anyone but an editor, no engine, no HTTP listener, a blocked origin.
  */
 export function dvrBlockedText(o: {
   resolved: Stream;
+  needsToken: boolean;
   support: Support;
   editor: boolean;
   host: string;
@@ -106,7 +107,7 @@ export function dvrBlockedText(o: {
   pageHttps: boolean;
 }): string | null {
   if (o.resolved.outputs?.hls !== true) return TEXT.noHls;
-  const needsToken = o.resolved.outputs.play_auth === true;
+  const needsToken = o.needsToken;
   if (needsToken && !o.editor) return NEEDS_TOKEN;
   if (chooseEngine({ type: 'hls', needsToken, ...o.support }) === 'none') return noEngineText('hls', needsToken);
   const http = playUrls({

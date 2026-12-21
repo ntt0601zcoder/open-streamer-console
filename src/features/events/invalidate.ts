@@ -45,7 +45,8 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  * - input.*, transcoder.*, push.*: the states (active input, transcoder,
  *   pushes are status fields).
  * - session.*: the sessions lists, and the states, which count viewers;
- *   at most once per POLL_MS (floorFor).
+ *   at most once per POLL_MS (floorFor). session.refused starts no
+ *   session: it moves only the counts of the policy that refused.
  * - recording.* (DVR): the stream's DVR read.
  * - webhook.*, and every other event too: the webhook state. Each event the
  *   bus takes moves its published count and the targets' queues and
@@ -86,8 +87,11 @@ function ownReads(e: FeedEvent): QueryKeyTail[] {
     case 'transcoder':
     case 'push':
       return [STATUS];
-    case 'session':
-      return [['sessions'], STATUS];
+    case 'session': {
+      if (e.type !== 'session.refused') return [['sessions'], STATUS];
+      const policy = (e.data as { policy?: unknown } | null | undefined)?.policy;
+      return typeof policy === 'string' && policy !== '' ? [['policy-status', policy]] : [];
+    }
     case 'recording':
       return [e.stream === undefined ? ['dvr'] : ['dvr', e.stream]];
     case 'webhook':

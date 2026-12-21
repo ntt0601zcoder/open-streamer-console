@@ -1,15 +1,18 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PolicyStatus } from '../../api/contract';
 import type { DvrInfo, Status, Stream } from '../../api/queries';
 import { refreshSession, signOut } from '../../api/session';
 import { readPrefs, writePrefs } from '../../lib/prefs';
 import { type FetchCall, json, mockFetch } from '../../test/http';
 import { engines, resetEngines, running } from '../../test/players';
 import { renderUi, signInAs } from '../../test/render';
+import { policy, policyStatus } from '../../test/v201';
 import { TEXT } from '../dvr/limits';
 import { EXTERNAL_ONLY, noEngineText } from './choose';
 import { NEEDS_TOKEN, PlayPanel, PREVIEW_ENDED } from './PlayPanel';
+import { REFUSAL_SETTLE_MS } from './refusal';
 
 vi.mock('hls.js', async () => (await import('../../test/players')).hlsModule);
 vi.mock('hls.js/dist/hls.worker.js?url', () => ({ default: '/assets/hls.worker.js' }));
@@ -1142,5 +1145,223 @@ describe('PlayPanel: the DVR tab', () => {
     fireEvent(v, new Event('loadedmetadata'));
     expect(v.currentTime).toBe(30);
     expect(mints(calls)).toHaveLength(1);
+  });
+});
+
+/* ---- Playback policies (v2.0.1). ---- */
+
+const POLICIES = '/api/v1/policies/';
+const READING_POLICY_TEXT = "Reading the stream's playback policy…";
+
+/** A server with one policy: GET its document, its status (a function: each read), the DVR and the token route. */
+function servePolicy(o: {
+  code: string;
+  requireToken?: boolean;
+  status?: () => Response | Promise<Response>;
+  document?: () => Response | Promise<Response>;
+}) {
+  return mockFetch((url, init) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/token') && init.method === 'POST') return minted();
+    if (path === `${POLICIES}${o.code}/status`) return o.status?.() ?? json(200, policyStatus(o.code));
+    if (path === `${POLICIES}${o.code}`)
+      return o.document?.() ?? json(200, policy(o.code, o.requireToken === true ? { require_token: true } : {}));
+    if (isDvrRead(url)) return json(200, rec(Date.now()));
+    return json(404, { error: { code: 'not_found', message: 'no such route' } });
+  });
+}
+
+const refusedBy = (code: string, refused: Partial<PolicyStatus['refused']>) =>
+  json(200, policyStatus(code, { refused: { ...policyStatus(code).refused, ...refused } }));
+const statusReads = (calls: FetchCall[]) => calls.filter((c) => c.url.endsWith('/status'));
+
+describe('PlayPanel: a playback policy', () => {
+  const under = (code: string, outputs: Stream['outputs'] = { hls: true }) =>
+    stream(outputs, { playback_policy: code });
+
+  it('a policy that requires a token makes the panel need one: Play preview for an editor', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    const { calls } = servePolicy({ code: 'tok', requireToken: true });
+    const user = userEvent.setup();
+    renderUi(<PlayPanel name="cam1" resolved={under('tok', { hls: true, srt: true })} status={status()} />);
+    const preview = await screen.findByRole('button', { name: PREVIEW });
+    expect(engines).toHaveLength(0);
+    expect(mints(calls)).toHaveLength(0);
+    // Every URL needs the token, and the editor may mint one to give away.
+    expect(document.querySelector('.play-now')?.textContent).toMatch(/token=xxxxx$/);
+    expect(screen.getByRole('button', { name: 'Mint a play token' })).toBeInTheDocument();
+    await user.click(preview);
+    await waitFor(() => expect(engines).toHaveLength(1));
+    expect(engines[0]?.url).toBe(`${H}/cam1/cmaf/master.m3u8?token=${TOKEN}`);
+    expect(mints(calls)).toHaveLength(1);
+  });
+
+  it('a viewer on a require_token policy sees the token text and no player', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const { calls } = servePolicy({ code: 'tok', requireToken: true });
+    renderUi(<PlayPanel name="cam1" resolved={under('tok')} status={status()} />);
+    expect(await screen.findByText(NEEDS_TOKEN)).toBeInTheDocument();
+    expect(video()).toBeNull();
+    expect(engines).toHaveLength(0);
+    expect(mints(calls)).toHaveLength(0);
+  });
+
+  it('a 403 on a stream with a policy names the policy and the reasons that grew', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let refused: Partial<PolicyStatus['refused']> = {};
+    const { calls } = servePolicy({ code: 'geo-vn', status: () => refusedBy('geo-vn', refused) });
+    renderUi(<PlayPanel name="cam1" resolved={under('geo-vn')} status={status()} />);
+    await vi.waitFor(() => expect(engines).toHaveLength(1));
+    await flush();
+    expect(statusReads(calls)).toHaveLength(1);
+
+    refused = { domain_not_allowed: 1 };
+    act(() => engines[0]?.refuse(403));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(
+      'The media server refused this stream: its playback policy geo-vn does not allow this browser.',
+    );
+    expect(statusReads(calls)).toHaveLength(1);
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(statusReads(calls)).toHaveLength(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The media server refused this stream: its playback policy geo-vn refused it (page domain not allowed).',
+    );
+    // Not retried, and Retry stays.
+    await advance(60_000);
+    expect(engines).toHaveLength(1);
+    expect(mints(calls)).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('a second refusal counts from the last read, not from the first', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let refused: Partial<PolicyStatus['refused']> = { country_denied: 40 };
+    servePolicy({ code: 'geo-vn', status: () => refusedBy('geo-vn', refused) });
+    renderUi(<PlayPanel name="cam1" resolved={under('geo-vn')} status={status()} />);
+    await vi.waitFor(() => expect(engines).toHaveLength(1));
+    await flush();
+    refused = { country_denied: 40, domain_not_allowed: 1 };
+    act(() => engines[0]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('(page domain not allowed)');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await vi.waitFor(() => expect(engines).toHaveLength(2));
+    refused = { country_denied: 40, domain_not_allowed: 1, ip_denied: 1 };
+    act(() => engines[1]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('refused it (address denied).');
+  });
+
+  it('a refused token preview says why and mints nothing more', async () => {
+    await signInAs('editor', undefined, { endpoints: ENDPOINTS });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let refused: Partial<PolicyStatus['refused']> = {};
+    const { calls } = servePolicy({ code: 'tok', requireToken: true, status: () => refusedBy('tok', refused) });
+    renderUi(<PlayPanel name="cam1" resolved={under('tok')} status={status()} />);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: PREVIEW })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: PREVIEW }));
+    await vi.waitFor(() => expect(engines).toHaveLength(1));
+    refused = { ip_not_allowed: 1 };
+    act(() => engines[0]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('its playback policy tok refused it (address not allowed).');
+    expect(mints(calls)).toHaveLength(1);
+    expect(document.body.innerHTML).not.toContain('SECRETSIG');
+  });
+
+  it('a status that cannot be read after the refusal keeps the policy text', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let down = false;
+    servePolicy({
+      code: 'geo-vn',
+      status: () => (down ? json(500, { error: { code: 'internal', message: 'no' } }) : refusedBy('geo-vn', {})),
+    });
+    renderUi(<PlayPanel name="cam1" resolved={under('geo-vn')} status={status()} />);
+    await vi.waitFor(() => expect(engines).toHaveLength(1));
+    await flush();
+    down = true;
+    act(() => engines[0]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('its playback policy geo-vn does not allow this browser.');
+  });
+
+  it("a 403 with no policy keeps today's text", async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    mockFetch(() => json(500, {}));
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true })} status={status()} />);
+    await waitFor(() => expect(engines).toHaveLength(1));
+    act(() => engines[0]?.refuse(403));
+    expect(screen.getByRole('alert')).toHaveTextContent('The media server refused this stream (HTTP 403).');
+  });
+
+  it('while the policy reads, the panel waits', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    let answer: (r: Response) => void = () => {};
+    servePolicy({ code: 'geo', document: () => new Promise<Response>((r) => (answer = r)) });
+    renderUi(<PlayPanel name="cam1" resolved={under('geo')} status={status()} />);
+    expect(screen.getByText(READING_POLICY_TEXT)).toHaveAttribute('aria-busy', 'true');
+    expect(video()).toBeNull();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(engines).toHaveLength(0);
+    await act(async () => answer(json(200, policy('geo'))));
+    await waitFor(() => expect(engines).toHaveLength(1));
+    expect(screen.queryByText(READING_POLICY_TEXT)).toBeNull();
+  });
+
+  it('a policy that cannot be read counts as no token, and reading it again never stops the player', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const { calls } = servePolicy({ code: 'geo', document: () => json(404, { error: { code: 'not_found' } }) });
+    const { client } = renderUi(<PlayPanel name="cam1" resolved={under('geo')} status={status()} />);
+    await waitFor(() => expect(engines).toHaveLength(1));
+    const reads = () => calls.filter((c) => c.url.endsWith(`${POLICIES}geo`)).length;
+    expect(reads()).toBe(1);
+    // What config.applied or a window focus does: a failed read starts over as pending.
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(reads()).toBe(2));
+    expect(engines).toHaveLength(1);
+    expect(engines[0]?.destroyed).toBe(false);
+  });
+
+  it('a stream without a policy plays at once, with no policy read', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const { calls } = mockFetch(() => json(500, {}));
+    renderUi(<PlayPanel name="cam1" resolved={stream({ hls: true })} status={status()} />);
+    expect(video()).not.toBeNull();
+    expect(screen.queryByText(READING_POLICY_TEXT)).toBeNull();
+    await waitFor(() => expect(engines).toHaveLength(1));
+    expect(calls.filter((c) => c.url.includes(POLICIES))).toHaveLength(0);
+  });
+
+  it('the DVR tab: a require_token policy blocks a viewer, and a refusal names the policy', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    servePolicy({ code: 'tok', requireToken: true });
+    const { unmount } = renderUi(<PlayPanel name="cam1" resolved={{ ...under('tok'), ...DVR_ON }} status={status()} />);
+    await vi.waitFor(() => expect(screen.getByRole('radio', { name: 'DVR' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('radio', { name: 'DVR' }));
+    expect(screen.getByText(NEEDS_TOKEN)).toBeInTheDocument();
+    unmount();
+
+    let refused: Partial<PolicyStatus['refused']> = {};
+    servePolicy({ code: 'geo-vn', status: () => refusedBy('geo-vn', refused) });
+    renderUi(<PlayPanel name="cam1" resolved={{ ...under('geo-vn'), ...DVR_ON }} status={status()} />);
+    await vi.waitFor(() => expect(screen.getByRole('radio', { name: 'DVR' })).toBeInTheDocument());
+    await chooseDvr();
+    refused = { country_not_allowed: 1 };
+    act(() => dvrEngines()[0]?.refuse(403));
+    await advance(REFUSAL_SETTLE_MS);
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The media server refused this stream: its playback policy geo-vn refused it (country not allowed).',
+    );
   });
 });

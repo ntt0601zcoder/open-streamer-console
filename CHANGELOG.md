@@ -53,6 +53,13 @@ follow `vMAJOR.MINOR.PATCH`.
   that HLS serves AV1 only as fMP4 and that NVENC may cap B-frames. A
   setting written at its default is no longer shown as a restart, and
   one that changes says that recordings start a new segment too.
+- **Playback policies in playback** (Open Streamer v2.0.1). A stream whose
+  policy requires a token previews as a protected one does, on the page and
+  on the DVR page: an editor mints with Play preview, a viewer is told what
+  it needs. A play the policy refuses says so, with the reason when the
+  policy's counts tell. A grid card under a policy never previews by itself
+  and says why. **Sessions** names each token's kind, and **Events** words
+  `session.refused`.
 - **Stream health.** **Streams** and the stream page show the last error
   with the part it came from and how long ago, restarts and rebuilds,
   uptime, input dots (the active one filled, "Input 2 of 3", the

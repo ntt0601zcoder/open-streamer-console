@@ -53,6 +53,7 @@ const EP = { http: 8080 };
 const blocked = (o: Partial<Parameters<typeof dvrBlockedText>[0]> = {}) =>
   dvrBlockedText({
     resolved: { name: 'cam1', outputs: { hls: true } },
+    needsToken: o.resolved?.outputs?.play_auth === true,
     support: MSE,
     editor: true,
     host: '10.0.0.5',
@@ -177,6 +178,9 @@ describe('why the DVR tab cannot play', () => {
     expect(blocked({ resolved: { name: 'cam1', outputs: { hls: true, play_auth: true } }, editor: false })).toBe(
       NEEDS_TOKEN,
     );
+    // Or a playback policy that needs a token, with play_auth off.
+    expect(blocked({ needsToken: true, editor: false })).toBe(NEEDS_TOKEN);
+    expect(blocked({ needsToken: true, support: NONE })).toBe(EXTERNAL_ONLY);
     // 3: no engine.
     expect(blocked({ resolved: { name: 'cam1', outputs: { hls: true, play_auth: true } }, support: NONE })).toBe(
       EXTERNAL_ONLY,
