@@ -168,6 +168,74 @@
   margin-top: 0.125rem;
 }
 
+/* The dots and, for an editor, the compact Switch input menu on one line. */
+.st-input-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* The manual input switch (server v2.0.1): the Now card's Switch input
+   button beside the dots, or the list's icon-only one. Each item names the
+   input, then its state and rate on a second line. */
+.now-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.input-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.input-switch--compact .dropdown-toggle {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0.125rem;
+}
+
+.input-switch--compact .dropdown-toggle::after {
+  display: none;
+}
+
+.input-switch-note {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.input-switch-menu > .dropdown-menu {
+  min-width: 15rem;
+}
+
+.dropdown-item.input-switch-item {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  white-space: normal;
+}
+
+.input-switch-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--tblr-font-weight-medium, 500);
+}
+
+.input-switch-line {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* In use, or a switch on its way: shown as Tabler shows a disabled item, still focusable. */
+.dropdown-item.input-switch-item[aria-disabled="true"] {
+  color: var(--tblr-secondary);
+  cursor: default;
+  background: transparent;
+}
+
 /* A running stream whose active input delivers nothing: the standby word colour (R-CN15), as on the Now card. */
 .input-rate--none {
   color: var(--os-standby);

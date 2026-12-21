@@ -351,6 +351,79 @@ describe('StreamTable', () => {
     });
   });
 
+  describe('the input switch (server v2.0.1)', () => {
+    const NAMES = ['cam1', 'cam2', 'cam3'];
+    /** The rows of NAMES, read at statusAt, built as Streams builds them: no stream document names inputs. */
+    const switchRows = (o: Partial<Status> = {}, inputs = ['rtmp://src.example/a', 'rtmp://src.example/b']) =>
+      buildRows(
+        streamList(NAMES.map((name) => ({ name }))),
+        NAMES.map((name) =>
+          statsStatus(name, {
+            inputs,
+            input_stats: inputs.map((_, i) =>
+              inputStat(i, i === 0 ? { state: 'active', bitrate_kbps: 4500 } : { state: 'standby' }),
+            ),
+            ...(name === 'cam3' ? o : {}),
+          }),
+        ),
+      );
+    const renders = (name: string) => vi.mocked(InputDots).mock.calls.filter(([p]) => p.status.name === name).length;
+    const allRenders = () => NAMES.map(renders);
+    const inputCell = (name: string) => table().querySelector(`tr[data-name="${name}"] td.st-input`) as HTMLElement;
+
+    it("an editor's Input cell holds the compact menu named Switch input of cam1", async () => {
+      await signInAs('editor');
+      renderUi(<StreamTable rows={switchRows()} statusAt={Date.now()} />);
+      expect(within(inputCell('cam1')).getByRole('button', { name: 'Switch input of cam1' })).toBeInTheDocument();
+    });
+
+    it("the menu counts the status's inputs", async () => {
+      await signInAs('editor');
+      const { rerender } = renderUi(<StreamTable rows={switchRows()} statusAt={Date.now()} />);
+      expect(within(inputCell('cam3')).getByRole('button', { name: 'Switch input of cam3' })).toBeInTheDocument();
+      rerender(<StreamTable rows={switchRows({}, ['rtmp://src.example/a'])} statusAt={Date.now()} />);
+      expect(within(inputCell('cam3')).queryByRole('button', { name: 'Switch input of cam3' })).toBeNull();
+    });
+
+    it('only the row with a pending switch gets the read time', async () => {
+      const user = userEvent.setup();
+      await signInAs('editor');
+      mockFetch((url) =>
+        url.endsWith('/resolved')
+          ? json(200, { name: 'cam3' })
+          : json(202, { stream: 'cam3', input: 1, state: 'switching', pinned_input: 1 }),
+      );
+      const t0 = Date.now();
+      const { rerender } = renderUi(<StreamTable rows={switchRows()} statusAt={t0} />);
+      await user.click(within(inputCell('cam3')).getByRole('button', { name: 'Switch input of cam3' }));
+      await user.click(await screen.findByRole('button', { name: 'Input 2' }));
+      await screen.findByText('Switching to input 2…', { selector: '.input-switch-note' });
+      const pinned = { pinned_input: 1 };
+      rerender(<StreamTable rows={switchRows(pinned)} statusAt={t0 + 5_000} />);
+      const before = allRenders();
+      for (let k = 2; k <= 4; k++) rerender(<StreamTable rows={switchRows(pinned)} statusAt={t0 + k * 5_000} />);
+      expect(allRenders()).toEqual(NAMES.map((n, i) => (before[i] ?? 0) + (n === 'cam3' ? 3 : 0)));
+      // It takes over: the switch settles, and the row no longer gets the read time.
+      rerender(<StreamTable rows={switchRows({ ...pinned, active_input: 1 })} statusAt={t0 + 25_000} />);
+      expect(await screen.findByText('Input 2 took over, pinned.')).toBeInTheDocument();
+      const after = allRenders();
+      rerender(<StreamTable rows={switchRows({ ...pinned, active_input: 1 })} statusAt={t0 + 30_000} />);
+      expect(allRenders()).toEqual(after);
+    });
+
+    it("a pinned_input change reaches the list's menu", async () => {
+      const user = userEvent.setup();
+      await signInAs('editor');
+      mockFetch(() => json(200, { name: 'cam3' }));
+      const { rerender } = renderUi(<StreamTable rows={switchRows()} statusAt={1} />);
+      const before = allRenders();
+      rerender(<StreamTable rows={switchRows({ pinned_input: 1, active_input: 1 })} statusAt={2} />);
+      expect(allRenders()).toEqual(NAMES.map((n, i) => (before[i] ?? 0) + (n === 'cam3' ? 1 : 0)));
+      await user.click(within(inputCell('cam3')).getByRole('button', { name: 'Switch input of cam3' }));
+      expect(await screen.findByRole('button', { name: 'Back to automatic' })).toBeInTheDocument();
+    });
+  });
+
   it('protocol chips list the outputs on', async () => {
     await signInAs('viewer');
     renderUi(<StreamTable rows={ROWS} />);

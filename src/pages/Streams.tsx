@@ -96,7 +96,7 @@ export function Streams() {
       </PageHeader>
       {error !== null && <ErrorBanner error={error} onRetry={retry} />}
       {rows !== undefined ? (
-        <StreamTable rows={rows} view={view} onView={onView} />
+        <StreamTable rows={rows} statusAt={at} view={view} onView={onView} />
       ) : (
         error === null && <Ghost view={view} />
       )}

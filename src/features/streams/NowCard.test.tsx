@@ -7,6 +7,7 @@ import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
 import { inputStat, statsStatus } from '../../test/v201';
 import { formatDateTime } from '../../ui/format';
+import { inputWords } from './InputDots';
 import { NowCard } from './NowCard';
 
 afterEach(() => {
@@ -327,5 +328,34 @@ describe('NowCard', () => {
       <NowCard name="cam1" status={undefined} statusAt={0} statusFailed={false} failed={[]} resolved={RESOLVED} />,
     );
     expect(card()).toHaveTextContent('Reading its status…');
+  });
+
+  it('the Inputs item holds the Switch input menu for an editor', async () => {
+    await signInAs('editor');
+    const st = statsStatus('cam1', { inputs: ['rtmp://a.example/a', 'rtmp://b.example/b'] });
+    const { unmount } = renderUi(
+      <NowCard name="cam1" status={st} statusAt={Date.now()} statusFailed={false} failed={[]} resolved={RESOLVED} />,
+    );
+    const inputs = within(card()).getByText('Inputs', { selector: '.datagrid-title' }).parentElement as HTMLElement;
+    expect(within(inputs).getByRole('button', { name: 'Switch input' })).toBeInTheDocument();
+    unmount();
+    signOut('user');
+    await signInAs('viewer');
+    renderUi(
+      <NowCard name="cam1" status={st} statusAt={Date.now()} statusFailed={false} failed={[]} resolved={RESOLVED} />,
+    );
+    expect(within(card()).queryByRole('button', { name: 'Switch input' })).toBeNull();
+  });
+
+  it('inputWords says pinned', () => {
+    const st = statsStatus('cam1', {
+      inputs: ['rtmp://a', 'rtmp://b', 'rtmp://c'],
+      active_input: 1,
+      pinned_input: 1,
+      input_switches: 4,
+    });
+    expect(inputWords(st, [])).toBe('Input 2 of 3 · pinned · 4 switches');
+    // Pinned to an input not yet in use: not pinned in the words (the menu says Switching…).
+    expect(inputWords({ ...st, active_input: 0 }, [])).toBe('Input 1 of 3 · 4 switches');
   });
 });

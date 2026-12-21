@@ -4,14 +4,15 @@ import { redactText, redactUrl } from '../../lib/redact';
 import { formatAgo, formatCount } from '../../ui/format';
 import { formatKbps, hasStats, INPUT_STATE_WORD, lossText } from './stats';
 
-/** The words the dots stand for: which input is in use and the switches, or how many failed. */
+/** The words the dots stand for: which input is in use (and pinned, by hand) and the switches, or how many failed. */
 export function inputWords(status: Status, failed: readonly number[]): string {
   const n = status.inputs.length;
   if (n === 0) return 'No inputs';
   const active = status.active_input;
   if (active >= 0 && active < n) {
     const s = status.input_switches;
-    return `Input ${active + 1} of ${n} · ${formatCount(s)} ${s === 1 ? 'switch' : 'switches'}`;
+    const pin = status.pinned_input === active ? ' · pinned' : '';
+    return `Input ${active + 1} of ${n}${pin} · ${formatCount(s)} ${s === 1 ? 'switch' : 'switches'}`;
   }
   const f = failed.filter((i) => i >= 0 && i < n).length;
   return `No input in use · ${f} of ${n} failed`;

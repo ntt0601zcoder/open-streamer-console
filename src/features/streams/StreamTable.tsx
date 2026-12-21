@@ -18,6 +18,8 @@ import { useAnnounce, useToast } from '../../ui/Toasts';
 import { useNow } from '../../ui/useNow';
 import { HealthBadge } from './HealthBadge';
 import { InputDots } from './InputDots';
+import { InputSwitchMenu } from './InputSwitchMenu';
+import { useSwitching } from './inputSwitch';
 import { LastError } from './LastError';
 import { PushStates } from './PushStates';
 import { RecChip } from './RecChip';
@@ -119,6 +121,8 @@ interface RowProps {
   r: StreamRow;
   /** A minute tick: a row redraws its relative times then even when nothing else changed. */
   now: number;
+  /** The status read's time for a row with a switch pending (useSwitching), else 0: only that row redraws on each read. */
+  switchAt: number;
   canDelete: boolean;
   onDelete(name: string): void;
 }
@@ -129,7 +133,7 @@ interface RowProps {
  * stay smooth.
  */
 const Row = memo(
-  function Row({ r, canDelete, onDelete }: RowProps) {
+  function Row({ r, switchAt, canDelete, onDelete }: RowProps) {
     // The clock at this render: a new read renders the row at once, and the now prop redraws it each minute.
     const at = new Date();
     return (
@@ -167,7 +171,12 @@ const Row = memo(
         </td>
         <td className="num">{formatCount(r.viewers)}</td>
         <td className="st-input">
-          {r.status !== undefined && <InputDots status={r.status} failed={r.failed ?? []} compact />}
+          {r.status !== undefined && (
+            <span className="st-input-line">
+              <InputDots status={r.status} failed={r.failed ?? []} compact />
+              <InputSwitchMenu name={r.name} read={{ status: r.status, at: switchAt }} timeouts={null} compact />
+            </span>
+          )}
           <IngestRate status={r.status} measuring={r.measuring} />
           {r.activeInput !== undefined && (
             <span className="st-url mono text-secondary" title={r.activeInput}>
@@ -193,7 +202,12 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.now === b.now && a.canDelete === b.canDelete && a.onDelete === b.onDelete && sameRow(a.r, b.r),
+  (a, b) =>
+    a.now === b.now &&
+    a.switchAt === b.switchAt &&
+    a.canDelete === b.canDelete &&
+    a.onDelete === b.onDelete &&
+    sameRow(a.r, b.r),
 );
 
 function SortHeader({
@@ -239,17 +253,25 @@ function SortHeader({
  *
  * view grid shows the same filtered streams as cards (StreamGrid), under
  * the same filter bar; onView, when given, adds the List / Grid switch.
+ *
+ * An editor's Input cell holds the compact Switch input menu (from 1200
+ * px, where the column shows). statusAt is the rows' status read time; it
+ * reaches only the rows with a switch pending (useSwitching), so a read
+ * redraws them alone and every other row keeps its value comparison.
  */
 export function StreamTable({
   rows,
+  statusAt = 0,
   view = 'list',
   onView,
 }: {
   rows: StreamRow[];
+  statusAt?: number;
   view?: StreamsView;
   onView?(v: StreamsView): void;
 }) {
   const can = useCan();
+  const switching = useSwitching();
   const announce = useAnnounce();
   const [text, setText] = useState('');
   const [state, setState] = useState<StateFilter>('');
@@ -395,7 +417,16 @@ export function StreamTable({
                     </td>
                   </tr>
                 ) : (
-                  shown.map((r) => <Row key={r.name} r={r} now={now} canDelete={can.write} onDelete={onDelete} />)
+                  shown.map((r) => (
+                    <Row
+                      key={r.name}
+                      r={r}
+                      now={now}
+                      switchAt={switching.has(r.name) ? statusAt : 0}
+                      canDelete={can.write}
+                      onDelete={onDelete}
+                    />
+                  ))
                 )}
               </tbody>
             </table>

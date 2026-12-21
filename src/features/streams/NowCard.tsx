@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Status, Stream } from '../../api/queries';
 import { Card } from '../../ui/Card';
 import { formatCount, formatDateTime, formatSince } from '../../ui/format';
@@ -9,6 +9,7 @@ import { pushPoint } from '../dashboard/series';
 import type { OutputName } from '../play/urls';
 import { codecText } from './config/values';
 import { InputDots } from './InputDots';
+import { InputSwitchMenu } from './InputSwitchMenu';
 import { LastError } from './LastError';
 import { MediaSummary } from './MediaSummary';
 import { OUTPUT_LABEL, viewersOf } from './rows';
@@ -82,6 +83,9 @@ function IngestFigure({ status, at }: { status: Status; at: number }) {
  * state only. statusFailed (the last read failed) adds no point and marks
  * the line stale. Every URL and error the server sends is redacted again.
  *
+ * An editor gets the Switch input menu beside the dots (InputSwitchMenu,
+ * with the resolved inputs' timeout_sec for the switch's deadline).
+ *
  * A v2.0.1 status (hasStats) adds the Ingest line, the active input's rate
  * with its own sparkline, and puts v1's media summary in the tracks'
  * place; a v2.0.0 status shows neither (the older-server rule).
@@ -103,6 +107,7 @@ export function NowCard({
   resolved: Stream;
 }): JSX.Element {
   const interval = resolved.thumbnail?.interval_sec ?? 0;
+  const timeouts = useMemo(() => (resolved.inputs ?? []).map((i) => i.timeout_sec), [resolved.inputs]);
   const state: LampState = resolved.disabled === true ? 'disabled' : (status?.state ?? 'stopped');
   const [points, setPoints] = useState<number[]>([]);
   const [ingest, setIngest] = useState<number[]>([]);
@@ -181,7 +186,10 @@ export function NowCard({
 
       <div className="datagrid now-grid">
         <Item title="Inputs">
-          <InputDots status={status} failed={failed} />
+          <div className="now-inputs">
+            <InputDots status={status} failed={failed} />
+            <InputSwitchMenu name={name} read={{ status, at: statusAt }} timeouts={timeouts} />
+          </div>
         </Item>
         {stats ? (
           <MediaSummary status={status} />
