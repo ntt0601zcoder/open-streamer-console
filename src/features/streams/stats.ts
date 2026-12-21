@@ -1,6 +1,6 @@
 import type { InputStat, InputState, PacketLoss, RenditionStat, Status, TrackStat } from '../../api/contract';
 import { formatBitrate, formatCount } from '../../ui/format';
-import { codecText } from './config/values';
+import { codecText } from './codecText';
 
 /**
  * A stream's live statistics as v1 showed them (contract A): the ingest
@@ -83,6 +83,9 @@ function rateText(kbps: number | undefined, target?: number): string | null {
   return unitOf(a) === unitOf(b) ? `${numberOf(a)} of ${b}` : `${a} of ${b}`;
 }
 
+/** A rung's video track, or its first track without one. */
+const videoOf = (r: RenditionStat): TrackStat | undefined => r.tracks.find((t) => t.kind === 'video') ?? r.tracks[0];
+
 /** The known parts joined by SEP; a null or empty part (an empty codec or label) is left out. */
 const join = (parts: readonly (string | null)[]) => parts.filter((p): p is string => p !== null && p !== '').join(SEP);
 
@@ -99,20 +102,24 @@ export function trackLine(t: TrackStat): string {
 }
 
 /**
- * A rung's line: "720p · H.264 · 1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s
- * · 1.00×". A copy rung has no target, so its rate stands alone; a speed
- * not yet known is left out.
+ * A rung's measured figures, without its label and codec: "1280×720 ·
+ * 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×". A copy rung has no target, so
+ * its rate stands alone; a speed not yet known is left out.
  */
-export function renditionLine(r: RenditionStat): string {
-  const v = r.tracks.find((t) => t.kind === 'video') ?? r.tracks[0];
+export function renditionFigures(r: RenditionStat): string {
+  const v = videoOf(r);
   return join([
-    r.label,
-    v === undefined ? null : codecText(v.codec),
     v === undefined ? null : sizeText(v),
     fpsText(r.fps),
     rateText(r.bitrate_kbps, r.target_bitrate_kbps),
     r.speed === null || !Number.isFinite(r.speed) ? null : `${TWO.format(r.speed)}×`,
   ]);
+}
+
+/** A rung's line: its label, its codec, then renditionFigures: "720p · H.264 · 1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×". */
+export function renditionLine(r: RenditionStat): string {
+  const v = videoOf(r);
+  return join([r.label, v === undefined ? null : codecText(v.codec), renditionFigures(r)]);
 }
 
 /** The word of each input state, as v1 said it. */

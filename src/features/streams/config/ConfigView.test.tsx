@@ -1,12 +1,14 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { signOut } from '../../../api/session';
 import { renderUi, signInAs } from '../../../test/render';
 import { status } from '../../../test/streams';
-import { ConfigView } from './ConfigView';
+import { inputStat, statsStatus } from '../../../test/v201';
+import { ConfigView, SectionBody } from './ConfigView';
 import { FIELD_PATHS, SECTIONS } from './sections';
-import { INPUT_COLUMNS, type LiveFacts, type ViewColumn } from './values';
+import { INPUT_COLUMNS, type LiveFacts, type SectionView, type ViewColumn } from './values';
 
 afterEach(() => signOut('user'));
 
@@ -225,5 +227,58 @@ describe('ConfigView', () => {
       within(screen.getByRole('region', { name: 'Recording (DVR)' })).getByRole('link', { name: 'Open the DVR page' }),
     ).toHaveAttribute('href', '/dvr/cam1');
     expect(screen.getByText('Values as the stream runs them.')).toBeInTheDocument();
+  });
+
+  it('recent errors open with the keyboard', async () => {
+    await signInAs('viewer');
+    const user = userEvent.setup();
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const live: LiveFacts = {
+      status: statsStatus('cam1', {
+        inputs: ['rtsp://cam.example/1', 'rtmp://backup.example/live/1'],
+        input_stats: [
+          inputStat(0, {
+            state: 'active',
+            bitrate_kbps: 4500,
+            errors: [
+              { at, message: 'dial rtmp://u:secret@h/app refused' },
+              { at, message: 'eof' },
+            ],
+          }),
+          inputStat(1),
+        ],
+      }),
+      failed: [],
+    };
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={live} runtime={false} />);
+    const table = within(screen.getByRole('region', { name: 'Inputs' })).getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Recent errors' })).toBeInTheDocument();
+    const line = within(table).getByText(/: eof$/);
+    expect(line).not.toBeVisible();
+    const summary = within(table).getByText('2, last 3 min ago');
+    expect(summary.tagName).toBe('SUMMARY');
+    // Tab reaches the summary: a native <details>, no title-only content.
+    for (let n = 0; n < 40 && document.activeElement !== summary; n++) await user.tab();
+    expect(summary).toHaveFocus();
+    await user.keyboard('{Enter}');
+    // A browser activates a focused <summary> on Enter with a click; user-event
+    // leaves that to the browser, so the click below stands for it.
+    if (!(summary.parentElement as HTMLDetailsElement).open) await user.click(summary);
+    expect(line).toBeVisible();
+    expect(within(table).getByText(/dial rtmp:\/\/xxxxx@h\/app refused$/)).toBeVisible();
+    expect(table.innerHTML).not.toContain('secret');
+  });
+
+  it('notes share one line; a sentence or a note with its own parts stands on its own line', async () => {
+    await signInAs('viewer');
+    const def = SECTIONS.find((d) => d.id === 'transcoder');
+    if (def === undefined) throw new Error('no transcoder section');
+    const view: SectionView = {
+      rows: [],
+      notes: ['Running', '2 starts', 'Track 0, video: H.264 · 1920×1080', 'A sentence.'],
+    };
+    const { container } = renderUi(<SectionBody def={def} view={view} canOpen={() => true} />);
+    const lines = [...container.querySelectorAll('.sc-notes p')].map((p) => p.textContent);
+    expect(lines).toEqual(['Running · 2 starts', 'Track 0, video: H.264 · 1920×1080', 'A sentence.']);
   });
 });

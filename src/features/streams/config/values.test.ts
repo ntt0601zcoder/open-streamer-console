@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
 import { status } from '../../../test/streams';
+import { inputStat, renditionStat, statsStatus } from '../../../test/v201';
+import { formatDateTime } from '../../../ui/format';
 import { FIELD_PATHS } from './sections';
 import {
   CODEC_TEXT,
   codecText,
   formatLeaf,
   INPUT_COLUMNS,
+  INPUT_LIVE_COLUMNS,
   type LiveFacts,
   PUSH_COLUMNS,
   RUNG_COLUMNS,
+  rungNow,
   type SectionView,
+  type ViewCell,
   viewOf,
 } from './values';
 
@@ -315,6 +320,180 @@ describe('viewOf', () => {
     expect(codecText('mp3')).toBe('MP3');
     expect(codecText('vp9')).toBe('VP9');
     expect(CODEC_TEXT.h264).toBe('H.264');
+  });
+});
+
+describe('viewOf with live statistics (server v2.0.1)', () => {
+  const TWO: Stream = { name: 'cam1', inputs: [{ url: 'rtmp://src.example/cam1' }, { url: 'srt://b.example:9000' }] };
+  const two = (o: Parameters<typeof statsStatus>[1] = {}) =>
+    statsStatus('cam1', { inputs: ['rtmp://src.example/cam1', 'srt://b.example:9000'], ...o });
+  const heads = (v: SectionView) => v.table?.columns.map((c) => c.header);
+  const cell = (v: SectionView, id: string, r: number): ViewCell | undefined => {
+    const at = v.table?.columns.findIndex((c) => c.id === id) ?? -1;
+    return v.table?.rows[r]?.cells[at];
+  };
+
+  it('the inputs table gains Bitrate, Packet loss and Recent errors with stats', () => {
+    const v = viewOf('inputs', TWO, { status: two(), failed: [] }, EP);
+    expect(heads(v)).toEqual([
+      'Input',
+      'State',
+      'Bitrate',
+      'Packet loss',
+      'Recent errors',
+      'URL',
+      'Start limit',
+      'Program',
+      'PIDs',
+      'Headers',
+    ]);
+    expect(['state', 'bitrate', 'loss', 'errors'].map((id) => cell(v, id, 0)?.text)).toEqual([
+      'Active',
+      '4.5 Mbit/s',
+      'Not measured',
+      'None',
+    ]);
+    // An input not open has no rate to show.
+    expect(['state', 'bitrate'].map((id) => cell(v, id, 1)?.text)).toEqual(['Idle', '—']);
+    expect(INPUT_LIVE_COLUMNS.map((c) => c.id)).toEqual([
+      'input',
+      'state',
+      'bitrate',
+      'loss',
+      'errors',
+      ...INPUT_COLUMNS.slice(2).map((c) => c.id),
+    ]);
+  });
+
+  it('the state column marks the pinned input', () => {
+    const st = two({
+      pinned_input: 1,
+      active_input: 1,
+      input_stats: [inputStat(0, { state: 'standby', bitrate_kbps: 4400 }), inputStat(1, { state: 'active' })],
+    });
+    expect(col(viewOf('inputs', TWO, { status: st, failed: [] }, EP), 'state')).toEqual(['Standby', 'Active · pinned']);
+    const standby = two({
+      pinned_input: 1,
+      input_stats: [inputStat(0, { state: 'active' }), inputStat(1, { state: 'standby' })],
+    });
+    expect(col(viewOf('inputs', TWO, { status: standby, failed: [] }, EP), 'state')).toEqual([
+      'Active',
+      'Standby · pinned',
+    ]);
+    // A retrying input carries the warn icon, as a failed one does today.
+    const retry = two({ input_stats: [inputStat(0, { state: 'active' }), inputStat(1, { state: 'backoff' })] });
+    const v = viewOf('inputs', TWO, { status: retry, failed: [] }, EP);
+    expect(cell(v, 'state', 1)).toMatchObject({ text: 'Retrying', icon: 'warn' });
+    expect(cell(v, 'state', 0)?.icon).toBeUndefined();
+  });
+
+  it('loss and errors', () => {
+    const at5 = new Date(Date.now() - 5 * 60_000).toISOString();
+    const at3 = new Date(Date.now() - 3 * 60_000).toISOString();
+    const st = two({
+      input_stats: [
+        inputStat(0, {
+          state: 'active',
+          bitrate_kbps: 4500,
+          packet_loss: { lost: 15, received: 12480 },
+          errors: [
+            { at: at5, message: 'dial rtmp://u:secret@h/app refused' },
+            { at: at3, message: 'eof' },
+          ],
+        }),
+        inputStat(1),
+      ],
+    });
+    const v = viewOf('inputs', TWO, { status: st, failed: [] }, EP);
+    expect(cell(v, 'loss', 0)?.text).toBe('0.12 % lost (15 of 12,495)');
+    const errors = cell(v, 'errors', 0);
+    expect(errors?.details).toEqual({
+      summary: '2, last 3 min ago',
+      lines: [`${formatDateTime(at5)}: dial rtmp://xxxxx@h/app refused`, `${formatDateTime(at3)}: eof`],
+    });
+    expect(JSON.stringify(v)).not.toContain('secret');
+    expect(cell(v, 'errors', 1)?.text).toBe('None');
+    expect(cell(v, 'errors', 1)?.details).toBeUndefined();
+  });
+
+  it("a v2.0.0 status keeps today's inputs table", () => {
+    const v = viewOf('inputs', TWO, { status: status('cam1'), failed: [] }, EP);
+    expect(heads(v)).toEqual(['Input', 'State', 'URL', 'Start limit', 'Program', 'PIDs', 'Headers']);
+    expect(col(v, 'state')).toEqual(['In use', 'Standby']);
+    expect(heads(viewOf('inputs', TWO, NO_LIVE, EP))).toEqual(heads(v));
+  });
+
+  it('the transcoder table gains Now and Codecs, matched by label', () => {
+    const s: Stream = {
+      name: 'cam1',
+      transcode: {
+        renditions: [
+          { label: '720p', height: 720, bitrate_kbps: 2500 },
+          { label: '480p', height: 480, bitrate_kbps: 900 },
+        ],
+      },
+    };
+    const st = statsStatus('cam1', { renditions: [renditionStat('720p', { codecs: 'avc1.4D401F,mp4a.40.2' })] });
+    const v = viewOf('transcoder', s, { status: st, failed: [] }, EP);
+    expect(v.table?.columns.map((c) => c.id).slice(0, 3)).toEqual(['label', 'now', 'codecs']);
+    expect(heads(v)?.slice(0, 3)).toEqual(['Label', 'Now', 'Codecs']);
+    expect(cell(v, 'now', 0)?.text).toBe('1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×');
+    expect(cell(v, 'codecs', 0)).toEqual({ text: 'avc1.4D401F,mp4a.40.2', mono: true });
+    expect([cell(v, 'now', 1)?.text, cell(v, 'codecs', 1)?.text]).toEqual(['Not running', 'Not running']);
+    // Without the codecs string, the tracks' own make it up.
+    const own = viewOf(
+      'transcoder',
+      s,
+      { status: statsStatus('cam1', { renditions: [renditionStat('720p')] }), failed: [] },
+      EP,
+    );
+    expect(cell(own, 'codecs', 0)?.text).toBe('avc1.64001F,mp4a.40.2');
+    // A v2.0.0 status, or none: the columns as today.
+    expect(viewOf('transcoder', s, { status: status('cam1'), failed: [] }, EP).table?.columns.map((c) => c.id)).toEqual(
+      RUNG_COLUMNS.map((c) => c.id),
+    );
+    expect(viewOf('transcoder', s, NO_LIVE, EP).table?.columns.map((c) => c.id)).toEqual(RUNG_COLUMNS.map((c) => c.id));
+  });
+
+  it('rungNow is the rung line without its label and codec', () => {
+    expect(rungNow(renditionStat('720p'))).toBe('1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×');
+    expect(rungNow(renditionStat('720p', { speed: null }))).toBe('1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s');
+  });
+
+  it('B-frame caps are information', () => {
+    const s: Stream = { name: 'cam1', transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] } };
+    const tc = (bframes_capped?: number) => ({
+      pid: 9,
+      spawns: 1,
+      exits: 0,
+      encoder_fallbacks: 0,
+      encoder_refusals: 0,
+      thumbnails: 0,
+      ...(bframes_capped === undefined ? {} : { bframes_capped }),
+    });
+    const view = (n?: number) =>
+      viewOf('transcoder', s, { status: statsStatus('cam1', { transcoder: tc(n) }), failed: [] }, EP);
+    expect(view(1).notes).toContain(
+      "1 B-frame cap: the GPU's NVENC encodes fewer B-frames than asked, and those renditions still run on the GPU.",
+    );
+    expect(view(2).notes).toContain(
+      "2 B-frame caps: the GPU's NVENC encodes fewer B-frames than asked, and those renditions still run on the GPU.",
+    );
+    for (const n of [0, undefined]) expect(view(n).notes?.some((x) => x.includes('B-frame'))).toBe(false);
+    for (const n of [0, 1, 2, undefined]) expect(view(n).warnings ?? []).toEqual([]);
+  });
+
+  it('the Tracks card lists the live tracks', () => {
+    const v = viewOf('tracks', { name: 'cam1' }, { status: statsStatus('cam1'), failed: [] }, EP);
+    expect(v.notes).toEqual([
+      'Track 0, video: H.264 · 1920×1080 · 29.97 fps · 4.5 Mbit/s',
+      'Track 1, audio: AAC · 48 kHz · 2 ch · 128 kbit/s',
+    ]);
+    // No stats, or no tracks yet: no notes.
+    expect(viewOf('tracks', { name: 'cam1' }, { status: status('cam1'), failed: [] }, EP).notes).toBeUndefined();
+    expect(
+      viewOf('tracks', { name: 'cam1' }, { status: statsStatus('cam1', { tracks: [] }), failed: [] }, EP).notes,
+    ).toBeUndefined();
   });
 });
 

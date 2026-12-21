@@ -29,6 +29,19 @@ const WIDE: ReadonlySet<SectionId> = new Set(['inputs', 'transcoder', 'push']);
 const PART_OF_OUTPUTS: ReadonlySet<SectionId> = new Set(['protection', 'push']);
 
 function Cell({ c }: { c: ViewCell }) {
+  if (c.details !== undefined)
+    return (
+      <details className="sc-details">
+        <summary>{c.details.summary}</summary>
+        <ul>
+          {c.details.lines.map((l, i) => (
+            // Lines may repeat (the same error twice): the position is the identity.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above.
+            <li key={i}>{l}</li>
+          ))}
+        </ul>
+      </details>
+    );
   return (
     <span className={c.mono === true ? 'font-monospace' : undefined} title={c.title}>
       {c.icon !== undefined && <Icon name={c.icon} size={16} />}
@@ -71,6 +84,28 @@ function Marks({ def, sources, template }: { def: SectionDef; sources: Record<st
       ))}
     </span>
   );
+}
+
+/**
+ * The footer's lines: short notes share one line, joined by " · "; a note
+ * that is a sentence (ends with a full stop) or holds " · " parts of its
+ * own (a track's line) stands on its own line.
+ */
+export function noteLines(notes: readonly string[]): string[] {
+  const out: string[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    if (run.length > 0) out.push(run.join(' · '));
+    run = [];
+  };
+  for (const n of notes) {
+    if (n.endsWith('.') || n.includes(' · ')) {
+      flush();
+      out.push(n);
+    } else run.push(n);
+  }
+  flush();
+  return out;
 }
 
 /** A section's read-only body: its rows, its table, its notes. The editor's Pending cards show it too. */
@@ -131,7 +166,11 @@ export function SectionBody({
               {w}
             </p>
           ))}
-          {(view.notes?.length ?? 0) > 0 && <p className="text-secondary">{view.notes?.join(' · ')}</p>}
+          {noteLines(view.notes ?? []).map((n) => (
+            <p key={n} className="text-secondary">
+              {n}
+            </p>
+          ))}
         </div>
       )}
     </>

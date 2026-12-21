@@ -1,12 +1,13 @@
-import type { Rendition } from '../../../api/contract';
+import type { InputStat, Rendition, RenditionStat } from '../../../api/contract';
 import type { Status, Stream } from '../../../api/queries';
 import type { components } from '../../../api/schema';
 import { redactText, redactUrl } from '../../../lib/redact';
-import { formatAgo, formatCount } from '../../../ui/format';
+import { formatAgo, formatCount, formatDateTime } from '../../../ui/format';
 import type { IconName } from '../../../ui/icons';
 import { ALL_OUTPUTS, type Endpoints } from '../../play/urls';
 import { inputOf, partOf } from '../health';
 import { OUTPUT_LABEL } from '../rows';
+import { formatKbps, hasStats, INPUT_STATE_WORD, lossText, renditionFigures, trackLine } from '../stats';
 import { LISTENER_REFUSED, listenerGap } from './listeners';
 import type { SectionId } from './sections';
 
@@ -48,6 +49,11 @@ export interface ViewCell {
   mono?: boolean;
   icon?: IconName;
   title?: string;
+  /**
+   * A disclosure in place of text: ConfigView renders it as a native
+   * <details>, so keyboard and touch reach the lines (no title-only content).
+   */
+  details?: { summary: string; lines: string[] };
 }
 
 export interface ViewColumn<T> {
@@ -73,18 +79,7 @@ export interface SectionView {
   warnings?: string[];
 }
 
-/** Codec names as people write them; any other is upper-cased. */
-export const CODEC_TEXT: Record<string, string> = {
-  h264: 'H.264',
-  h265: 'H.265',
-  hevc: 'H.265',
-  aac: 'AAC',
-  opus: 'Opus',
-  mp3: 'MP3',
-  av1: 'AV1',
-};
-
-export const codecText = (codec: string): string => CODEC_TEXT[codec.toLowerCase()] ?? codec.toUpperCase();
+export { CODEC_TEXT, codecText } from '../codecText';
 
 const count = (n: number) => formatCount(n);
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
@@ -272,6 +267,76 @@ export const INPUT_COLUMNS: readonly ViewColumn<Input>[] = [
   },
 ];
 
+/** Input i's statistics, or null without stats (a v2.0.0 server) or without an entry for i. */
+function statOf(i: number, live: LiveFacts): InputStat | null {
+  const st = live.status;
+  if (!hasStats(st)) return null;
+  return st.input_stats.find((s) => s.index === i) ?? null;
+}
+
+/**
+ * An input's State cell with stats: the server's state word (Active,
+ * Standby, Opening, Retrying, Idle), "· pinned" for the input an operator
+ * pinned, the warn icon while it retries, and the last error's title as
+ * today. Without stats for i, today's cell.
+ */
+function liveInputState(i: number, live: LiveFacts): ViewCell {
+  const stat = statOf(i, live);
+  const old = inputState(i, live);
+  if (stat === null) return old;
+  const pinned = live.status?.pinned_input === i;
+  const cell: ViewCell = { text: `${INPUT_STATE_WORD[stat.state]}${pinned ? ' · pinned' : ''}` };
+  if (stat.state === 'backoff') cell.icon = 'warn';
+  if (old.title !== undefined) cell.title = old.title;
+  return cell;
+}
+
+/** An input's recent errors: None, or a disclosure "2, last 3 min ago" with one line per error, oldest first, redacted. */
+function errorsCell(stat: InputStat): ViewCell {
+  const last = stat.errors.at(-1);
+  if (last === undefined) return { text: 'None' };
+  const summary = `${count(stat.errors.length)}, last ${formatAgo(last.at)}`;
+  return {
+    text: summary,
+    details: { summary, lines: stat.errors.map((e) => `${formatDateTime(e.at)}: ${redactText(e.message)}`) },
+  };
+}
+
+/**
+ * INPUT_COLUMNS with the live statistics (server v2.0.1, contract A):
+ * State from input_stats, then Bitrate, Packet loss and Recent errors.
+ * viewOf uses it when the status carries input_stats.
+ */
+export const INPUT_LIVE_COLUMNS: readonly ViewColumn<Input>[] = [
+  ...INPUT_COLUMNS.slice(0, 1),
+  { id: 'state', header: 'State', cell: (_, i, live) => liveInputState(i, live) },
+  {
+    id: 'bitrate',
+    header: 'Bitrate',
+    cell: (_, i, live) => {
+      const r = statOf(i, live)?.bitrate_kbps ?? 0;
+      return { text: r > 0 ? formatKbps(r) : '—' };
+    },
+  },
+  {
+    id: 'loss',
+    header: 'Packet loss',
+    cell: (_, i, live) => {
+      const l = statOf(i, live)?.packet_loss;
+      return { text: l === undefined ? 'Not measured' : lossText(l) };
+    },
+  },
+  {
+    id: 'errors',
+    header: 'Recent errors',
+    cell: (_, i, live) => {
+      const stat = statOf(i, live);
+      return stat === null ? { text: 'None' } : errorsCell(stat);
+    },
+  },
+  ...INPUT_COLUMNS.slice(2),
+];
+
 /** A configured push beside the status entry it matched; or a status entry no configured push matched. */
 export interface PushRow extends Push {
   live?: StatusPush;
@@ -363,6 +428,51 @@ export const RUNG_COLUMNS: readonly ViewColumn<Rendition>[] = [
   rung('no_fallback', 'No fallback', 'no_fallback', { bool: true, encode: true }),
 ];
 
+/** A rung's live figures: its size, frame rate, rate against its target and speed, e.g. "1280×720 · 29.97 fps · 2.4 of 2.5 Mbit/s · 1.00×". */
+export function rungNow(r: RenditionStat): string {
+  return renditionFigures(r);
+}
+
+/** The codecs a rung is served with ("avc1.4D401F,mp4a.40.2"): the server's string, or its tracks' own. */
+const rungCodecs = (r: RenditionStat) =>
+  r.codecs ?? r.tracks.flatMap((t) => (t.codecs === undefined || t.codecs === '' ? [] : [t.codecs])).join(',');
+
+/**
+ * RUNG_COLUMNS, with Now and Codecs after Label when the status lists the
+ * running renditions (server v2.0.1). A rung is matched to its rendition
+ * by label; one with none reads Not running.
+ */
+function rungColumns(live: LiveFacts): readonly ViewColumn<Rendition>[] {
+  const running = live.status?.renditions;
+  if (running === undefined) return RUNG_COLUMNS;
+  const of = (item: Rendition) => running.find((r) => r.label === item.label);
+  const nowColumns: ViewColumn<Rendition>[] = [
+    {
+      id: 'now',
+      header: 'Now',
+      cell: (item) => {
+        const r = of(item);
+        return { text: r === undefined ? 'Not running' : rungNow(r) || '—' };
+      },
+    },
+    {
+      id: 'codecs',
+      header: 'Codecs',
+      cell: (item) => {
+        const r = of(item);
+        if (r === undefined) return { text: 'Not running' };
+        const c = rungCodecs(r);
+        return c === '' ? { text: '—' } : { text: c, mono: true };
+      },
+    },
+  ];
+  return [...RUNG_COLUMNS.slice(0, 1), ...nowColumns, ...RUNG_COLUMNS.slice(1)];
+}
+
+/** The note for B-frame caps: NVENC encoding fewer B-frames than asked is information, never a warning. */
+const bframesNote = (n: number) =>
+  `${plural(n, 'B-frame cap', 'B-frame caps')}: the GPU's NVENC encodes fewer B-frames than asked, and those renditions still run on the GPU.`;
+
 /** A table of items under columns. */
 export function tableOf<T>(
   columns: readonly ViewColumn<T>[],
@@ -421,18 +531,23 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
       const inputs = resolved.inputs ?? [];
       const view: SectionView = { rows: [] };
       if (inputs.length === 0) view.empty = 'No inputs: the stream has nothing to read.';
-      else view.table = tableOf(INPUT_COLUMNS, inputs, live, (i) => `input-${i}`);
+      else view.table = tableOf(hasStats(st) ? INPUT_LIVE_COLUMNS : INPUT_COLUMNS, inputs, live, (i) => `input-${i}`);
       if (st !== undefined) view.notes = [plural(st.input_switches, 'input switch', 'input switches')];
       return view;
     }
 
-    case 'tracks':
-      return {
+    case 'tracks': {
+      const view: SectionView = {
         rows: [
           leafRow('layout', 'Layout', resolved, 'layout'),
           leafRow('audio_language', 'Audio language', resolved, 'audio_language', { mono: true }),
         ],
       };
+      // The measured tracks, one line each (server v2.0.1); a v2.0.0 status measures none.
+      if (hasStats(st) && st.tracks.length > 0)
+        view.notes = st.tracks.map((t) => `Track ${t.track}, ${t.kind}: ${trackLine(t)}`);
+      return view;
+    }
 
     case 'outputs': {
       const o = resolved.outputs ?? {};
@@ -477,7 +592,7 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
       if (ladder.length === 0 && audio === undefined)
         return { rows: [{ path: 'transcode', label: 'Transcoder', text: 'No transcoder: the source as it comes' }] };
       const view: SectionView = { rows: [] };
-      if (ladder.length > 0) view.table = tableOf(RUNG_COLUMNS, ladder, live, (i) => `rung-${i}`);
+      if (ladder.length > 0) view.table = tableOf(rungColumns(live), ladder, live, (i) => `rung-${i}`);
       else
         view.rows.push({
           path: 'transcode.renditions',
@@ -505,6 +620,7 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
             : [
                 c.pid > 0 ? 'Running' : 'Not running',
                 `${count(c.spawns)} starts, ${count(c.exits)} exits, ${count(c.encoder_fallbacks)} encoder fallbacks, ${count(c.encoder_refusals)} refusals`,
+                ...((c.bframes_capped ?? 0) > 0 ? [bframesNote(c.bframes_capped ?? 0)] : []),
               ];
       return view;
     }

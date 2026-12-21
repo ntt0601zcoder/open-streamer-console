@@ -730,6 +730,20 @@
   border-color: var(--os-tally);
 }
 
+/* With statistics (server v2.0.1) each dot carries its input's state; the title and the Inputs table say it in words. */
+.input-dot[data-state="standby"] {
+  border-color: var(--os-standby);
+}
+
+.input-dot[data-state="opening"] {
+  border-style: dashed;
+  border-color: var(--os-standby);
+}
+
+.input-dot[data-state="backoff"] {
+  border-color: var(--os-tally);
+}
+
 .now-chips {
   display: inline-flex;
   flex-wrap: wrap;
@@ -868,6 +882,23 @@
 
 .sc-table td > span {
   white-space: nowrap;
+}
+
+/* An input's recent errors: a disclosure in its cell, open to keyboard and touch. */
+.sc-details > summary {
+  min-height: 1.5rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sc-details > ul {
+  min-width: 24rem;
+  max-width: 48rem;
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+  font-size: 0.8125rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sc-table .font-monospace {
