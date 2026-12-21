@@ -178,4 +178,4 @@ jobs:
           OSC_E2E_OSCONSOLE_BIN: .e2e-bin/osconsole
           OSC_E2E_FIXTURES: .e2e-server-older/testdata/fixtures
           OSC_E2E_OLDER_SERVER: "1"
-        run: npx playwright test --project main e2e/older-server.spec.ts
+        run: npx playwright test --project=main e2e/older-server.spec.ts
