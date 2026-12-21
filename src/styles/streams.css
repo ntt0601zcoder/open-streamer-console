@@ -1104,8 +1104,10 @@
 }
 
 /* Document: the unit table, then raw beside resolved. */
+/* The column may be narrower than the unit table, which then scrolls in its box, not the page. */
 .docview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
 }
 

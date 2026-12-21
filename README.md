@@ -350,7 +350,8 @@ in the page only.
 **Streams** is a list by default; **View: Grid** shows the same filtered
 streams as cards, and the choice is kept in the address (`?view=grid` or
 `?view=list`) and in this browser. A card has the stream's thumbnail (read
-only while the card is on screen, again every minute), its name, state with
+only while the card is on screen, again every minute; a stream that has no
+thumbnail less often, up to every 10 minutes), its name, state with
 Exhausted or Degraded, last error, protocol, REC and track chips, and **Open**
 (and **Edit** for an editor), and its viewers. The grid has one column on a phone and gains
 columns as the window widens, so cards never stretch on a wide screen. While

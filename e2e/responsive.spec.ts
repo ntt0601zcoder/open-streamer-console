@@ -76,6 +76,12 @@ const PAGES: {
     ready: (p) => p.getByRole('table', { name: `Sessions of ${streams.open()}` }),
   },
   {
+    name: "a stream page's Documents",
+    path: () => `/streams/${streams.open()}`,
+    open: (p) => p.getByText('Documents: as written and as it runs').click(),
+    ready: (p) => p.locator('.sd-docs .unit-table'),
+  },
+  {
     name: 'the editor',
     path: () => `/streams/${streams.edit()}/edit`,
     ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
