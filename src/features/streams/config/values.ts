@@ -1,10 +1,11 @@
-import type { InputStat, Rendition, RenditionStat } from '../../../api/contract';
+import type { InputStat, Policy, Rendition, RenditionStat } from '../../../api/contract';
 import type { Status, Stream } from '../../../api/queries';
 import type { components } from '../../../api/schema';
 import { redactText, redactUrl } from '../../../lib/redact';
 import { formatAgo, formatCount, formatDateTime } from '../../../ui/format';
 import type { IconName } from '../../../ui/icons';
 import { ALL_OUTPUTS, type Endpoints } from '../../play/urls';
+import { NO_POLICIES, rulesSummary, tokenText } from '../../policies/rules';
 import {
   bframesDefault,
   CODECS,
@@ -42,6 +43,8 @@ type StatusPush = components['schemas']['StatusPush'];
 export interface LiveFacts {
   status: Status | undefined;
   failed: readonly number[];
+  /** The server's playback policies, null until they are read; missing on a server older than v2.0.1, failed when the read did. */
+  policies?: { list: readonly Policy[] | null; missing: boolean; failed?: boolean };
 }
 
 export interface ViewRow {
@@ -181,6 +184,7 @@ const LEAVES: Record<string, Leaf> = {
   'outputs.play_auth': onOff,
   'outputs.srt_passphrase': (v) => (str(v) === '' ? 'Not set' : 'Set'),
   'outputs.push[].url': (v) => redactUrl(str(v)),
+  playback_policy: (v) => (str(v) === '' ? 'None' : str(v)),
   'transcode.renditions[].label': (v) => str(v),
   'transcode.renditions[].copy': (v) => (v === true ? 'Copy of the source' : 'Off'),
   'transcode.renditions[].height': (v) => (num(v) === 0 ? 'Not set' : `${num(v)}p`),
@@ -664,6 +668,24 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
           set
             ? { path: 'outputs.srt_passphrase', label: 'SRT passphrase', text: 'Set', icon: 'lock' }
             : { path: 'outputs.srt_passphrase', label: 'SRT passphrase', text: 'Not set' },
+        ],
+      };
+    }
+
+    case 'policy': {
+      if (live.policies?.missing === true) return { rows: [], empty: NO_POLICIES };
+      const path = 'playback_policy';
+      const code = resolved.playback_policy ?? '';
+      const row = leafRow(path, 'Policy', resolved, path, { mono: true });
+      if (code === '') return { rows: [row] };
+      const linked = { ...row, link: { href: `/policies/${encodeURIComponent(code)}`, text: code } };
+      if (live.policies?.failed === true) return { rows: [linked], warnings: ['The policies could not be read.'] };
+      const p = live.policies?.list?.find((x) => x.code === code);
+      return {
+        rows: [
+          linked,
+          { path, label: 'Token', text: p === undefined ? '—' : tokenText(p) },
+          { path, label: 'Rules', text: p === undefined ? '—' : redactText(rulesSummary(p)) },
         ],
       };
     }

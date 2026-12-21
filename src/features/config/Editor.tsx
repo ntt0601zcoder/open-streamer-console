@@ -2,7 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearch } from 'wouter';
 import { ApiError, api } from '../../api/client';
-import { invalidate, type StreamList, useConfigStatus, useStreams } from '../../api/queries';
+import { invalidate, type StreamList, useConfigStatus, useStreams, useV201 } from '../../api/queries';
 import { navigateNow } from '../../app/hashLocation';
 import { dropRescue, peekRescue, useLeaveGuard } from '../../app/leaveGuard';
 import { redactText } from '../../lib/redact';
@@ -147,6 +147,7 @@ export function ConfigEditor({ maxBytes = MAX_CONFIG_BYTES }: { maxBytes?: numbe
   const toast = useToast();
   const status = useConfigStatus();
   const streamList = useStreams();
+  const v201 = useV201();
   // Edits kept when the session ended come back, on the text they were made on: an Apply
   // then meets a 412 if the config changed since, and the merge view shows both.
   const [kept] = useState(() => peekRescue<Rescued>(RESCUE_KEY));
@@ -479,6 +480,7 @@ export function ConfigEditor({ maxBytes = MAX_CONFIG_BYTES }: { maxBytes?: numbe
       panel: (
         <TemplatesHelp
           templates={templates}
+          v201={v201}
           onJump={jump}
           {...(usage === undefined ? {} : { usage })}
           {...(wanted !== null && !templates.some((t) => t.label === wanted) ? { missing: wanted } : {})}

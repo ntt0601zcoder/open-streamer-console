@@ -31,6 +31,7 @@ const FULL: Stream = {
     video: { deinterlace: 'auto', keyframe_interval_sec: 2 },
   },
   dvr: { retention_hours: 2, max_size_mb: 200 },
+  playback_policy: 'geo',
   thumbnail: { interval_sec: 30, height: 240, quality: 70 },
 };
 
@@ -41,6 +42,26 @@ describe('draft', () => {
     expect(toDoc(fromDoc(FULL), FULL)).toEqual(FULL);
     expect(fromDoc(FULL).inputs?.[0]?.pids).toBe('256, 257');
     expect(fromDoc(FULL).renditions?.[0]?.bframes).toBe('-1');
+  });
+
+  it('fromDoc and toDoc round-trip playback_policy: own, off and inherited', () => {
+    const base: Stream = { name: 'a', template: 't', inputs: [{ url: 'x' }] };
+    for (const [doc, policy] of [
+      [{ ...base, playback_policy: 'geo' }, { code: 'geo' }],
+      [{ ...base, playback_policy: '' }, { code: '' }],
+      [base, undefined],
+    ] as const) {
+      const d = fromDoc(doc);
+      expect(d.policy).toEqual(policy);
+      expect(toDoc(d, base)).toEqual(doc);
+    }
+    expect(isOff('playback_policy', '')).toBe(true);
+    expect(isOff('playback_policy', 'geo')).toBe(false);
+    // With no template off is not written, unless the stream stores it so.
+    const own: Stream = { name: 'a', inputs: [{ url: 'x' }] };
+    const off = { ...fromDoc(own), policy: { code: '' } };
+    expect(toDoc(off, own)).toEqual(own);
+    expect(toDoc(off, { ...own, playback_policy: '' })).toEqual({ ...own, playback_policy: '' });
   });
 
   it('toDoc keeps an empty row, a half-typed number as its text, and a unit with all fields empty as {}', () => {

@@ -26,7 +26,7 @@ describe('fields', () => {
       'outputs.rtsp',
       'outputs.srt',
     ]);
-    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d', '13', '14']).toContain(s.task);
+    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d', '11', '13', '14']).toContain(s.task);
     expect(FIELD_SPECS.find((s) => s.path === 'outputs.srt_passphrase')?.task).toBe('8c');
     expect(FIELD_SPECS.find((s) => s.path === 'transcode.watermark.text')?.task).toBe('8d');
   });
@@ -140,6 +140,23 @@ describe('fields', () => {
     });
   });
 
+  it('a 422 line playback_policy: no policy named "x" lands on the policy select', () => {
+    const doc = { name: 'cam1', playback_policy: 'x' };
+    const line = 'streams[0] (cam1): line 12: playback_policy: no policy named "x"';
+    const { placed, unplaced } = placeServerErrors([line], doc);
+    // The document's path is the draft key: the select's data-ekey (Policy.test.tsx checks the control).
+    expect(placed).toEqual({ playback_policy: line });
+    expect(unplaced).toEqual([]);
+    expect(labelOf('playback_policy', fromDoc(doc))).toBe('Playback policy');
+    expect(hasControl('playback_policy', false)).toBe(true);
+  });
+
+  it("an older server's form can't show a playback policy; one that is no text is refused", () => {
+    expect(formGaps({ playback_policy: 'geo' })).toEqual({ unknown: [], types: {} });
+    expect(formGaps({ playback_policy: 'geo' }, false).unknown).toEqual(['playback_policy']);
+    expect(formGaps({ playback_policy: null }).types).toEqual({ playback_policy: 'Expected text.' });
+  });
+
   it.each([
     ['codec', 'Codec'],
     ['width', 'Width (px)'],
@@ -197,7 +214,7 @@ describe('fields', () => {
         .replace('outputs.push[]', `outputs.push.@${p}`)
         .replace('transcode.renditions[]', `transcode.renditions.@${r}`),
     );
-    expect(keys).toHaveLength(51);
+    expect(keys).toHaveLength(52);
     for (const k of [
       ...keys,
       'transcode',

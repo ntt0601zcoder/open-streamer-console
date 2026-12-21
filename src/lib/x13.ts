@@ -3,7 +3,7 @@
  * names a template inherits every unit it leaves out; a unit it writes,
  * its off value included, replaces the template's whole unit. Lists are
  * never merged, and `outputs` carries its protection (play_auth and
- * srt_passphrase) with it. `name`, `disabled` and `template` are always the
+ * srt_passphrase) with it, but not the playback policy, a unit of its own. `name`, `disabled` and `template` are always the
  * stream's own.
  */
 export type Unit =
@@ -16,7 +16,8 @@ export type Unit =
   | 'transcode.video'
   | 'thumbnail'
   | 'dvr'
-  | 'outputs';
+  | 'outputs'
+  | 'playback_policy';
 
 /** The units in the server's order, each with the value that turns it off and a note where it needs one. */
 export const X13_UNITS: { unit: Unit; off: string; note?: string }[] = [
@@ -42,7 +43,19 @@ export const X13_UNITS: { unit: Unit; off: string; note?: string }[] = [
     off: 'outputs: {}',
     note: 'Writing outputs replaces the template’s protection too: play_auth and srt_passphrase go with it.',
   },
+  {
+    unit: 'playback_policy',
+    off: 'playback_policy: ""',
+    note: 'No policy: anyone may play, unless play_auth asks for a token.',
+  },
 ];
 
 /** The units in X13's order. */
 export const UNITS: readonly Unit[] = X13_UNITS.map((u) => u.unit);
+
+/** The units that arrived with server v2.0.1: an older server refuses their keys. */
+const V201_UNITS: ReadonlySet<Unit> = new Set(['transcode.video', 'playback_policy']);
+const V200 = X13_UNITS.filter((u) => !V201_UNITS.has(u.unit));
+
+/** X13_UNITS as the server knows them: without v2.0.1's units when v201 is false (useV201). */
+export const unitsFor = (v201: boolean) => (v201 ? X13_UNITS : V200);

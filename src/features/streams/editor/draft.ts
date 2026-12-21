@@ -115,6 +115,10 @@ export interface DvrDraft {
   retention: string;
   max_size: string;
 }
+/** The playback policy's code; '' is off, or none (server v2.0.1). */
+export interface PolicyDraft {
+  code: string;
+}
 export interface ThumbnailDraft {
   interval: string;
   height: string;
@@ -136,6 +140,7 @@ export interface Draft {
   video?: VideoDraft;
   dvr?: DvrDraft;
   thumbnail?: ThumbnailDraft;
+  policy?: PolicyDraft;
 }
 
 type Input = NonNullable<Stream['inputs']>[number];
@@ -153,6 +158,7 @@ export const UNIT_KEY = {
   'transcode.video': 'video',
   dvr: 'dvr',
   thumbnail: 'thumbnail',
+  playback_policy: 'policy',
 } as const satisfies Record<Unit, keyof Draft>;
 
 const UNITS_IN_ORDER = Object.keys(UNIT_KEY) as Unit[];
@@ -269,6 +275,10 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
             quality: numText(t.quality),
           } satisfies ThumbnailDraft);
     }
+    case 'playback_policy':
+      return doc.playback_policy === undefined
+        ? undefined
+        : ({ code: strOf(doc.playback_policy) } satisfies PolicyDraft);
   }
 }
 
@@ -412,6 +422,8 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
             height: toNum(d.thumbnail.height),
             quality: toNum(d.thumbnail.quality),
           });
+    case 'playback_policy':
+      return d.policy?.code;
   }
 }
 
@@ -433,7 +445,7 @@ function storedUnit(s: Stream, unit: Unit): unknown {
 
 /**
  * Whether v is the unit's off value: both tracks (or none listed) for
- * layout, "" for audio_language, [] for renditions, and {} for every
+ * layout, "" for audio_language and playback_policy, [] for renditions, and {} for every
  * object unit; video is off too with both fields at their defaults,
  * progressive and 0 (D9). inputs has none: no rows is "not written".
  */
@@ -446,6 +458,7 @@ export function isOff(unit: Unit, v: unknown): boolean {
       return l.length === 0 || (l.includes('video') && l.includes('audio'));
     }
     case 'audio_language':
+    case 'playback_policy':
       return v === '';
     case 'transcode.renditions':
       return Array.isArray(v) && v.length === 0;

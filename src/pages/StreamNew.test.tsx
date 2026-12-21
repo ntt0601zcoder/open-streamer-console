@@ -40,6 +40,7 @@ function server(o: { stream?: boolean; status?: boolean } = {}) {
     if (init.method === 'PUT')
       return json(201, { stream: JSON.parse(String(init.body)), applied: 'created' }, { ETag: '"n1"' });
     if (path === '/api/v1/streams') return json(200, { streams: [], runtime: [] });
+    if (path === '/api/v1/policies') return json(200, { policies: [] });
     if (path.endsWith('/status')) return o.status ? json(200, status('cam1', { runtime: true })) : notFound();
     return o.stream ? json(200, { name: 'cam1' }, { ETag: '"e1"' }) : notFound();
   });

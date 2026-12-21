@@ -173,6 +173,15 @@ const PAGES: {
     ready: (p) => p.getByRole('heading', { name: '2 problems to fix before saving' }),
   },
   {
+    name: 'the stream editor, a long policy chosen',
+    path: () => `/streams/${streams.edit()}/edit?section=policy`,
+    before: servePolicies,
+    open: async (p) => {
+      await p.getByRole('combobox', { name: 'Playback policy' }).selectOption(LONG_POLICY.code);
+    },
+    ready: (p) => p.getByRole('link', { name: `Open policy ${LONG_POLICY.code}` }),
+  },
+  {
     name: 'a policy that is not there',
     path: () => `/policies/${'none'.padEnd(64, 'long0123456789')}`,
     before: servePolicies,
@@ -345,6 +354,20 @@ test.describe('375 px dialogs', () => {
       await expect(dialog).toBeHidden();
     });
   }
+});
+
+/** The links of the stream editor's policy section, the long code's wrapped in its card, are at least 24 px tall. */
+test('375 px: the policy section links are targets of 24 px, and a long code wraps', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await servePolicies(page);
+  await go(page, `/streams/${streams.edit()}/edit?section=policy`);
+  const card = page.getByRole('region', { name: 'Playback policy' });
+  await card.getByRole('combobox', { name: 'Playback policy' }).selectOption(LONG_POLICY.code);
+  const open = card.getByRole('link', { name: `Open policy ${LONG_POLICY.code}` });
+  await expect(open).toBeVisible();
+  for (const link of [open, card.getByRole('link', { name: 'Edit policies' })])
+    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
+  await fits(page, 'the policy section');
 });
 
 /**

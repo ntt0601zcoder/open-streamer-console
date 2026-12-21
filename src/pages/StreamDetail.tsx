@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ApiError } from '../api/client';
-import { type Status, type Stream, useResolved, useSession, useStatus, useStream } from '../api/queries';
+import { type Status, type Stream, useResolved, useSession, useStatus, useStream, useV201 } from '../api/queries';
 import { leaveNow } from '../app/leaveGuard';
 import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
@@ -217,6 +217,7 @@ function Body({
   live: LiveRead;
   runtime: boolean;
 }) {
+  const v201 = useV201(live.status);
   const facts: LiveFacts = { status: live.status, failed: live.inputsFailed };
   return (
     <>
@@ -258,7 +259,7 @@ function Body({
             <span className="card-title">Documents: as written and as it runs</span>
           </summary>
           <div className="card-body">
-            <DocumentView raw={raw} resolved={resolved} runtime={runtime} />
+            <DocumentView raw={raw} resolved={resolved} runtime={runtime} v201={v201} />
           </div>
         </details>
       </div>

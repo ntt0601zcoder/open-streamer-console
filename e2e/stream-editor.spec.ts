@@ -152,6 +152,8 @@ test.describe('the stream editor', () => {
 
     // 8: after a reload (which signs out: credentials live in memory) every control shows what was saved.
     await page.reload();
+    // Signed out, the page goes to /login by itself; opening the address again while it does can leave it blank.
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 });
     await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
     await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue(DEAD);
     await expect(page.getByRole('textbox', { name: 'Start limit (s)' }).first()).toHaveValue('7');

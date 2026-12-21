@@ -35,6 +35,15 @@ test('the stream editor offers no v2.0.1 rung field', async ({ page }) => {
   await expect(card.getByRole('textbox', { name: 'Height (px)' })).toHaveCount(0);
 });
 
+test('the stream editor says the server has no playback policies, and offers no select', async ({ page }) => {
+  await go(page, `/streams/${streams.edit()}/edit`);
+  const card = page.getByRole('region', { name: 'Playback policy' });
+  await expect(
+    card.getByText('This server has no playback policies: they arrive with Open Streamer v2.0.1.'),
+  ).toBeVisible();
+  await expect(card.getByRole('combobox')).toHaveCount(0);
+});
+
 test('the Policies page says the server has none', async ({ page }) => {
   await go(page, '/policies');
   await expect(page.getByRole('heading', { level: 1, name: 'Playback policies' })).toBeVisible();

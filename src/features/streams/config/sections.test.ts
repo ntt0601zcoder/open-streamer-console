@@ -1,24 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import schemaText from '../../../api/schema.ts?raw';
-import { PENDING_SERVER_PATHS, streamSchemaPaths } from '../../../test/schemaPaths';
+import { streamSchemaPaths } from '../../../test/schemaPaths';
 import { FIELD_PATHS, SECTIONS, sectionOf } from './sections';
 
 describe('sections', () => {
-  it('FIELD_PATHS is the Stream schema leaves plus PENDING_SERVER_PATHS, and no pending path is in the schema yet', () => {
-    const schema = streamSchemaPaths(schemaText);
-    expect(FIELD_PATHS).toHaveLength(44 + PENDING_SERVER_PATHS.length);
+  it("FIELD_PATHS is exactly the Stream schema's leaves", () => {
     expect(new Set(FIELD_PATHS).size).toBe(FIELD_PATHS.length);
-    expect([...FIELD_PATHS].sort()).toEqual([...schema, ...PENDING_SERVER_PATHS].sort());
-    for (const p of PENDING_SERVER_PATHS) expect(schema).not.toContain(p);
+    expect([...FIELD_PATHS].sort()).toEqual(streamSchemaPaths(schemaText));
   });
 
-  it('the ten sections, in order', () => {
+  it('the eleven sections, in order', () => {
     expect(SECTIONS.map((s) => s.id)).toEqual([
       'general',
       'inputs',
       'tracks',
       'outputs',
       'protection',
+      'policy',
       'push',
       'transcoder',
       'watermark',
@@ -26,6 +24,16 @@ describe('sections', () => {
       'thumbnail',
     ]);
     expect(SECTIONS.find((s) => s.id === 'protection')?.title).toBe('Play protection');
+  });
+
+  it('playback_policy is in the policy section', () => {
+    expect(SECTIONS.find((s) => s.id === 'policy')).toEqual({
+      id: 'policy',
+      title: 'Playback policy',
+      units: ['playback_policy'],
+      paths: ['playback_policy'],
+    });
+    expect(sectionOf('playback_policy')).toBe('policy');
   });
 
   it('sectionOf maps 422 paths: inputs.2.url to inputs, inputs.0.headers.Host to inputs, outputs.push.0.url to push, transcode.renditions.1.height to transcoder, transcode to transcoder', () => {
