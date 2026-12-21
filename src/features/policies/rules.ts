@@ -1,0 +1,94 @@
+import type { Policy, RefusalReason } from '../../api/contract';
+
+/**
+ * A playback policy in words (contract C): its token rule, its lists in a
+ * line, and the reasons a play is refused for. Pure text, shared by the
+ * Policies pages, the stream editor and playback.
+ */
+
+/** Each reason a play is refused for, in a few words: a policy's own, a kicked viewer's hold and a policy that is gone. */
+export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy', string> = {
+  ip_denied: 'Address denied',
+  ip_not_allowed: 'Address not allowed',
+  country_denied: 'Country denied',
+  country_not_allowed: 'Country not allowed',
+  user_agent_denied: 'Player denied',
+  user_agent_not_allowed: 'Player not allowed',
+  domain_not_allowed: 'Page domain not allowed',
+  geoip_unavailable: 'No GeoIP database',
+  missing: 'No token',
+  invalid: 'Bad token',
+  expired: 'Token expired',
+  held: 'Kicked a moment ago',
+  unknown_policy: 'Unknown policy',
+};
+
+/** The seven lists of a policy, in the order the pages show them, with their names. */
+export const LIST_LABEL: Record<
+  | 'deny_ips'
+  | 'allow_ips'
+  | 'deny_countries'
+  | 'allow_countries'
+  | 'deny_user_agents'
+  | 'allow_user_agents'
+  | 'allowed_domains',
+  string
+> = {
+  deny_ips: 'Denied addresses',
+  allow_ips: 'Allowed addresses',
+  deny_countries: 'Denied countries',
+  allow_countries: 'Allowed countries',
+  deny_user_agents: 'Denied players',
+  allow_user_agents: 'Allowed players',
+  allowed_domains: 'Allowed page domains',
+};
+
+type ListKey = keyof typeof LIST_LABEL;
+
+/** What a server without the policy routes is told (the older-server rule). */
+export const NO_POLICIES = 'This server has no playback policies: they arrive with Open Streamer v2.0.1.';
+
+/** The policy's token rule: whether a token is required, and whose secret signs it. */
+export function tokenText(p: Policy): string {
+  const own = (p.token_secret ?? '') !== '';
+  if (p.require_token === true) return own ? 'Required, own secret' : 'Required, server secret';
+  return own ? 'Not required, own secret kept' : 'Not required';
+}
+
+/** How many countries a summary names before it counts the rest. */
+const NAMED_COUNTRIES = 3;
+
+const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function countries(list: readonly string[]): string {
+  const named = list
+    .slice(0, NAMED_COUNTRIES)
+    .map((c) => c.toUpperCase())
+    .join(', ');
+  const rest = list.length - NAMED_COUNTRIES;
+  return rest > 0 ? `${named} and ${rest} more` : named;
+}
+
+/** A non-empty list as its part of the summary. */
+const PART: Record<ListKey, (list: readonly string[]) => string> = {
+  deny_ips: (l) => `Deny ${counted(l.length, 'address rule')}`,
+  allow_ips: (l) => `Allow ${counted(l.length, 'address rule')}`,
+  deny_countries: (l) => `Deny ${countries(l)}`,
+  allow_countries: (l) => `Allow ${countries(l)}`,
+  deny_user_agents: (l) => `Deny ${counted(l.length, 'player')}`,
+  allow_user_agents: (l) => `Allow ${counted(l.length, 'player')}`,
+  allowed_domains: (l) => counted(l.length, 'page domain'),
+};
+
+/** The policy's lists that hold something, in LIST_LABEL's order. */
+export function listsOf(p: Policy): { key: ListKey; label: string; entries: readonly string[] }[] {
+  return (Object.keys(LIST_LABEL) as ListKey[])
+    .map((key) => ({ key, label: LIST_LABEL[key], entries: p[key] ?? [] }))
+    .filter((l) => l.entries.length > 0);
+}
+
+/** The policy's rules in a line: each non-empty list counted, or its countries named; "No rules" without one. */
+export function rulesSummary(p: Policy): string {
+  const lists = listsOf(p);
+  return lists.length === 0 ? 'No rules' : lists.map((l) => PART[l.key](l.entries)).join(' · ');
+}

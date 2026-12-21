@@ -7,6 +7,8 @@ import { Dvr } from '../pages/Dvr';
 import { DvrIndex } from '../pages/DvrIndex';
 import { Events } from '../pages/Events';
 import { Metrics } from '../pages/Metrics';
+import { Policies } from '../pages/Policies';
+import { PolicyDetail } from '../pages/PolicyDetail';
 import { Sessions } from '../pages/Sessions';
 import { StreamDetail } from '../pages/StreamDetail';
 import { StreamEdit } from '../pages/StreamEdit';
@@ -60,6 +62,13 @@ export const ROUTES: readonly RouteDef[] = [
     render: (p) => <Dvr key={req(p, 'name')} name={req(p, 'name')} />,
   },
   { path: '/tokens', roles: ['editor', 'token'], title: () => 'Tokens', render: () => <Tokens /> },
+  { path: '/policies', roles: VE, title: () => 'Playback policies', render: () => <Policies /> },
+  {
+    path: '/policies/:code',
+    roles: VE,
+    title: (p) => req(p, 'code'),
+    render: (p) => <PolicyDetail key={req(p, 'code')} code={req(p, 'code')} />,
+  },
   { path: '/assets', roles: VE, title: () => 'Assets', render: () => <Assets /> },
   {
     path: '/vod/:mount?/*?',

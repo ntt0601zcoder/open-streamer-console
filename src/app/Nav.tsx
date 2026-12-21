@@ -72,6 +72,7 @@ export const NAV: readonly (NavLinkItem | NavGroup)[] = [
         here: (p, s) => p === '/config' && s.get('tab') === 'users',
       },
       { href: '/tokens', label: 'Tokens', icon: 'tokens', here: exact('/tokens') },
+      { href: '/policies', label: 'Policies', icon: 'policy', here: under('/policies') },
       { href: '/webhooks', label: 'Webhooks', icon: 'webhooks', here: exact('/webhooks') },
       { action: 'settings', label: 'Settings', icon: 'settings' },
     ],

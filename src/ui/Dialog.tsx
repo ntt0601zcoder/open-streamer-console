@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -57,17 +57,6 @@ function OpenDialog({
       d.querySelector<HTMLElement>(`.modal-body :is(${FOCUSABLE})`) ??
       d.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
-    return () => {
-      if (native.current && d.open) d.close();
-      // The opener can be gone (a menu that closed with its item): then the page's main, not <body>.
-      if (opener?.isConnected) opener.focus();
-      else document.getElementById('content')?.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    const d = ref.current;
-    if (d === null) return;
     // Esc fires cancel: the parent decides, so the dialog stays in step with its open prop.
     const onCancel = (e: Event) => {
       e.preventDefault();
@@ -82,8 +71,14 @@ function OpenDialog({
     d.addEventListener('cancel', onCancel);
     d.addEventListener('close', onNativeClose);
     return () => {
+      // Before our own close(): its close event would tell the parent to close whatever
+      // dialog has taken this one's place.
       d.removeEventListener('cancel', onCancel);
       d.removeEventListener('close', onNativeClose);
+      if (native.current && d.open) d.close();
+      // The opener can be gone (a menu that closed with its item): then the page's main, not <body>.
+      if (opener?.isConnected) opener.focus();
+      else document.getElementById('content')?.focus();
     };
   }, []);
 
