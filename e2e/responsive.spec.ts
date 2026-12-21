@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import {
   expect,
   firstMount,
@@ -860,3 +860,63 @@ test("375 px: a stream's open Documents stay in their card", async ({ page }) =>
   const over = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(over, 'the open Documents run past their card').toBeLessThanOrEqual(0);
 });
+
+/**
+ * A play the media server refuses, on a stream with a playback policy: the
+ * resolved document, the policy's status (its counts, then more on each
+ * read) and the 403 are served here, so any server will do.
+ */
+async function refusePlay(page: Page, grows: boolean): Promise<void> {
+  let reads = 0;
+  const cors = async (route: Route) => ({
+    'Access-Control-Allow-Origin': (await route.request().headerValue('origin')) ?? '*',
+    'Access-Control-Allow-Headers': 'Authorization, Accept',
+  });
+  await page.route(`**/live/${streams.open()}/**`, async (route) =>
+    route.fulfill({ status: 403, headers: await cors(route), body: '' }),
+  );
+  await page.route(`**/api/v1/streams/${streams.open()}/resolved`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const res = await route.fetch();
+    return route.fulfill({ response: res, json: { ...(await res.json()), playback_policy: 'geo-vn' } });
+  });
+  await page.route('**/api/v1/policies/geo-vn**', async (route) => {
+    const headers = await cors(route);
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const status = new URL(route.request().url()).pathname.endsWith('/status');
+    const json = status
+      ? { code: 'geo-vn', streams: [], templates: [], refused: { country_not_allowed: grows ? ++reads : 1 } }
+      : { code: 'geo-vn', allow_countries: ['vn'] };
+    return route.fulfill({ status: 200, headers, json });
+  });
+}
+
+/** A phone's stage is short: a policy's refusal still reads whole over the live bar, with nothing to scroll. */
+for (const width of [320, 375]) {
+  for (const { grows, says } of [
+    { grows: true, says: 'geo-vn refused it (country not allowed).' },
+    { grows: false, says: 'geo-vn counted no refusal: the viewer may have been kicked, or the token refused.' },
+  ]) {
+    test(`${width} px: a refusal that ${grows ? 'names a reason' : 'no count explains'} reads whole`, async ({
+      page,
+    }) => {
+      await refusePlay(page, grows);
+      await page.setViewportSize({ width, height: 812 });
+      await go(page, `/streams/${streams.open()}`);
+      const box = page.locator('.player-trouble--failed');
+      await expect(box).toContainText(says, { timeout: 40_000 });
+      const cut = await box.evaluate((el) => {
+        const bar = el.parentElement?.querySelector('.player-bar')?.getBoundingClientRect();
+        return {
+          scrolls: el.scrollHeight - el.clientHeight,
+          overBar: Math.round(el.getBoundingClientRect().bottom - (bar?.top ?? Number.POSITIVE_INFINITY)),
+          stage: el.parentElement?.clientHeight,
+          bar: bar?.height,
+        };
+      });
+      expect(cut.scrolls, JSON.stringify(cut)).toBeLessThanOrEqual(0);
+      expect(cut.overBar, JSON.stringify(cut)).toBeLessThanOrEqual(0);
+      await fits(page, `the refused player at ${width} px`);
+    });
+  }
+}
