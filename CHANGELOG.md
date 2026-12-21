@@ -65,6 +65,13 @@ follow `vMAJOR.MINOR.PATCH`.
   policy's counts tell. A grid card under a policy never previews by itself
   and says why. **Sessions** names each token's kind, and **Events** words
   `session.refused`.
+- **Codec-aware playback** (Open Streamer v2.0.1). The stream page, the DVR
+  tab and page and the grid's previews offer only what this browser can
+  decode, from the codecs the server names: a ladder that mixes H.264 and
+  H.265 keeps HLS (fMP4) and DASH wherever one rendition plays, HLS (TS)
+  needs H.264 throughout (AV1 aside), and HTTP-TS follows the first
+  rendition. When nothing plays, the page names the codec (`This browser
+  cannot play H.265 Main 10.`), and a grid card says `Can't play here`.
 - **Stream health.** **Streams** and the stream page show the last error
   with the part it came from and how long ago, restarts and rebuilds,
   uptime, input dots (the active one filled, "Input 2 of 3", the

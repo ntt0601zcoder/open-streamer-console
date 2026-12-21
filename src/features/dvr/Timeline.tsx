@@ -1,6 +1,14 @@
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
-import { type DvrInfo, type DvrRange, type Stream, useDvr, useResolved, useSession } from '../../api/queries';
+import {
+  type DvrInfo,
+  type DvrRange,
+  type Stream,
+  useDvr,
+  useResolved,
+  useSession,
+  useStatus,
+} from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -9,8 +17,10 @@ import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../
 import { Icon } from '../../ui/icons';
 import { useAnnounce } from '../../ui/Toasts';
 import { useNow } from '../../ui/useNow';
-import { chooseEngine, detectSupport, noEngineText, type Support } from '../play/choose';
+import { detectSupport, type Support } from '../play/choose';
+import { type Served, servedCodecs } from '../play/codecs';
 import { Player } from '../play/Player';
+import { liveBlockedText } from '../play/protocols';
 import { dvrUrl, type Endpoints, mediaHost, playUrls } from '../play/urls';
 import { READING_POLICY, usePlaybackPolicy } from '../play/usePlaybackPolicy';
 import { type PlayToken, usePlayToken } from '../play/usePlayToken';
@@ -314,6 +324,8 @@ function blockedOf(o: {
   endpoints: Endpoints;
   name: string;
   pageHttps: boolean;
+  /** What the recording carries: the stream's own name's codecs; null when nothing says. */
+  presentation: Served | null;
 }): string | null {
   if (!o.info.enabled) return TEXT.off;
   if (o.resolved === undefined) return o.resolvedFailed ? TEXT.noResolved : 'Reading the stream…';
@@ -321,7 +333,8 @@ function blockedOf(o: {
   if (o.policyWaiting) return READING_POLICY;
   const needsToken = o.needsToken;
   if (needsToken && !o.editor) return NEEDS_TOKEN;
-  if (chooseEngine({ type: 'hls', needsToken, ...o.support }) === 'none') return noEngineText('hls', needsToken);
+  const cannot = liveBlockedText({ id: 'hls-fmp4', served: o.presentation, support: o.support, needsToken });
+  if (cannot !== null) return cannot;
   const http = playUrls({
     host: o.host,
     endpoints: o.endpoints,
@@ -508,6 +521,8 @@ export function Timeline({ name }: { name: string }) {
   );
   const dvr = useDvr(name, range, { live: true });
   const resolved = useResolved(name);
+  // For the codecs alone, which change only with a rebuild: not a live read.
+  const status = useStatus(name);
   const policy = usePlaybackPolicy(resolved.data?.playback_policy ?? '');
   const needsToken = resolved.data?.outputs?.play_auth === true || policy.requiresToken;
   // One token for the visit: every selection and Play again reuse it, and only Play preview mints.
@@ -565,6 +580,7 @@ export function Timeline({ name }: { name: string }) {
           endpoints: session.endpoints,
           name,
           pageHttps,
+          presentation: servedCodecs(status.data)[0] ?? null,
         });
 
   return (

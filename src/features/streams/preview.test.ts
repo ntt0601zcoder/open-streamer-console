@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Status } from '../../api/queries';
+import { lacking, support } from '../../test/players';
 import { status, streamList } from '../../test/streams';
-import { policy } from '../../test/v201';
+import { policy, renditionStat, statsStatus } from '../../test/v201';
 import { isProtected, previewMode, previewSource, UNKNOWN_POLICIES } from './preview';
 import { buildRows, type StreamRow } from './rows';
 import type { PolicyStreams } from './usePolicyStreams';
 
-const MSE = { mse: true, managedMse: false, nativeHls: false };
+const MSE = support();
 const NO_POLICY: PolicyStreams = { streams: new Map(), templates: new Map() };
 const ENDPOINTS = { http: 8080, rtmp: 19350 };
 const at = (o: Partial<Parameters<typeof previewSource>[1]> = {}) => ({
@@ -81,12 +82,41 @@ describe('previewSource', () => {
     expect(previewSource(row({ outputs: { hls: true } }), at({ endpoints: { rtmp: 19350 } }))).toBeNull();
     // An https page and only a cleartext listener on another host: the browser would refuse it.
     expect(previewSource(row({ outputs: { hls: true } }), at({ pageHttps: true }))).toBeNull();
-    const noMse = { mse: false, managedMse: false, nativeHls: false };
+    const noMse = support({ mse: false });
     expect(previewSource(row({ outputs: { hls: true, httpts: true } }), at({ support: noMse }))).toBeNull();
     // Safari without MSE: native HLS, for an open stream.
     expect(
       previewSource(row({ outputs: { hls: true, httpts: true } }), at({ support: { ...noMse, nativeHls: true } })),
     ).toEqual({ type: 'hls', url: 'http://10.0.0.5:8080/live/cam1/cmaf/master.m3u8' });
+  });
+});
+
+describe('previewSource by codec', () => {
+  const noHevc = support({ canPlay: lacking('hvc1') });
+  const H265 = 'hvc1.1.6.L93.B0,mp4a.40.2';
+  const outputs = { hls: true, httpts: true, dash: true };
+  const laddered = (...codecs: string[]) =>
+    row(statsStatus('cam1', { outputs, renditions: codecs.map((c, i) => renditionStat(`r${i}`, { codecs: c })) }));
+
+  it('the grid preview skips what the browser cannot decode', () => {
+    const mixed = laddered(H265, 'avc1.64001F,mp4a.40.2');
+    expect(previewSource(mixed, at({ support: noHevc }))).toEqual({
+      type: 'hls',
+      url: 'http://10.0.0.5:8080/live/cam1/cmaf/master.m3u8',
+    });
+    expect(previewSource(mixed, at())).toMatchObject({ type: 'httpts' });
+    expect(previewSource(laddered(H265, H265), at({ support: noHevc }))).toEqual({
+      skip: 'codec',
+      title: 'This browser cannot play H.265 Main.',
+    });
+  });
+
+  it('a policy that needs a token says so first; any other policy gives way to the codec', () => {
+    const under = (o: Partial<ReturnType<typeof policy>>) =>
+      at({ support: noHevc, policies: { streams: new Map([['cam1', policy('p', o)]]), templates: new Map() } });
+    expect(previewSource(laddered(H265), under({ require_token: true }))).toEqual({ skip: 'token' });
+    expect(previewSource(laddered(H265), under({}))).toMatchObject({ skip: 'codec' });
+    expect(previewSource(laddered(H265), at({ support: noHevc, policies: null }))).toMatchObject({ skip: 'codec' });
   });
 });
 

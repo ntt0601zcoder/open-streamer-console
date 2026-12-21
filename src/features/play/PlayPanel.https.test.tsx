@@ -1,9 +1,10 @@
 // @vitest-environment-options {"url": "https://console.example/console/"}
 import { screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Status, Stream } from '../../api/queries';
+import type { Stream } from '../../api/queries';
 import { type ServerChoice, signOut } from '../../api/session';
 import { renderUi, signInAs } from '../../test/render';
+import { status as statusOf } from '../../test/streams';
 import { PlayPanel } from './PlayPanel';
 import { HTTPS_MISSING } from './urls';
 
@@ -11,7 +12,7 @@ vi.mock('./Player', () => ({ Player: () => <div data-testid="player" /> }));
 
 const EDGE: ServerChoice = { name: 'Edge', url: 'https://edge.example:8443', sameOrigin: false, kind: 'listed' };
 const resolved: Stream = { name: 'cam1', outputs: { hls: true, rtmp: true } };
-const status = { name: 'cam1', state: 'running', served: ['cam1'] } as Status;
+const status = statusOf('cam1');
 
 beforeEach(() => vi.stubGlobal('MediaSource', vi.fn()));
 afterEach(() => {

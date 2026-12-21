@@ -10,6 +10,26 @@
  *   vi.mock('mpegts.js', async () => (await import('../../test/players')).mpegtsModule);
  */
 
+import { vi } from 'vitest';
+import type { Support } from '../features/play/choose';
+
+/** A canPlay that refuses every codecs string holding an entry that starts with one of prefixes; with none, it plays everything. */
+export function lacking(...prefixes: string[]): (codecs: string) => boolean {
+  return (codecs) => !codecs.split(',').some((c) => prefixes.some((p) => c.trim().startsWith(p)));
+}
+
+/** A browser with MSE that plays every codec, overridden by o. */
+export function support(o: Partial<Support> = {}): Support {
+  return { mse: true, managedMse: false, nativeHls: false, canPlay: () => true, canPlayNative: () => false, ...o };
+}
+
+/** Gives the page a MediaSource whose isTypeSupported answers with canPlay (default: everything). */
+export function stubMse(canPlay: (codecs: string) => boolean = () => true): void {
+  vi.stubGlobal('MediaSource', {
+    isTypeSupported: (type: string) => canPlay(/codecs="([^"]*)"/.exec(type)?.[1] ?? ''),
+  });
+}
+
 export interface FakeEngine {
   kind: 'hls' | 'dash' | 'mpegts';
   url: string;

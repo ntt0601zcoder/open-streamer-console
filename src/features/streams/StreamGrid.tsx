@@ -221,6 +221,12 @@ const StreamCard = memo(
                   No preview: policy
                 </span>
               )}
+              {skip?.skip === 'codec' && (
+                <span className="badge os-chip" title={skip.title}>
+                  <Icon name="info" />
+                  Can't play here
+                </span>
+              )}
               {tracks.map((t) => (
                 <span key={`t${t.track}`} className="badge os-chip text-secondary">
                   <Icon name={t.kind === 'video' ? 'video' : 'volume'} />
@@ -281,7 +287,8 @@ const StreamCard = memo(
  * touch screen previews: a tap on Preview, never on the card, so a tap on
  * the name still opens the stream. A protected stream never plays here
  * and never mints a token, and neither does one under a playback policy
- * (previewSource), whose card says so. A preview stops when focus leaves, when the
+ * (previewSource) or with codecs this browser cannot decode, whose card
+ * says so. A preview stops when focus leaves, when the
  * pointer leaves (unless keyboard focus rests in the card: a click's focus
  * goes with the pointer), when the card scrolls out of view (one
  * IntersectionObserver for the grid), or when the tab is hidden; a card
