@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { consoleUrl, creds, expect, test } from './fixtures';
 
 /**
@@ -28,6 +29,16 @@ test('a sentinel in a console message is caught', async ({ page, noleak }) => {
   // The page's own console call, made from the test: the console's code never logs.
   // biome-ignore lint/suspicious/noConsole: the planted leak is a console message of the page.
   await page.evaluate((s) => console.info(`planted ${s}`), creds('viewer').password);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('a sentinel added at run time is caught', async ({ page, noleak }) => {
+  const secret = `osc-runtime-sentinel-${randomBytes(12).toString('hex')}`;
+  noleak.expectLeak('a console info message holds a sentinel');
+  await page.goto(consoleUrl());
+  noleak.addSentinel(secret);
+  // biome-ignore lint/suspicious/noConsole: the planted leak is a console message of the page.
+  await page.evaluate((s) => console.info(`planted ${s}`), secret);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 

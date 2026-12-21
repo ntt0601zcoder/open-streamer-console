@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, go, streams, test } from './fixtures';
+import { expect, go, soleCard, streams, test } from './fixtures';
 
 /**
  * In-page playback (R-CN9, R-CN20, issue open-streamer#61): the player at
@@ -114,5 +114,64 @@ test.describe('as a viewer', () => {
     ).toBeVisible();
     await expect(play.getByRole('button', { name: PREVIEW })).toHaveCount(0);
     await expect(play.locator('video')).toHaveCount(0);
+  });
+});
+
+/**
+ * Codec-aware playback (Task 15) of the stream whose first rung is H.265
+ * and second H.264. What is right depends on the browser, so each test asks
+ * it first; Playwright's Chromium in the pinned image has no H.265.
+ */
+test.describe('an H.265 rung over an H.264 one', () => {
+  const NO_LADDER = 'needs a transcoder (OSV2_TRANSCODER)';
+  const hevc = () => streams.hevc() ?? '';
+  const decodesHevc = (page: Page) =>
+    page.evaluate(() => MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"'));
+
+  test('osc-hevc offers what its rungs allow', async ({ page }) => {
+    test.skip(streams.hevc() === undefined, NO_LADDER);
+    test.setTimeout(150_000);
+    const name = hevc();
+    const plays = await decodesHevc(page);
+    const play = await openPlay(page, name);
+    const protocols = play.getByRole('radiogroup', { name: 'Protocol' });
+    const tab = (label: string) => protocols.getByRole('radio', { name: label, exact: true });
+    await expect(tab('HLS (fMP4)')).toBeChecked();
+    await expect(tab('DASH')).toBeVisible();
+    // The rungs' codecs come once the transcoder has measured them; HLS (TS) goes then.
+    await expect(tab('HLS (TS)')).toHaveCount(0, { timeout: 60_000 });
+    await expect(tab('HTTP-TS')).toHaveCount(plays ? 1 : 0);
+
+    const video = play.locator(`video[aria-label="Preview of ${name}"]`);
+    await playsLive(play, video);
+    // Without H.265 the engine picks the other rung of the master.
+    if (!plays) expect(await video.evaluate((v: HTMLVideoElement) => v.videoHeight)).toBe(360);
+  });
+
+  test("osc-hevc's grid card previews a playable kind", async ({ page }) => {
+    test.skip(streams.hevc() === undefined, NO_LADDER);
+    test.setTimeout(150_000);
+    const name = hevc();
+    const plays = await decodesHevc(page);
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith(`/live/${name}`)) asked.push(path);
+    });
+    await go(page, '/streams?view=grid');
+    const card = await soleCard(page, name);
+    await expect(card.locator('.lamp')).toContainText('running', { timeout: 60_000 });
+    // The ladder's chip comes with the rungs, whose codecs decide what plays.
+    await expect(card.locator('.stream-card-chips')).toContainText('540p', { timeout: 60_000 });
+    await card.locator('.stream-card-media').hover();
+    const video = card.locator(`video[aria-label="Live preview of ${name}"]`);
+    await playsPastOne(video);
+    expect(await src(video)).toMatch(/^blob:/);
+    const ts = asked.filter((p) => p === `/live/${name}/stream.ts`).length;
+    if (plays) expect(ts).toBeGreaterThan(0);
+    else {
+      expect(ts).toBe(0);
+      expect(asked).toContain(`/live/${name}/cmaf/master.m3u8`);
+    }
   });
 });
