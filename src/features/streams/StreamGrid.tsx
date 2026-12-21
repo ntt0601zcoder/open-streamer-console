@@ -30,6 +30,7 @@ import { CAN_HOVER, isProtected, type PreviewMode, previewMode, previewSource, R
 import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
 import { OUTPUT_LABEL, type StreamRow } from './rows';
+import { IngestRate, LadderChip, QualityChip } from './StatChips';
 import { sameRow } from './same';
 
 /** How long the pointer rests on a card before it plays: a pass across the grid starts nothing. */
@@ -66,8 +67,9 @@ const sameSrc = (a: Source, b: Source) => a === b || (a !== null && b !== null &
 
 /**
  * One card: the thumbnail (and the live preview over it), the name and
- * template, the lamp with Exhausted or Degraded, the last error, the
- * protocol, REC and track chips, and Open, Edit and Preview. A refresh
+ * template, the lamp with Exhausted or Degraded, the active input's rate
+ * (a v2.0.1 server), the last error, the protocol, REC, quality, ladder
+ * and track chips, and Open, Edit and Preview. A refresh
  * with the same values keeps its elements (sameRow).
  */
 const StreamCard = memo(
@@ -172,8 +174,13 @@ const StreamCard = memo(
               {`${formatCount(r.viewers)} ${r.viewers === 1 ? 'viewer' : 'viewers'}`}
             </span>
           </div>
+          <IngestRate status={r.status} measuring={r.measuring} />
           {r.status !== undefined && <LastError status={r.status} now={at} compact />}
-          {(r.outputs.length > 0 || r.recording === true || locked || tracks.length > 0) && (
+          {(r.outputs.length > 0 ||
+            r.recording === true ||
+            locked ||
+            tracks.length > 0 ||
+            (r.status?.renditions?.length ?? 0) > 0) && (
             <div className="st-chips stream-card-chips">
               {r.outputs.map((o) => (
                 <span key={o} className="badge os-chip">
@@ -181,6 +188,8 @@ const StreamCard = memo(
                 </span>
               ))}
               {r.recording === true && <RecChip />}
+              <QualityChip status={r.status} />
+              <LadderChip status={r.status} />
               {locked && (
                 <span className="badge os-chip">
                   <Icon name="lock" />

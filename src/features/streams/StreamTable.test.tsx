@@ -2,13 +2,15 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Status } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
-import { status } from '../../test/streams';
+import { status, streamList } from '../../test/streams';
+import { inputStat, renditionStat, statsStatus } from '../../test/v201';
 import { formatDateTime } from '../../ui/format';
 import { InputDots } from './InputDots';
-import type { StreamRow } from './rows';
+import { buildRows, type StreamRow } from './rows';
 import { type StreamsView, StreamTable } from './StreamTable';
 
 // The real InputDots, watched: a row's renders are counted through it.
@@ -30,6 +32,7 @@ const row = (name: string, o: Partial<StreamRow> = {}): StreamRow => ({
   served: [name],
   outputs: [],
   viewers: 0,
+  measuring: false,
   ...o,
 });
 
@@ -64,7 +67,11 @@ describe('StreamTable', () => {
   // assertions are relative (a refresh against the first render), never a fixed time.
   it('renders 1000 streams', async () => {
     await signInAs('viewer');
-    const many = Array.from({ length: 1000 }, (_, i) => row(`s${String(i).padStart(4, '0')}`, { viewers: i }));
+    // v2.0.1 rows: every one carries its live statistics, as a real read does.
+    const many = Array.from({ length: 1000 }, (_, i) => {
+      const name = `s${String(i).padStart(4, '0')}`;
+      return row(name, { viewers: i, status: statsStatus(name), measuring: false });
+    });
     const t0 = performance.now();
     const { rerender } = renderUi(<StreamTable rows={many} />);
     const first = performance.now() - t0;
@@ -77,6 +84,7 @@ describe('StreamTable', () => {
     const refresh = performance.now() - t1;
     expect(refresh).toBeLessThan(first);
     expect(table().querySelector('tr[data-name="s0500"] td.num')).toHaveTextContent(/^1$/);
+    expect(table().querySelector('tr[data-name="s0500"] td.st-input .input-rate')).toHaveTextContent('4.5 Mbit/s');
     // 15 s still timed out under the full gate's load on a shared machine (T16): a generous bound,
     // since the test asserts no absolute time.
   }, 60_000);
@@ -239,6 +247,108 @@ describe('StreamTable', () => {
       />,
     );
     expect(cell('cam3', 'st-health')).toHaveTextContent('Transcoder');
+  });
+
+  describe('live statistics (server v2.0.1)', () => {
+    const SINCE = '2026-12-07T08:00:00Z';
+    const NAMES = ['cam1', 'cam2', 'cam3', 'cam4'];
+    /** The rows of NAMES as Streams builds them from a read at SINCE + ms, cam3's active input at kbps. */
+    const statsRows = (ms: number, kbps = 4512, o: Partial<Status> = {}) =>
+      buildRows(
+        streamList(NAMES.map((name) => ({ name }))),
+        NAMES.map((name) =>
+          statsStatus(name, {
+            since: SINCE,
+            outputs: { hls: true },
+            renditions: [renditionStat('720p'), renditionStat('480p')],
+            ...(name === 'cam3' ? { input_stats: [inputStat(0, { state: 'active', bitrate_kbps: kbps })], ...o } : {}),
+          }),
+        ),
+        undefined,
+        undefined,
+        Date.parse(SINCE) + ms,
+      );
+    const tr = (name: string) => table().querySelector(`tr[data-name="${name}"]`) as HTMLElement;
+    const inputCell = (name: string) => tr(name).querySelector('td.st-input') as HTMLElement;
+    /** Renders of each row so far, counted through its input dots (each render of a row renders them). */
+    const renders = (name: string) => vi.mocked(InputDots).mock.calls.filter(([p]) => p.status.name === name).length;
+    const allRenders = () => NAMES.map(renders);
+
+    it('a running row shows its ingest rate after the input dots', async () => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={statsRows(60_000)} />);
+      const rate = inputCell('cam3').querySelector('.input-rate') as HTMLElement;
+      expect(rate).toHaveTextContent(/^4\.5 Mbit\/s$/);
+      const dots = inputCell('cam3').querySelector('.input-state') as HTMLElement;
+      expect(dots.compareDocumentPosition(rate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('a row in its first 10 s shows no amber dash', async () => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={statsRows(5_000, 0)} />);
+      expect(inputCell('cam3')).toHaveTextContent('Measuring…');
+      expect(inputCell('cam3').querySelector('.input-rate--none')).toBeNull();
+    });
+
+    it('Measuring… ends with the read that is 10 s past since', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.parse(SINCE) + 8_000);
+      await signInAs('viewer');
+      const { rerender } = renderUi(<StreamTable rows={statsRows(8_000, 0)} />);
+      expect(inputCell('cam3').querySelector('.input-rate')).toHaveTextContent(/^Measuring…$/);
+      // No timer advances: the next read alone ends it, the 60 s clock plays no part.
+      rerender(<StreamTable rows={statsRows(12_000, 0)} />);
+      const none = inputCell('cam3').querySelector('.input-rate--none') as HTMLElement;
+      expect(none).toHaveAttribute('title', 'No media from the active input');
+      expect(none).toHaveTextContent('—');
+      expect(inputCell('cam3')).not.toHaveTextContent('Measuring…');
+    });
+
+    it('the protocols cell gains the quality and ladder chips', async () => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={statsRows(60_000)} />);
+      const cell = tr('cam1').querySelector('td.st-protocols') as HTMLElement;
+      const chips = [...cell.querySelectorAll('.badge')].map((b) => b.textContent);
+      expect(chips).toEqual(['HLS', 'FHD', '2 renditions']);
+      expect(within(cell).getByText('FHD')).toHaveAttribute('title', '1920×1080');
+      expect(within(cell).getByText('2 renditions')).toHaveAttribute('title', '720p, 480p');
+    });
+
+    it("an older server's rows show no bitrate and no quality chip", async () => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={healthRows} />);
+      expect(table().querySelector('.input-rate')).toBeNull();
+      expect(table().textContent).not.toMatch(/bit\/s|Measuring|FHD|rendition/);
+    });
+
+    it('an identical read re-renders no row', async () => {
+      await signInAs('viewer');
+      const { rerender } = renderUi(<StreamTable rows={statsRows(60_000)} />);
+      const before = allRenders();
+      expect(before.every((n) => n > 0)).toBe(true);
+      rerender(
+        <StreamTable rows={statsRows(65_000).map((r) => ({ ...r, status: r.status && structuredClone(r.status) }))} />,
+      );
+      expect(allRenders()).toEqual(before);
+    });
+
+    it('a rate change inside the shown precision re-renders no row', async () => {
+      await signInAs('viewer');
+      const { rerender } = renderUi(<StreamTable rows={statsRows(60_000, 4512)} />);
+      const before = allRenders();
+      rerender(<StreamTable rows={statsRows(65_000, 4530)} />);
+      expect(allRenders()).toEqual(before);
+      expect(inputCell('cam3').querySelector('.input-rate')).toHaveTextContent('4.5 Mbit/s');
+    });
+
+    it('a shown rate change re-renders that row only', async () => {
+      await signInAs('viewer');
+      const { rerender } = renderUi(<StreamTable rows={statsRows(60_000, 4512)} />);
+      const before = allRenders();
+      rerender(<StreamTable rows={statsRows(65_000, 2400)} />);
+      expect(allRenders()).toEqual(NAMES.map((n, i) => (before[i] ?? 0) + (n === 'cam3' ? 1 : 0)));
+      expect(inputCell('cam3').querySelector('.input-rate')).toHaveTextContent('2.4 Mbit/s');
+    });
   });
 
   it('protocol chips list the outputs on', async () => {

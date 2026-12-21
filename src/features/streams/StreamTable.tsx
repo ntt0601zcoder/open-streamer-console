@@ -23,6 +23,7 @@ import { PushStates } from './PushStates';
 import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
 import { nameOrder, OUTPUT_LABEL, type RowState, type StreamRow, stateRank } from './rows';
+import { IngestRate, LadderChip, QualityChip } from './StatChips';
 import { StreamGrid } from './StreamGrid';
 import { sameRow } from './same';
 
@@ -160,11 +161,14 @@ const Row = memo(
               </span>
             ))}
             {r.recording === true && <RecChip />}
+            <QualityChip status={r.status} />
+            <LadderChip status={r.status} />
           </span>
         </td>
         <td className="num">{formatCount(r.viewers)}</td>
         <td className="st-input">
           {r.status !== undefined && <InputDots status={r.status} failed={r.failed ?? []} compact />}
+          <IngestRate status={r.status} measuring={r.measuring} />
           {r.activeInput !== undefined && (
             <span className="st-url mono text-secondary" title={r.activeInput}>
               {r.activeInput}
@@ -225,8 +229,9 @@ function SortHeader({
  * sorted by name, state or viewers. A filter change says the new count
  * through the console's polite region. Each row shows the stream's
  * thumbnail (RowThumb: only rows on screen read theirs), its template,
- * state with Exhausted or Degraded and its uptime, protocols, viewers, the
- * input dots, and its health: the last error with its part and time,
+ * state with Exhausted or Degraded and its uptime, protocols (with the
+ * source's quality and the ladder on a v2.0.1 server), viewers, the input
+ * dots and the active input's rate, and its health: the last error with its part and time,
  * restarts and rebuilds, and each push (Task 8a). Relative times follow a
  * clock read each minute. Editors get Delete on a configured
  * stream; a runtime stream has no record to delete. New stream is the

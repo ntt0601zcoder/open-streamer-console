@@ -155,6 +155,24 @@
   white-space: nowrap;
 }
 
+/* The active input's rate (server v2.0.1): its own line under the dots in
+   the list, so the Input column keeps its width; under the state in a card. */
+.input-rate {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.st-input .input-rate {
+  display: block;
+  margin-top: 0.125rem;
+}
+
+/* A running stream whose active input delivers nothing: the standby word colour (R-CN15), as on the Now card. */
+.input-rate--none {
+  color: var(--os-standby);
+}
+
 /* Health: the last error on one line under its part and time, then restarts, then the push chips. */
 .stream-table .st-health {
   min-width: 14rem;

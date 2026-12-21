@@ -68,7 +68,7 @@ export function Streams() {
   const rows = useMemo(
     () =>
       streams.data !== undefined && statuses.data !== undefined
-        ? buildRows(streams.data, statuses.data.streams, (st) => memos.note(st, at), recording)
+        ? buildRows(streams.data, statuses.data.streams, (st) => memos.note(st, at), recording, at)
         : undefined,
     [streams.data, statuses.data, memos, at, recording],
   );

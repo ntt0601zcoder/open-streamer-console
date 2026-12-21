@@ -8,7 +8,9 @@ import { json, mockFetch } from '../../test/http';
 import { engines, resetEngines, running } from '../../test/players';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
+import { inputStat, renditionStat, statsStatus } from '../../test/v201';
 import { CAN_HOVER, REDUCED_MOTION } from './preview';
+import { RowThumb } from './RowThumb';
 import type { StreamRow } from './rows';
 import { buildRows } from './rows';
 import { FOCUS_MS, StreamGrid } from './StreamGrid';
@@ -17,6 +19,11 @@ vi.mock('hls.js', async () => (await import('../../test/players')).hlsModule);
 vi.mock('hls.js/dist/hls.worker.js?url', () => ({ default: '/assets/hls.worker.js' }));
 vi.mock('dashjs', async () => (await import('../../test/players')).dashModule);
 vi.mock('mpegts.js', async () => (await import('../../test/players')).mpegtsModule);
+// The real RowThumb, watched: a card's renders are counted through it.
+vi.mock('./RowThumb', async (actual) => {
+  const m = await actual<typeof import('./RowThumb')>();
+  return { ...m, RowThumb: vi.fn(m.RowThumb) };
+});
 
 const ENDPOINTS = { http: 8080, rtmp: 19350 };
 const TS = (name: string) => `http://10.0.0.5:8080/live/${name}/stream.ts`;
@@ -341,6 +348,66 @@ describe('StreamGrid', () => {
     expect(within(card('cam1')).getByText('12 viewers')).toBeInTheDocument();
     expect(within(card('cam2')).getByText('1 viewer')).toBeInTheDocument();
     expect(within(card('cam3')).getByText('0 viewers')).toBeInTheDocument();
+  });
+
+  describe('live statistics (server v2.0.1)', () => {
+    const SINCE = '2026-12-07T08:00:00Z';
+    /** Cards cam1 to cam3 as Streams builds them from a read a minute in, cam2's active input at kbps. */
+    const statsRows = (kbps = 4512, ms = 60_000) =>
+      buildRows(
+        { streams: [{ name: 'cam1' }, { name: 'cam2' }, { name: 'cam3' }], runtime: [] },
+        ['cam1', 'cam2', 'cam3'].map((name) =>
+          open(name, {
+            ...statsStatus(name, { since: SINCE }),
+            outputs: { hls: true, httpts: true },
+            renditions: [renditionStat('720p')],
+            ...(name === 'cam2' ? { input_stats: [inputStat(0, { state: 'active', bitrate_kbps: kbps })] } : {}),
+          }),
+        ),
+        undefined,
+        undefined,
+        Date.parse(SINCE) + ms,
+      );
+    const renders = (name: string) => vi.mocked(RowThumb).mock.calls.filter(([p]) => p.name === name).length;
+
+    it('a card shows the ingest rate and the quality chip', async () => {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      mockFetch(() => json(404, {}));
+      renderUi(<StreamGrid rows={statsRows()} />);
+      const c = card('cam1');
+      const rate = c.querySelector('.input-rate') as HTMLElement;
+      expect(rate).toHaveTextContent(/^4\.5 Mbit\/s$/);
+      // Under the state line.
+      const state = c.querySelector('.stream-card-state') as HTMLElement;
+      expect(state.compareDocumentPosition(rate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(c).getByText('FHD', { selector: '.badge' })).toHaveAttribute('title', '1920×1080');
+      expect(within(c).getByText('1 rendition', { selector: '.badge' })).toHaveAttribute('title', '720p');
+      const chips = [...c.querySelectorAll('.stream-card-chips .badge')].map((b) => b.textContent);
+      expect(chips.slice(0, 4)).toEqual(['HLS', 'HTTP-TS', 'FHD', '1 rendition']);
+    });
+
+    it("an older server's card shows neither", async () => {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      mockFetch(() => json(404, {}));
+      renderUi(<StreamGrid rows={rows(open('cam1'))} />);
+      expect(card('cam1').querySelector('.input-rate')).toBeNull();
+      expect(card('cam1').textContent).not.toMatch(/bit\/s|Measuring|FHD|rendition/);
+    });
+
+    it('a shown rate change re-renders that card only', async () => {
+      await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+      mockFetch(() => json(404, {}));
+      const { rerender } = renderUi(<StreamGrid rows={statsRows(4512)} />);
+      const names = ['cam1', 'cam2', 'cam3'];
+      const before = names.map(renders);
+      expect(before.every((n) => n > 0)).toBe(true);
+      // Inside the shown precision, and a newer read: nothing renders again.
+      rerender(<StreamGrid rows={statsRows(4530, 65_000)} />);
+      expect(names.map(renders)).toEqual(before);
+      rerender(<StreamGrid rows={statsRows(2400, 70_000)} />);
+      expect(names.map(renders)).toEqual(before.map((n, i) => n + (names[i] === 'cam2' ? 1 : 0)));
+      expect(card('cam2').querySelector('.input-rate')).toHaveTextContent('2.4 Mbit/s');
+    });
   });
 
   it('turning Autoplay previews off in Settings switches the grid to Preview buttons at once', async () => {

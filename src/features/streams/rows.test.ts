@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { status, streamList } from '../../test/streams';
+import { statsStatus } from '../../test/v201';
 import { type InputMemo, noteStatus } from './health';
 import { buildRows, STATE_ORDER, stateRank } from './rows';
 
@@ -49,6 +50,7 @@ describe('buildRows', () => {
       served: [],
       outputs: [],
       viewers: 0,
+      measuring: false,
     });
   });
 
@@ -108,6 +110,33 @@ describe('buildRows', () => {
   it('rows are by name, in natural order, across both kinds', () => {
     const rows = buildRows(streamList([{ name: 'cam10' }, { name: 'cam2' }], [{ name: 'a', template: 't' }]), []);
     expect(rows.map((r) => r.name)).toEqual(['a', 'cam2', 'cam10']);
+  });
+
+  it('measuring is set from the read time', () => {
+    const since = '2026-12-07T08:00:00Z';
+    const at = (ms: number) => Date.parse(since) + ms;
+    const list = streamList([{ name: 'cam1' }, { name: 'old' }]);
+    const statuses = [statsStatus('cam1', { since }), status('old', { since })];
+    const early = buildRows(list, statuses, undefined, undefined, at(8_000));
+    expect(early.find((r) => r.name === 'cam1')?.measuring).toBe(true);
+    const later = buildRows(list, statuses, undefined, undefined, at(12_000));
+    expect(later.find((r) => r.name === 'cam1')?.measuring).toBe(false);
+    // A status without stats never measures, whatever the read time.
+    expect(early.find((r) => r.name === 'old')?.measuring).toBe(false);
+    expect(later.find((r) => r.name === 'old')?.measuring).toBe(false);
+  });
+
+  it('without a read time no row is measuring', () => {
+    const rows = buildRows(streamList([{ name: 'fresh' }, { name: 'between' }]), [
+      statsStatus('fresh', { since: new Date(Date.now() - 1_000).toISOString() }),
+      statsStatus('between', { since: null }),
+    ]);
+    expect(rows.map((r) => r.measuring)).toEqual([false, false]);
+  });
+
+  it('a row with no status is not measuring', () => {
+    const rows = buildRows(streamList([{ name: 'cam1' }]), [], undefined, undefined, Date.now());
+    expect(rows[0]?.measuring).toBe(false);
   });
 
   it('state rank puts trouble first', () => {
