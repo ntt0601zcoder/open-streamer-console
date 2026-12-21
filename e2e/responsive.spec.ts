@@ -154,6 +154,19 @@ const PAGES: {
     ready: (p) => p.getByRole('table', { name: 'Refusals by reason' }),
   },
   {
+    // Its errors quote what was typed: a host name too long for its rule, with nowhere to break.
+    name: 'the policy editor, its errors quoting long entries',
+    path: () => `/policies/${LONG_POLICY.code}/edit`,
+    before: servePolicies,
+    open: async (p) => {
+      await p.getByRole('textbox', { name: 'Denied addresses' }).fill('2001:db8:1111:2222:3333:4444:5555:6666/64');
+      await p.getByRole('textbox', { name: 'Allowed page domains' }).fill('host'.padEnd(252, 'withnospace'));
+      await p.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(p.getByRole('textbox', { name: 'Allowed page domains' })).toHaveAttribute('aria-invalid', 'true');
+    },
+    ready: (p) => p.getByRole('heading', { name: '2 problems to fix before saving' }),
+  },
+  {
     name: 'a policy that is not there',
     path: () => `/policies/${'none'.padEnd(64, 'long0123456789')}`,
     before: servePolicies,

@@ -128,6 +128,11 @@
   gap: 1rem;
 }
 
+/* A text box that grows with its lines (field-sizing) keeps to its column. */
+.editor-fields > .field {
+  min-width: 0;
+}
+
 .editor-fields .input {
   max-width: 48ch;
 }

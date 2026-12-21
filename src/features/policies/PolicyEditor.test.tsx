@@ -98,6 +98,30 @@ describe('PolicyEditor', () => {
     expect(screen.queryByRole('region', { name: 'Review the save' })).toBeNull();
   });
 
+  it('a refused entry is quoted redacted, on its control and in the summary', async () => {
+    const { container } = await openEdit();
+    type('Allowed page domains', 'https://u:hunter2@h.example/x?token=abc123');
+    await press('Save');
+    const shown = /https:\/\/xxxxx@h\.example\/x\?token=xxxxx is not a host name/;
+    expect(box('Allowed page domains')).toHaveAccessibleDescription(shown);
+    expect(summary()).toHaveTextContent(shown);
+    // The text box alone holds what was typed.
+    for (const el of container.querySelectorAll('.field-error, .editor-summary'))
+      expect(el).not.toHaveTextContent(/hunter2|abc123/);
+  });
+
+  it('a policy over 64 KiB is refused in the summary, with no control to focus', async () => {
+    const { srv } = await openEdit();
+    const lines = Array.from({ length: 256 }, () => 'x'.repeat(256)).join('\n');
+    type('Denied players', lines);
+    await press('Save');
+    const line = within(summary()).getByRole('listitem');
+    expect(line).toHaveTextContent('The policy is larger than 64 KiB encoded: shorten its lists.');
+    expect(within(line).queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Review the save' })).toBeNull();
+    expect(puts(srv)).toHaveLength(0);
+  });
+
   it('Save with no change says Nothing to save', async () => {
     const { srv } = await openEdit();
     await press('Save');
@@ -232,7 +256,9 @@ describe('PolicyEditor', () => {
     expect(screen.getByLabelText('Token secret')).toHaveValue(MASK);
     type('Name', 'Mine');
     await press('Save');
-    await review();
+    const r = await review();
+    expect(r).not.toHaveTextContent('old secret');
+    expect(r).not.toHaveTextContent('both sides show it');
     await press('Confirm save');
     await waitFor(() => expect(puts(srv)).toHaveLength(1));
     expect(puts(srv)[0]?.body).toEqual({ ...LOCKED, name: 'Mine' });
@@ -300,6 +326,51 @@ describe('PolicyEditor', () => {
       expect(box('Name')).toHaveValue('mine');
       expect(puts(srv)).toHaveLength(1);
     });
+
+    it('a policy saved once more while mine is sent says so, and the next Overwrite goes against that one', async () => {
+      const { srv, dlg } = await conflict();
+      const overwrite = () => userEvent.click(within(dlg).getByRole('button', { name: 'Overwrite with mine' }));
+      expect(within(dlg).queryByRole('alert')).toBeNull();
+      srv.putAnswers = [refusal(412, 'precondition_failed', 'changed')];
+      await overwrite();
+      expect(await within(dlg).findByRole('alert')).toHaveTextContent(
+        'Someone saved it again before your version went in, so nothing was overwritten. Your draft is kept: choose again.',
+      );
+      expect(box('Name')).toHaveValue('mine');
+      srv.etag = '"p8"';
+      await overwrite();
+      expect(await screen.findByText('Saved policy geo-vn.')).toBeInTheDocument();
+      expect(puts(srv).map((c) => c.ifMatch)).toEqual(['"p1"', '"p7"', '"p8"']);
+    });
+
+    it('a stored policy that cannot be read says why in the dialog, and either choice can be tried again', async () => {
+      const { srv, dlg } = await conflict();
+      srv.getAnswers = [refusal(500, 'internal', 'cannot read: token=abc123')];
+      await userEvent.click(within(dlg).getByRole('button', { name: 'Load theirs' }));
+      expect(await within(dlg).findByRole('alert')).toHaveTextContent('cannot read: token=xxxxx');
+      expect(box('Name')).toHaveValue('mine');
+      expect(puts(srv)).toHaveLength(1);
+      await userEvent.click(within(dlg).getByRole('button', { name: 'Overwrite with mine' }));
+      expect(await screen.findByText('Saved policy geo-vn.')).toBeInTheDocument();
+    });
+
+    it('an overwrite the server refuses for its rules goes back to the draft, begun on theirs from then on', async () => {
+      const { srv, dlg } = await conflict();
+      srv.putAnswers = [
+        refusal(422, 'invalid_config', 'the config is invalid', ['policies[0] (geo-vn).name: too odd']),
+      ];
+      await userEvent.click(within(dlg).getByRole('button', { name: 'Overwrite with mine' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(box('Name')).toHaveAccessibleDescription(/too odd$/);
+      type('Name', 'mine2');
+      await press('Save');
+      // Compared with theirs, and sent with their ETag: no second 412.
+      const changes = within(await review()).getByRole('region', { name: 'What changes' });
+      expect(within(changes).getByRole('textbox', { name: 'Stored' })).toHaveTextContent('theirs');
+      await press('Confirm save');
+      expect(await screen.findByText('Saved policy geo-vn.')).toBeInTheDocument();
+      expect(puts(srv).at(-1)).toMatchObject({ ifMatch: '"p7"', body: { name: 'mine2' } });
+    });
   });
 
   /** Edits the name and confirms, the PUT answered with res. */
@@ -353,7 +424,12 @@ describe('PolicyEditor', () => {
   it('a 422 puts each line on its control', async () => {
     const country = 'policies[0] (geo-vn).allow_countries: needs sessions.geoip_db';
     const token = 'policies[0] (geo-vn).require_token: needs token_secret or sessions.token_secret';
-    await refusedWith(refusal(422, 'invalid_config', 'the config is invalid', [country, token, 'other token=abc123']));
+    const domain = 'policies[0] (geo-vn).allowed_domains[0]: bad host token=abc123';
+    await refusedWith(
+      refusal(422, 'invalid_config', 'the config is invalid', [country, token, domain, 'other token=abc123']),
+    );
+    expect(box('Allowed page domains')).toHaveAccessibleDescription(/bad host token=xxxxx$/);
+    expect(within(summary()).getByRole('button', { name: /bad host token=xxxxx$/ })).toBeInTheDocument();
     expect(box('Allowed countries')).toHaveAccessibleDescription(/needs sessions\.geoip_db$/);
     expect(screen.getByRole('checkbox', { name: 'Require a play token' })).toHaveAccessibleDescription(
       /needs token_secret or sessions\.token_secret$/,
@@ -404,7 +480,15 @@ describe('PolicyEditor', () => {
     unmount();
     await openEdit();
     expect(box('Name')).toHaveValue('mine');
-    expect(screen.getByText(/^Your edits from before you were signed out are back\./)).toBeInTheDocument();
+    const back = /^Your edits from before you were signed out are back\./;
+    expect(screen.getByText(back)).toBeInTheDocument();
+    // Edited further, they are still those edits; once discarded, what is typed next is not.
+    type('Name', 'mine2');
+    expect(screen.getByText(back)).toBeInTheDocument();
+    await press('Discard changes');
+    type('Name', 'new');
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeInTheDocument();
+    expect(screen.queryByText(back)).toBeNull();
   });
 
   it('a policy that is not there says so', async () => {

@@ -70,6 +70,9 @@ const taken = (code: string) => `A policy named ${code} already exists.`;
 const gone = (code: string) =>
   `Policy ${code} was deleted after you opened it. Your draft is kept here: copy what you need into a new policy.`;
 
+const SAVED_AGAIN =
+  'Someone saved it again before your version went in, so nothing was overwritten. Your draft is kept: choose again.';
+
 const is = (err: unknown, status: number) => err instanceof ApiError && err.status === status;
 
 /** Whether a policy of the code is there. */
@@ -106,6 +109,7 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
   const guardKey = `policy:${stored?.data.code ?? ''}`;
   const [kept] = useState(() => (isNew ? undefined : peekRescue<Edit>(guardKey)));
   const [edit, setEdit] = useState<Edit | null>(kept ?? null);
+  const [restored, setRestored] = useState(kept !== undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failure, setFailure] = useState<unknown>(null);
@@ -208,8 +212,13 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
       if (alive.current) leaveNow(() => navigate(`/policies/${encodeURIComponent(p.code)}`));
     } catch (err) {
       setReview(null);
-      setConflict(is(err, 412) && !isNew);
-      if (is(err, 412) && !isNew) return;
+      const changed = is(err, 412) && !isNew;
+      setConflict(changed);
+      if (changed) {
+        // The dialog is open already when an overwrite meets one more save: only this line tells.
+        setConflictError(conflict ? SAVED_AGAIN : null);
+        return;
+      }
       if (err instanceof ApiError && err.status === 422 && err.details.length > 0) {
         const { placed, unplaced: rest } = placePolicyErrors(err.details);
         setErrors(placed);
@@ -260,7 +269,7 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
     draft,
     storedSecret: (current.base?.token_secret ?? '') !== '',
     dirty,
-    restored: kept !== undefined && dirty,
+    restored: restored && dirty,
     busy,
     errors,
     unplaced,
@@ -272,6 +281,8 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
     focus,
     change: (key, d) => {
       setEdit({ ...current, draft: d });
+      // A change to a draft with none (discarded, theirs loaded, undone by hand) begins a new edit.
+      if (!dirty) setRestored(false);
       setNotice('');
       setErrors(({ [key]: _, ...rest }) => rest);
     },

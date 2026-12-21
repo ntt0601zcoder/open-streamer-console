@@ -12,6 +12,8 @@ export interface PolicyServer {
   deleteAnswer: Response | null;
   /** Answers each PUT in turn, before one is stored; a stored PUT moves etag on, as a write elsewhere does. */
   putAnswers: Response[];
+  /** Answers each read of one policy in turn, before the stored one does. */
+  getAnswers: Response[];
   /** Answers every status read, in place of status; the default without one. */
   statusAnswer: (() => Response) | null;
   /** body is a PUT's JSON. */
@@ -34,6 +36,7 @@ export function policyServer(o: Partial<Omit<PolicyServer, 'calls'>> = {}): Poli
     etag: '"p1"',
     deleteAnswer: null,
     putAnswers: [],
+    getAnswers: [],
     statusAnswer: null,
     calls: [],
     ...o,
@@ -62,6 +65,8 @@ export function policyServer(o: Partial<Omit<PolicyServer, 'calls'>> = {}): Poli
       const applied = p === undefined ? 'created' : 'updated';
       return json(p === undefined ? 201 : 200, { policy: kept, applied }, { ETag: st.etag });
     }
+    const read = method === 'GET' && m !== null && m[2] === undefined ? st.getAnswers.shift() : undefined;
+    if (read !== undefined) return read;
     if (p === undefined) return notFound();
     if (m?.[2] !== undefined && st.statusAnswer !== null) return st.statusAnswer();
     if (m?.[2] !== undefined) return json(200, st.status[code] ?? policyStatus(code));
