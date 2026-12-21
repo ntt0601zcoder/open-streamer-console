@@ -304,6 +304,8 @@ test.describe('the stream editor', () => {
     await expect(review(page)).toContainText('Text: None → osc %H:%M');
     await expect(review(page)).toContainText('It stays disabled');
     await expect(review(page)).not.toContainText('The transcoder restarts');
+    // Step 14's toast stays 8 s: it must be gone, or it would pass for this save's.
+    await expect(page.getByText('Saved: the stream stays disabled.')).toHaveCount(0, { timeout: 15_000 });
     await review(page).getByRole('button', { name: 'Confirm save' }).click();
     await expect(page.getByText('Saved: the stream stays disabled.')).toBeVisible();
     expect(puts()).toBe(5);
