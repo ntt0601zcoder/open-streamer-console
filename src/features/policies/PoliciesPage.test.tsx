@@ -61,6 +61,18 @@ describe('PoliciesPage', () => {
     const table = await screen.findByRole('table', { name: 'Playback policies' });
     expect(within(table).queryByRole('columnheader', { name: 'Actions' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'New policy' })).toBeNull();
+  });
+
+  it('an editor makes a policy from the header, and edits one from its row', async () => {
+    const user = userEvent.setup();
+    await signInAs('editor');
+    policyServer({ policies: LIST });
+    const { history } = open();
+    expect(screen.getByRole('link', { name: 'New policy' })).toHaveAttribute('href', '/policies/new');
+    await user.click(await screen.findByRole('button', { name: 'Actions for geo-vn' }));
+    await user.click(screen.getByRole('link', { name: 'Edit' }));
+    expect(history.at(-1)).toBe('/policies/geo-vn/edit');
   });
 
   it('the row actions are placed fixed', async () => {
@@ -119,6 +131,7 @@ describe('PoliciesPage', () => {
     expect(await screen.findByRole('heading', { name: NO_POLICIES })).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'New policy' })).toBeNull();
   });
 
   it('an empty list says so', async () => {
