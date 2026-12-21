@@ -36,6 +36,16 @@ describe('icons', () => {
     ]);
   });
 
+  it('policy is Tabler shield-lock, for the playback policies', () => {
+    expect(ICON_NAMES).toContain('policy');
+    const { container } = render(<Icon name="policy" />);
+    expect([...svgOf(container).querySelectorAll('path')].map((p) => p.getAttribute('d'))).toEqual([
+      'M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3',
+      'M11 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+      'M12 12l0 2.5',
+    ]);
+  });
+
   it('video is Tabler movie, for the track chips', () => {
     expect(ICON_NAMES).toContain('video');
     const { container } = render(<Icon name="video" />);

@@ -10,7 +10,13 @@ export interface Column<T> {
   sort?(a: T, b: T): number;
   /** Right-aligned, for numbers. */
   numeric?: boolean;
+  /** Class of the column's header and cells, such as one a narrow screen hides. */
+  className?: string;
 }
+
+/** The class of a column's header and cells, or undefined for none. */
+const classOf = (c: { numeric?: boolean; className?: string }) =>
+  [c.numeric === true ? 'num' : '', c.className ?? ''].filter((x) => x !== '').join(' ') || undefined;
 
 export type SortDir = 'ascending' | 'descending';
 
@@ -67,7 +73,7 @@ export function DataTable<T>({
             {columns.map((c) => {
               const dir = sort?.key === c.key ? sort.dir : undefined;
               return (
-                <th key={c.key} scope="col" aria-sort={dir} className={c.numeric ? 'num' : undefined}>
+                <th key={c.key} scope="col" aria-sort={dir} className={classOf(c)}>
                   {c.sort === undefined ? (
                     c.header
                   ) : (
@@ -96,7 +102,7 @@ export function DataTable<T>({
             sorted.map((r) => (
               <tr key={rowKey(r)}>
                 {columns.map((c) => (
-                  <td key={c.key} className={c.numeric ? 'num' : undefined}>
+                  <td key={c.key} className={classOf(c)}>
                     {c.cell(r)}
                   </td>
                 ))}

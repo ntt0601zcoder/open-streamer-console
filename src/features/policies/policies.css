@@ -1,0 +1,81 @@
+/* Playback policies: only what Tabler's card tables and datagrids lack.
+   Loaded with the policy pages, so it stays out of the entry's CSS. */
+
+.policies .pol-name,
+.policies .pol-rules {
+  overflow-wrap: anywhere;
+}
+
+.policies .pol-actions {
+  width: 1%;
+  text-align: end;
+}
+
+/* A phone keeps the code, the token rule and the actions; the code's page has the rest. */
+@media (max-width: 767.98px) {
+  .policies .pol-name,
+  .policies .pol-rules {
+    display: none;
+  }
+}
+
+/* With room for it, the token rule keeps one line, so the rows stay even. */
+@media (min-width: 992px) {
+  .policies .pol-token {
+    white-space: nowrap;
+  }
+}
+
+.pol-description {
+  max-width: 80ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* One list per row: a list can hold hundreds of entries. */
+.pol-rules-grid {
+  --tblr-datagrid-item-width: 100%;
+}
+
+.pol-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A user agent runs to 256 characters: it wraps in its chip rather than widen the card. */
+.pol-chips .badge {
+  max-width: 100%;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pol-users {
+  margin: 0.5rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+
+.pol-users li {
+  padding-block: 0.125rem;
+}
+
+/* The reasons with no refusal, folded under the table and level with its cells. */
+.pol-none {
+  padding: 0.5rem var(--tblr-card-spacer-x, 1.25rem);
+  border-block-start: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.pol-none > summary {
+  min-height: 1.5rem;
+  cursor: pointer;
+}
+
+.pol-none > ul {
+  margin: 0.25rem 0 0.25rem;
+  padding-inline-start: 1.25rem;
+}

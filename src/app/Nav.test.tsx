@@ -41,7 +41,7 @@ describe('Nav', () => {
     expect(top()).toEqual(['Dashboard', 'Streams', 'Live', 'Library', 'Admin']);
     expect(await open(user, 'Live')).toEqual(['Sessions', 'Events', 'Metrics']);
     expect(await open(user, 'Library')).toEqual(['VOD', 'DVR', 'Assets']);
-    expect(await open(user, 'Admin')).toEqual(['Config', 'Users', 'Tokens', 'Webhooks', 'Settings']);
+    expect(await open(user, 'Admin')).toEqual(['Config', 'Users', 'Tokens', 'Policies', 'Webhooks', 'Settings']);
   });
 
   it('Library lists VOD, DVR and Assets', async () => {
@@ -58,7 +58,24 @@ describe('Nav', () => {
     const user = userEvent.setup();
     await nav('viewer');
     expect(top()).toEqual(['Dashboard', 'Streams', 'Live', 'Library', 'Admin']);
-    expect(await open(user, 'Admin')).toEqual(['Webhooks', 'Settings']);
+    expect(await open(user, 'Admin')).toEqual(['Policies', 'Webhooks', 'Settings']);
+  });
+
+  it('Admin lists Policies after Tokens, for a viewer too', async () => {
+    const user = userEvent.setup();
+    const { unmount } = await nav('editor', '/policies/geo-vn');
+    const items = await open(user, 'Admin');
+    expect(items[items.indexOf('Tokens') + 1]).toBe('Policies');
+    // A policy's own page belongs to Policies.
+    expect(within(main()).getByRole('button', { name: 'Admin' })).toHaveAttribute('aria-current', 'true');
+    const link = screen.getByRole('link', { name: 'Policies' });
+    expect(link).toHaveAttribute('href', '/policies');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    unmount();
+    signOut('user');
+
+    await nav('viewer', '/policies');
+    expect(await open(user, 'Admin')).toContain('Policies');
   });
 
   it('a token user sees only Admin, with Tokens and Settings', async () => {
