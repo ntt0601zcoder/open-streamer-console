@@ -29,6 +29,7 @@ describe('PolicyPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'geo-vn' })).toBeInTheDocument();
     expect(screen.getByText('See http://xxxxx@host/a')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/policies/geo-vn/edit');
   });
 
   it('redacts a token in the name and in a list entry', async () => {
@@ -43,12 +44,13 @@ describe('PolicyPage', () => {
     expect(container.innerHTML).not.toMatch(/abc123|def456/);
   });
 
-  it('a viewer has no Delete', async () => {
+  it('a viewer has no Edit and no Delete', async () => {
     await signInAs('viewer');
     policyServer({ policies: [policy('geo-vn')] });
     open();
     await card('Rules');
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
   });
 
   it("the rules card lists each list's entries as chips, 20 then Show all", async () => {

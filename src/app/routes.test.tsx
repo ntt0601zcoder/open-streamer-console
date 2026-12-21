@@ -36,7 +36,9 @@ const SAMPLES: Record<string, string> = {
   '/dvr/:name': '/dvr/cam1',
   '/tokens': '/tokens',
   '/policies': '/policies',
+  '/policies/new': '/policies/new',
   '/policies/:code': '/policies/geo-vn',
+  '/policies/:code/edit': '/policies/geo-vn/edit',
   '/assets': '/assets',
   '/vod/:mount?/*?': '/vod/media/shows/a.mp4',
   '/config': '/config',
@@ -74,7 +76,9 @@ describe('route table', () => {
       ['/dvr/:name', 'viewer,editor'],
       ['/tokens', 'editor,token'],
       ['/policies', 'viewer,editor'],
+      ['/policies/new', 'editor'],
       ['/policies/:code', 'viewer,editor'],
+      ['/policies/:code/edit', 'editor'],
       ['/assets', 'viewer,editor'],
       ['/vod/:mount?/*?', 'viewer,editor'],
       ['/config', 'editor'],
@@ -173,6 +177,31 @@ describe('role routing', () => {
       const { unmount } = render(<App />);
       await waitFor(() => expect(hashPath()).toBe('/tokens'));
       unmount();
+      signOut('user');
+    }
+  });
+
+  it('the policy editor is for editors only; a viewer goes to /', async () => {
+    const pages = [
+      ['/policies/new', 'New policy'],
+      ['/policies/geo-vn/edit', 'Edit geo-vn'],
+    ] as const;
+    expect(matchPath('/policies/new')?.route.path).toBe('/policies/new');
+    expect(matchPath('/policies/geo-vn/edit')?.params).toEqual({ code: 'geo-vn' });
+    for (const [path, name] of pages) {
+      expect(matchPath(path)?.route.title({ code: 'geo-vn' })).toBe(name);
+      await signInAs('viewer');
+      go(path);
+      const { unmount } = render(<App />);
+      await waitFor(() => expect(hashPath()).toBe('/'));
+      unmount();
+      signOut('user');
+      await signInAs('editor');
+      go(path);
+      const editor = render(<App />);
+      expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
+      expect(hashPath()).toBe(path);
+      editor.unmount();
       signOut('user');
     }
   });

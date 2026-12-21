@@ -1,9 +1,10 @@
-import { type Ref, useEffect, useRef } from 'react';
+import { type Ref, useRef } from 'react';
 import { Link } from 'wouter';
 import { ApiError } from '../../../api/client';
 import { Button } from '../../../ui/Button';
 import { ErrorBanner } from '../../../ui/ErrorBanner';
 import { Icon } from '../../../ui/icons';
+import { useSaveBarHeight } from '../../../ui/useSaveBarHeight';
 import type { EditorModel } from './model';
 import { BEHIND_NOTE } from './ReviewStep';
 
@@ -29,19 +30,7 @@ export function SaveBar({ model, saveRef }: { model: EditorModel; saveRef?: Ref<
   const changed = model.error instanceof ApiError && model.error.code === 'config_changed';
   const isNew = model.mode === 'new';
 
-  useEffect(() => {
-    const el = bar.current;
-    if (el === null) return;
-    const set = () => document.documentElement.style.setProperty('--editor-savebar-h', `${el.offsetHeight + 16}px`);
-    set();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(set);
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      document.documentElement.style.removeProperty('--editor-savebar-h');
-    };
-  }, []);
+  useSaveBarHeight(bar);
 
   return (
     <div className="card sticky-bottom editor-savebar" ref={bar}>

@@ -109,3 +109,34 @@
   margin: 0.25rem 0 0.25rem;
   padding-inline-start: 1.25rem;
 }
+
+/* ---- The policy editor: the stream editor's cards and save bar (editor.css), its lists as text. ---- */
+
+.pol-code-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* An entry a line, never wrapped, so the line an error names is the line to look at. The box grows with
+   its lines where the browser can (field-sizing), and scrolls past its height. */
+textarea.input.pol-list {
+  width: 100%;
+  max-width: none;
+  min-height: 6.5rem;
+  max-height: 24rem;
+  resize: vertical;
+  field-sizing: content;
+}
+
+textarea.input.pol-text {
+  max-width: 80ch;
+  resize: vertical;
+}
+
+.pol-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+}

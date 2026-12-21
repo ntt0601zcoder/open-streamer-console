@@ -12,7 +12,8 @@ import { Menu } from '../../ui/Menu';
 import { TableGhost } from '../../ui/TableGhost';
 import { DeletePolicy } from './DeletePolicy';
 import { PoliciesHead, policyHeads } from './PoliciesHead';
-import { NO_POLICIES, rulesSummary, tokenText } from './rules';
+import { NoPolicies } from './PolicyNotes';
+import { rulesSummary, tokenText } from './rules';
 import './policies.css';
 
 const byCode = (a: Policy, b: Policy) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
@@ -60,16 +61,25 @@ export default function PoliciesPage() {
             align="end"
           >
             {(close) => (
-              <button
-                type="button"
-                className="dropdown-item"
-                onClick={() => {
-                  close(true);
-                  setDeleting(p);
-                }}
-              >
-                Delete
-              </button>
+              <>
+                <Link
+                  href={`/policies/${encodeURIComponent(p.code)}/edit`}
+                  className="dropdown-item"
+                  onClick={() => close()}
+                >
+                  Edit
+                </Link>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => {
+                    close(true);
+                    setDeleting(p);
+                  }}
+                >
+                  Delete
+                </button>
+              </>
             )}
           </Menu>
         ),
@@ -82,9 +92,7 @@ export default function PoliciesPage() {
     <section className="os-page">
       <PoliciesHead />
       {!v201 ? (
-        <Card flush>
-          <EmptyState icon="policy" title={NO_POLICIES} />
-        </Card>
+        <NoPolicies />
       ) : (
         <>
           {policies.error !== null && <ErrorBanner error={policies.error} onRetry={() => void policies.refetch()} />}
