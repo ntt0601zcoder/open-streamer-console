@@ -40,9 +40,10 @@ export interface PolicyEdit {
   /** The draft came back after the session ended and the user signed in again. */
   restored: boolean;
   busy: boolean;
-  /** Errors by control key (checkPolicy's), and a 422's lines that name no control. */
+  /** Errors by control key (checkPolicy's), and a 422's lines that name no control; elsewhere: one is about another entry. */
   errors: Record<string, string>;
   unplaced: string[];
+  elsewhere: boolean;
   /** What the save, or a read it needed, came to; null without an error. */
   failure: unknown;
   notice: string;
@@ -112,6 +113,7 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
   const [restored, setRestored] = useState(kept !== undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [elsewhere, setElsewhere] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
   const [review, setReview] = useState<PolicyReview | null>(null);
@@ -157,6 +159,7 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
   const clear = () => {
     setErrors({});
     setUnplaced([]);
+    setElsewhere(false);
     setFailure(null);
     setNotice('');
   };
@@ -220,9 +223,10 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
         return;
       }
       if (err instanceof ApiError && err.status === 422 && err.details.length > 0) {
-        const { placed, unplaced: rest } = placePolicyErrors(err.details);
-        setErrors(placed);
-        setUnplaced(rest);
+        const at = placePolicyErrors(err.details, p.code);
+        setErrors(at.placed);
+        setUnplaced(at.unplaced);
+        setElsewhere(at.elsewhere);
         focusOn('summary');
         return;
       }
@@ -273,6 +277,7 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
     busy,
     errors,
     unplaced,
+    elsewhere,
     failure,
     notice,
     review,

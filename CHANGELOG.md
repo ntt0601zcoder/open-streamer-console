@@ -247,14 +247,10 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ### Fixed
 
-- **The config editor's subtitle** no longer says that every secret is
-  masked: it says what the server sends.
-- **Autoplay previews** changed in Settings reaches a stream page that is
-  already open.
+- **One key in the browser.** Playing DASH no longer leaves dash.js's own
+  settings in `localStorage`: the console keeps `osc.prefs` alone.
 - **Long names.** A 64-character template name wraps in the stream page's
-  header and cards and in the editor on a phone, and an input's long words
-  in the streams list no longer push its menu over the next column.
-- **Contrast.** A disabled stream's badge reads at 4.5:1 in the light theme.
+  header on a phone.
 - **Licence notices.** The site carries the licence of every npm package
   bundled into it, in `licenses/THIRD-PARTY-NOTICES.txt`.
 

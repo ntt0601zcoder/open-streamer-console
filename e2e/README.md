@@ -179,7 +179,10 @@ What the server must hold, besides the variables:
 - **The policy streams**: `policies.spec` alone plays `OSC_E2E_POLICY_STREAM`
   and `OSC_E2E_REQTOKEN_STREAM`, one test at a time, so the deny policy's
   refusal counts move only when a test there makes them. It writes only
-  policies and a stream of its own (`osc-e2e-…`, `osc-pol-…`).
+  policies and a stream of its own (`osc-e2e-…`, `osc-pol-…`). Not covered
+  here: a session on a token signed with a policy's own secret (**Policy
+  token** in the Sessions table), which the console never mints;
+  `SessionTable.test.tsx` checks its text.
 - **Renditions** (`renditions.spec`, with a transcoder) edits a running copy
   of the ladder stream, `osc-ladder-e2e`, which it makes and deletes for each
   test. Its B-frame cap test encodes H.265 with NVENC and skips when no cap
@@ -197,8 +200,9 @@ What the server must hold, besides the variables:
   `deep-links` (carries 3, 5 and 7).
 - **Responsive** (`responsive.spec`): every main page at 375, 768, 1024,
   1200, 1440, 1920 and 2560 px has no sideways page scroll, no control off
-  screen outside a box that scrolls, and the main navigation within reach
-  (behind the Navigation toggler below 768 px); the dialogs fit a 375 px screen.
+  screen outside a box that scrolls, no target under 24 px (a link within a
+  sentence aside), and the main navigation within reach (behind the
+  Navigation toggler below 768 px); the dialogs fit a 375 px screen.
   At each width a test makes its own Degraded stream with a 63-character
   name and seven long input URLs, checks the list, its page, the Kick
   dialog and the editor's review, and deletes it. With a served event feed,
@@ -211,7 +215,8 @@ What the server must hold, besides the variables:
 - **`noleak`** is automatic: every console message's text, every page error,
   the page URL after each navigation, every `<video>` src, and at the end
   both storages and the whole document, must hold no sentinel and no
-  `token=` followed by anything but `xxxxx`. The mint dialog's open state is
+  `token=` followed by anything but `xxxxx`, and the storages no key but
+  `osc.prefs`. The mint dialog's open state is
   the one exemption, for the minted token only. A secret that a test makes
   itself joins the sentinels with `noleak.addSentinel(secret)`; that test
   ends on a page with no field holding it. `noleak.spec` plants each

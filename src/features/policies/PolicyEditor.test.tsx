@@ -448,13 +448,17 @@ describe('PolicyEditor', () => {
     expect(box('Name')).toHaveValue('mine');
   });
 
-  it('config_invalid_entries links to Config', async () => {
-    await refusedWith(refusal(409, 'config_invalid_entries', 'skipped'));
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent(
+  it('a 422 about another entry marks no control, and links to Config', async () => {
+    const other = 'policies[1] (other).allow_ips[0]: "x" is no address or CIDR';
+    await refusedWith(refusal(422, 'invalid_config', 'the config is invalid', [other]));
+    expect(within(summary()).getByText(other)).toBeInTheDocument();
+    expect(within(summary()).queryByRole('button')).toBeNull();
+    expect(box('Allowed addresses')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(summary()).toHaveTextContent(
       'The config has entries the server left out at its last load. Fix them in Config, then save again.',
     );
-    expect(within(alert).getByRole('link', { name: 'Config' })).toHaveAttribute('href', '/config');
+    expect(within(summary()).getByRole('link', { name: 'Config' })).toHaveAttribute('href', '/config');
+    expect(box('Name')).toHaveValue('mine');
   });
 
   it('a 413 says to shorten the lists', async () => {
@@ -482,6 +486,7 @@ describe('PolicyEditor', () => {
       /needs token_secret or sessions\.token_secret$/,
     );
     expect(within(summary()).getByText('other token=xxxxx')).toBeInTheDocument();
+    expect(within(summary()).queryByRole('link', { name: 'Config' })).toBeNull();
     expect(summary()).toHaveFocus();
     expect(box('Name')).toHaveValue('mine');
   });

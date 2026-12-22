@@ -192,6 +192,11 @@ fieldset {
   margin-top: 0.25rem;
 }
 
+/* A switch's label is its target: Tabler's is 20 px tall. */
+.form-switch {
+  padding-block: 0.125rem;
+}
+
 /* .radio and .check: Tabler's .form-check, on the console's label-around markup. */
 .radio,
 .check {
@@ -380,6 +385,17 @@ fieldset {
   color: var(--tblr-secondary-color);
   background: linear-gradient(var(--tblr-bg-surface-tertiary), var(--tblr-bg-surface-tertiary)), var(--tblr-bg-surface);
   box-shadow: inset 0 -1px 0 var(--tblr-border-color);
+}
+
+/* A link that stands alone, in a table's cell, a fact, the folder path or a list, is a
+   target of at least 24 px (WCAG 2.5.8) in a line kept as it is. No specificity: any
+   class of the link's own wins. */
+:where(.table td, .datagrid-content, .vod-crumbs, .attn-text, .attn-more, .sd-template, .dvr-play-more)
+  :where(a:not(.btn, .dropdown-item, .st-link, .media-dir)) {
+  display: inline-block;
+  min-width: var(--target);
+  padding-block: 0.25rem;
+  margin-block: -0.25rem;
 }
 
 .table .num {

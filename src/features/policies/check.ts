@@ -5,8 +5,8 @@ import { LIST_KEYS, type ListKey, linesOf, type PolicyDraft, toPolicy } from './
 /**
  * The policy editor's checks at Save, with the server's rules (contract C,
  * spec.Policy.Validate). The rules that need the server's config (a GeoIP
- * database, a secret to sign with) are its 422, which placePolicyErrors
- * puts on the controls.
+ * database, a secret to sign with) are its 422, whose lines about this
+ * policy placePolicyErrors puts on the controls.
  */
 
 const MAX_NAME = 128;
@@ -168,25 +168,43 @@ export function checkPolicy(d: PolicyDraft, isNew: boolean): Record<string, stri
   return out;
 }
 
-const PLACE = new RegExp(
-  `(?<![A-Za-z0-9_-])(code|name|description|require_token|token_secret|${LIST_KEYS.join('|')})(?=[:[])`,
+/** The entry a config error names first: policies[1] (geo), streams[0], sessions. */
+const ENTRY = /^(?:(?:policies|templates|streams)\[\d+\](?: \(([A-Za-z0-9_-]+)\))?|[a-z_]+(?=\.))/;
+
+/** The key at the start of what follows the entry, or of a line with none. */
+const KEY = new RegExp(
+  `^(?:spec: validate: |\\.)?(code|name|description|require_token|token_secret|${LIST_KEYS.join('|')})(?=[:[])`,
 );
 
-/** A 422's lines on the controls whose keys they name (the first key a line holds before : or [), and those that name none. */
-export function placePolicyErrors(details: readonly string[]): {
+/**
+ * A 422's lines about the policy code, on the controls whose keys they
+ * name; the rest are unplaced. The server judges the whole config, so a
+ * line may name another entry, one it left out at its last load: elsewhere
+ * is true then, as no edit here mends it. An entry left out for what it
+ * names ("… was left out") follows from another line, which tells.
+ */
+export function placePolicyErrors(
+  details: readonly string[],
+  code: string,
+): {
   placed: Record<string, string>;
   unplaced: string[];
+  elsewhere: boolean;
 } {
   const placed: Record<string, string> = {};
   const unplaced: string[] = [];
+  let elsewhere = false;
   for (const line of details) {
-    const key = PLACE.exec(line)?.[1];
+    const entry = ENTRY.exec(line);
+    const own = entry === null || (line.startsWith('policies[') && entry[1] === code);
+    const key = own ? KEY.exec(line.slice(entry?.[0].length ?? 0))?.[1] : undefined;
     if (key === undefined) {
       unplaced.push(line);
+      if (!own && !line.endsWith(' was left out')) elsewhere = true;
       continue;
     }
     const at = (LIST_KEYS as readonly string[]).includes(key) ? `lists.${key}` : key;
     placed[at] = placed[at] === undefined ? line : `${placed[at]} ${line}`;
   }
-  return { placed, unplaced };
+  return { placed, unplaced, elsewhere };
 }
