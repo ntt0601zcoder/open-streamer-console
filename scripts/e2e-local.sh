@@ -46,6 +46,7 @@ SERVER_DIR=${OSV2_SERVER_DIR:-../open-streamer}
 [ -d "$SERVER_DIR/cmd/openstreamer" ] || fail "OSV2_SERVER_DIR is not an open-streamer checkout (it has no cmd/openstreamer)"
 [ -f "$SERVER_DIR/testdata/fixtures/h264_aac.mp4" ] || fail "OSV2_SERVER_DIR has no testdata/fixtures/h264_aac.mp4"
 SERVER_DIR=$(cd "$SERVER_DIR" && pwd)
+[ -f "$SERVER_DIR/internal/api/openapi.json" ] || fail "OSV2_SERVER_DIR has no internal/api/openapi.json"
 # The v2.0.1 fixtures hold keys an older server refuses.
 V201=$(grep -q '"/api/v1/policies"' "$SERVER_DIR/internal/api/openapi.json" && echo 1 || echo 0)
 [ -d node_modules/@playwright/test ] || fail "node_modules is missing: run npm ci first"
@@ -93,9 +94,10 @@ if [ "$V201" = 1 ]; then
 	V201_FLAG=-v201
 	if [ -n "${OSV2_TRANSCODER:-}" ]; then
 		[ -f "$OSV2_TRANSCODER" ] && [ -x "$OSV2_TRANSCODER" ] || fail "OSV2_TRANSCODER is not an executable file"
+		# Before the copy: another binary's directory may be anything, a whole /usr/bin.
+		[ "$(basename "$OSV2_TRANSCODER")" = ostranscoder ] || fail "OSV2_TRANSCODER is not named ostranscoder"
+		[ -d "$(dirname "$OSV2_TRANSCODER")/lib" ] || fail "the transcoder bundle has no lib/ beside it"
 		cp -a "$(dirname "$OSV2_TRANSCODER")" "$BUNDLE"
-		[ -d "$BUNDLE/lib" ] || fail "the transcoder bundle has no lib/ beside it"
-		[ -x "$BUNDLE/ostranscoder" ] || fail "OSV2_TRANSCODER is not named ostranscoder"
 		TRANSCODER_BIN="$BUNDLE/ostranscoder"
 		echo "e2e:local: v2.0.1 fixtures, with the ladder streams"
 	else

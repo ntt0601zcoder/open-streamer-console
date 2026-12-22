@@ -151,11 +151,11 @@ follow `vMAJOR.MINOR.PATCH`.
   switch that follows the system until you pick one; its second row groups
   the pages: Dashboard, Streams, **Live** (Sessions, Events, Metrics),
   **Library** (VOD, DVR, Assets) and **Admin** (Config, Users, Tokens,
-  Webhooks, Settings). Pages open with a page header, and content sits in
-  cards and compact card tables, in both themes. Buttons, forms, tables,
-  dialogs, tabs, alerts, toasts and status lamps (still a shape, a colour
-  and a word) follow Tabler. Settings opens from Admin or the user menu,
-  and Admin › Users opens the config editor's Users panel.
+  Policies, Webhooks, Settings). Pages open with a page header, and content
+  sits in cards and compact card tables, in both themes. Buttons, forms,
+  tables, dialogs, tabs, alerts, toasts and status lamps (still a shape, a
+  colour and a word) follow Tabler. Settings opens from Admin or the user
+  menu, and Admin › Users opens the config editor's Users panel.
 - **Full width and responsive.** The console fills the window on any
   screen, from a phone to 2560 px, and the page never scrolls sideways.
   Below 768 px the navigation folds behind a **Navigation** button, and
@@ -241,7 +241,6 @@ follow `vMAJOR.MINOR.PATCH`.
   sends it, and that what the server masks shows as xxxxx. Its Secrets
   help says how Open Streamer v2.0.1 masks and keeps users' password
   hashes, and that an older server shows them.
-
 - **HLS (TS) is not offered** when a rendition is H.265, or when all are
   AV1: HLS (fMP4) and DASH play those, where the browser decodes them.
 

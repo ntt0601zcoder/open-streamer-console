@@ -132,8 +132,11 @@ test.describe('an own policy', () => {
     const reviewed = async () => {
       await page.getByRole('button', { name: 'Create policy' }).click();
       const r = await review(page, 'Review the new policy');
-      await expect(r).toContainText('"token_secret": "xxxxx"');
+      // The secret first: a matcher that fails on the review prints its text, which a broken mask would leave it in.
+      const line = async () => ((await r.textContent()) ?? '').includes('"token_secret"');
+      await expect.poll(line, { message: "the review's token_secret line" }).toBe(true);
       expect(await holds(page, secret), 'the secret on the page at the review').toBe(false);
+      await expect(r).toContainText('"token_secret": "xxxxx"');
       return r;
     };
 
@@ -272,7 +275,7 @@ test('a policy-refused preview names the policy and the reason', async ({ page }
   await expect(
     play.getByText(`The media server refused this stream: its playback policy ${deny()} refused it (address denied).`),
   ).toBeVisible({ timeout: 20_000 });
-  // An observation window, longer than the player's first waits before it tries a lost stream again.
+  // An observation window, longer than the 3 s after which the player first tries a lost stream again.
   await page.waitForTimeout(5_000);
   expect(answers).toEqual([403]);
 });

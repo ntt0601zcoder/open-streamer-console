@@ -127,7 +127,7 @@ mount name of the harness is assumed), and find config lines by their text.
 | `OSC_E2E_RUNTIME_STREAM`                                                                                                  | optional, read only                                                                                                                                                                                                                                                                              |
 | `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec`, `input-switch.spec`, `policies.spec` and the v2.0.1 pages of `responsive.spec` and `a11y.spec` skip                                                                                              |
 | `OSC_E2E_SWITCH_STREAM`                                                                                                   | with `OSC_E2E_V201`: open, `hls` on, exactly two inputs that both deliver H.264 and AAC; `input-switch.spec` alone switches it, and adds and removes a third input                                                                                                                               |
-| `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which denies the address the browser plays from; read by `policies.spec` alone, and no other stream or template names the policy                                                                                                    |
+| `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which holds exactly the two rules `deny_ips: ["127.0.0.0/8", "::1/128"]` (the browser plays from loopback, and `policies.spec` checks the list); read by `policies.spec` alone, and no other stream or template names the policy    |
 | `OSC_E2E_REQTOKEN_STREAM`, `OSC_E2E_REQUIRE_POLICY`                                                                       | with `OSC_E2E_V201`: a stream without `play_auth` and its playback policy, which requires a token and has no secret of its own; `policies.spec` alone plays it                                                                                                                                   |
 | `OSC_E2E_LADDER_STREAM`                                                                                                   | with a transcoder: a 4:3 source in the renditions `720p` (2500 kbit/s) and `360p`, both H.264 and written `codec: h264`, `hls` and `httpts` on; read only, `renditions.spec` edits a copy; its checks skip without it                                                                            |
 | `OSC_E2E_HEVC_STREAM`                                                                                                     | with a transcoder: the renditions `540p` in H.265 first, then `360p` in H.264, `hls`, `dash` and `httpts` on; its checks skip without it                                                                                                                                                         |
@@ -188,18 +188,18 @@ What the server must hold, besides the variables:
   and `webkit`, which runs only `loopback`, `leave-guard` and
   `deep-links` (carries 3, 5 and 7).
 - **Responsive** (`responsive.spec`): every main page at 375, 768, 1024,
-  1200, 1440, 1920 and 2560 px has no sideways page scroll, no control off screen
-  outside a box that scrolls, and the main navigation within reach (behind
-  the Navigation toggler below 768 px); the dialogs fit a 375 px screen.
+  1200, 1440, 1920 and 2560 px has no sideways page scroll, no control off
+  screen outside a box that scrolls, and the main navigation within reach
+  (behind the Navigation toggler below 768 px); the dialogs fit a 375 px screen.
   At each width a test makes its own Degraded stream with a 63-character
   name and seven long input URLs, checks the list, its page, the Kick
   dialog and the editor's review, and deletes it. With a served event feed,
   the Events table's header stays pinned (opaque, on top) at 1440 px, a
   fitting table that grows never widens the page even for a frame, and
   the table scrolls in its box at 375 px. Metric names wrap only after an
-  underscore. The Policies list's row actions, the stream page's Switch input
-  menu and, from 1200 px, the streams list's stay inside the window when open. A
-  new page is added to the list.
+  underscore. The Policies list's row actions, the stream page's Switch
+  input menu and, from 1200 px, the streams list's stay inside the window
+  when open. A new page is added to the list.
 - **`noleak`** is automatic: every console message's text, every page error,
   the page URL after each navigation, every `<video>` src, and at the end
   both storages and the whole document, must hold no sentinel and no
@@ -209,6 +209,9 @@ What the server must hold, besides the variables:
   ends on a page with no field holding it. `noleak.spec` plants each
   kind of leak and expects the check to fail.
 - **No fixed sleeps**: `expect` with deadlines, `expect.poll` and `toPass`.
+  The one exception is an observation window, which waits to see that nothing
+  happens: no second request after a refusal (`policies.spec`), no preview
+  a grid card must not start (`streams-grid.spec`).
 - **The always-on player**: opening the open stream's page plays it at once
   (muted), and an editor's click opens the protected stream's preview, so
   `a11y`, `streams` and `play` open media sessions on those two streams.
