@@ -136,6 +136,8 @@ describe('attention', () => {
     expect(pushFailing(p('publishing', 3, 9))).toBe(false);
     // Between generations: the stream's own line says so.
     expect(pushFailing(p('waiting', 0, 5))).toBe(false);
+    // Switched off by an editor (server v2.0.1): nothing is wrong.
+    expect(pushFailing(p('disabled', 0, 0))).toBe(false);
     expect(pushFailing(p('stopped', 1, 5))).toBe(false);
     expect(pushFailing(p('idle', 0, 0))).toBe(false);
   });
