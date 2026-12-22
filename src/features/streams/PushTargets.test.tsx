@@ -37,7 +37,7 @@ const pushes = [
   live({ id: '2', target: 'rtmp://b.example/a/ab', state: 'disabled', connects: 0 }),
 ];
 
-const items = () => [...screen.getByRole('list', { name: 'Push targets' }).children] as HTMLElement[];
+const items = () => [...screen.getByRole('list', { name: 'Push destinations' }).children] as HTMLElement[];
 const at = (i: number) => within(items()[i] as HTMLElement);
 const sw = (name: string) => screen.getByRole('checkbox', { name });
 
@@ -97,7 +97,7 @@ describe('PushTargets', () => {
     await u.click(sw('YouTube'));
     const dlg = await screen.findByRole('dialog', { name: 'Switch off YouTube?' });
     expect(dlg).toHaveTextContent(`The server stops sending cam1 to ${YT}.`);
-    expect(dlg).toHaveTextContent('No viewer and no other target is touched.');
+    expect(dlg).toHaveTextContent('No viewer and no other destination is touched.');
     // It stays as it was until the server has said yes.
     expect(sw('YouTube')).toBeChecked();
     expect(srv.puts).toHaveLength(0);
@@ -168,7 +168,7 @@ describe('PushTargets', () => {
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Switch off' }));
     expect(
       await screen.findByText(
-        'cam1 was changed meanwhile, so nothing was switched. Look at its push targets, then try again.',
+        'cam1 was changed meanwhile, so nothing was switched. Look at its push destinations, then try again.',
       ),
     ).toBeInTheDocument();
     expect(srv.puts[0]).toMatchObject({ ifMatch: '"e1"', body: { outputs: { push: [{ name: 'YouTube' }, {}] } } });

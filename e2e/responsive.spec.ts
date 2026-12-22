@@ -104,7 +104,7 @@ const PAGES: {
     name: 'a stream page with every label, push target and country',
     path: () => `/streams/${streams.open()}`,
     before: (p) => serveLabels(p, streams.open()),
-    ready: (p) => p.getByRole('list', { name: 'Push targets' }).getByRole('checkbox').first(),
+    ready: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first(),
   },
   {
     name: 'the editor',
@@ -438,7 +438,7 @@ const DIALOGS: {
     name: 'the question that switches a push target off',
     path: () => `/streams/${streams.open()}`,
     before: (p) => serveLabels(p, streams.open()),
-    open: (p) => p.getByRole('list', { name: 'Push targets' }).getByRole('checkbox').first().click(),
+    open: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first().click(),
     dialog: /^Switch off /,
   },
 ];

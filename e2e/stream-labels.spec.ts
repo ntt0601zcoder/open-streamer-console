@@ -76,7 +76,7 @@ test('a push target is switched off and on, and keeps its key', async ({ page, o
   const url = (app: string) => `rtmp://127.0.0.1:9/${app}/${key}`;
   await make(otherEditor, { outputs: { hls: true, push: [{ url: url('a'), name: 'Dự phòng' }, { url: url('b') }] } });
   await go(page, `/streams/${name}`);
-  const list = page.getByRole('list', { name: 'Push targets' });
+  const list = page.getByRole('list', { name: 'Push destinations' });
   const target = list.getByRole('listitem').first();
   const box = list.getByRole('checkbox', { name: 'Dự phòng' });
   await expect(box).toBeChecked({ timeout: 20_000 });
@@ -84,7 +84,7 @@ test('a push target is switched off and on, and keeps its key', async ({ page, o
 
   await box.click();
   const off = page.getByRole('dialog', { name: 'Switch off Dự phòng?' });
-  await expect(off).toContainText('No viewer and no other target is touched.');
+  await expect(off).toContainText('No viewer and no other destination is touched.');
   await off.getByRole('button', { name: 'Switch off' }).click();
   await expect(page.getByText('Dự phòng is switched off.')).toBeVisible();
   await expect(box).not.toBeChecked();
@@ -139,7 +139,7 @@ test.describe('a viewer', () => {
     });
     await go(page, `/streams/${name}`);
     await expect(page.getByRole('heading', { level: 1, name: `Phòng tin ${name}` })).toBeVisible();
-    const list = page.getByRole('list', { name: 'Push targets' });
+    const list = page.getByRole('list', { name: 'Push destinations' });
     await expect(list).toContainText('Dự phòng');
     await expect(list).toContainText('switched off');
     await expect(list.getByRole('checkbox')).toHaveCount(0);

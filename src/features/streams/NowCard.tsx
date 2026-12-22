@@ -226,7 +226,7 @@ export function NowCard({
           </Item>
         )}
         {canSwitch(status) && (resolved.outputs?.push ?? []).length > 0 && (
-          <Item title="Push targets">
+          <Item title="Push destinations">
             <PushTargets name={name} raw={raw} etag={etag} resolved={resolved} status={status} />
           </Item>
         )}

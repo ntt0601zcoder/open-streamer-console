@@ -79,4 +79,16 @@ describe('RestartAction', () => {
     await waitFor(() => expect(reads()).toBe(2));
     expect(within(dlg).getByRole('button', { name: 'Restart' })).toBeEnabled();
   });
+
+  it.each([
+    [409, 'config_invalid_entries', 'the config holds entries the start skipped', undefined],
+    [422, 'invalid_config', 'the config is invalid', ['sessions.geoip_db: the file cannot be read']],
+  ])(
+    'a stream left stopped and a config that is refused (%s %s) sends to Config',
+    async (status, code, message, errors) => {
+      const { dlg } = await restarted(() => json(status, { error: { code, message, errors } }));
+      expect(await within(dlg).findByRole('alert')).toHaveTextContent(errors?.[0] ?? message);
+      expect(within(dlg).getByRole('link', { name: 'Config' })).toHaveAttribute('href', '/config');
+    },
+  );
 });

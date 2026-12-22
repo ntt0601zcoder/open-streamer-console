@@ -61,9 +61,9 @@ follow `vMAJOR.MINOR.PATCH`.
   description with its line breaks, and its tags link to the list.
 - **Restart** (Open Streamer v2.0.1) on the stream page, for editors, with a
   question that says what viewers notice. Events words `stream.restarted`.
-- **Push targets on the Now card** (Open Streamer v2.0.1): each with its name,
+- **Push destinations on the Now card** (Open Streamer v2.0.1): each with its name,
   state and last error, and for editors a switch that turns it off and on
-  without touching a viewer or another target. A target that is switched off
+  without touching a viewer or another one. A destination that is switched off
   says so everywhere, and is no failure.
 - **Countries** (Open Streamer v2.0.1 with `sessions.geoip_db`): a column and a
   filter in Sessions, and the country in Events, which also words the player

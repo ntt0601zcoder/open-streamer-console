@@ -217,7 +217,7 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     ui.unmount();
     fakeServer({ raw: { ...RAW, outputs: push }, resolved: { ...RESOLVED, outputs: push } });
     ui = renderUi(<StreamDetail name="cam1" />);
-    expect((await card()).queryByRole('list', { name: 'Push targets' })).toBeNull();
+    expect((await card()).queryByRole('list', { name: 'Push destinations' })).toBeNull();
     ui.unmount();
     fakeServer({
       raw: null,
@@ -226,7 +226,7 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     });
     renderUi(<StreamDetail name="cams-c1" />);
     const now = await card();
-    expect(now.getByRole('list', { name: 'Push targets' })).toHaveTextContent('Push 1');
+    expect(now.getByRole('list', { name: 'Push destinations' })).toHaveTextContent('Push 1');
     expect(now.queryByRole('checkbox')).toBeNull();
   });
 

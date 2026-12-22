@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type JSX, useState } from 'react';
+import { Link } from 'wouter';
 import { ApiError } from '../../api/client';
 import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -18,6 +19,10 @@ function refusalOf(err: unknown, name: string): unknown {
     return `${name} can't run as it is configured. Its last error, on this page, says why.`;
   return err;
 }
+
+/** Whether the config itself is what refuses: a stream left stopped is started by applying the config again. */
+const inConfig = (err: unknown) =>
+  err instanceof ApiError && (err.code === 'config_invalid_entries' || err.code === 'invalid_config');
 
 /**
  * Restart on the stream page (server v2.0.1): the running generation ends
@@ -68,10 +73,15 @@ export function RestartAction({ name }: { name: string }): JSX.Element {
           again. A recording has a gap of the same length.
         </p>
         <p>
-          The stream starts again with the same configuration: its inputs and push targets connect anew. A publisher
-          stays connected.
+          The stream starts again with the same configuration: its inputs and push destinations connect anew. A
+          publisher stays connected.
         </p>
         {error !== null && <ErrorBanner error={error} />}
+        {inConfig(error) && (
+          <p>
+            Fix it in <Link href="/config">Config</Link>, then restart again.
+          </p>
+        )}
       </ConfirmDialog>
     </>
   );

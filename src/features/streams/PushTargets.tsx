@@ -55,7 +55,7 @@ function switched(a: Asked): Stream {
 const inherits = (raw: Stream) => unitValue(raw, 'outputs') === undefined;
 
 /**
- * The stream's push targets on the Now card (server v2.0.1): each with its
+ * The stream's push destinations on the Now card (server v2.0.1): each with its
  * name, URL (redacted), state, counts and last error; one that is switched
  * off says so, and is no failure. An editor of a configured stream gets a
  * switch on each. Like Disable on this page, a switch writes the record
@@ -107,7 +107,7 @@ export function PushTargets({
         return;
       }
       toast({
-        text: `${name} was changed meanwhile, so nothing was switched. Look at its push targets, then try again.`,
+        text: `${name} was changed meanwhile, so nothing was switched. Look at its push destinations, then try again.`,
         tone: 'error',
       });
       close();
@@ -118,7 +118,7 @@ export function PushTargets({
 
   return (
     <>
-      <ul className="push-targets" aria-label="Push targets">
+      <ul className="push-targets" aria-label="Push destinations">
         {targets.map((t, i) => {
           const label = pushName(t.name, i);
           const url = redactUrl(t.url);
@@ -168,9 +168,9 @@ export function PushTargets({
         >
           <p>
             {asked.off
-              ? `The server stops sending ${name} to ${asked.url}. The target stays in the configuration with its key.`
+              ? `The server stops sending ${name} to ${asked.url}. The destination stays in the configuration with its key.`
               : `The server connects to ${asked.url} and sends ${name} to it.`}{' '}
-            No viewer and no other target is touched.
+            No viewer and no other destination is touched.
           </p>
           {inherits(asked.raw) && (
             <p>
