@@ -78,6 +78,20 @@ describe('DeletePolicy', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("a list the server cut short says how many more, and links to the policy's page", async () => {
+    const { user, dlg, onDone } = await pressed(
+      refusal(409, 'policy_in_use', 'the policy is in use', ['stream cam1', 'and 1052 more']),
+    );
+    expect(await screen.findByText('Policy geo-vn is in use. Remove it from these first:')).toBeInTheDocument();
+    const last = within(dlg()).getAllByRole('listitem').at(-1) as HTMLElement;
+    expect(last).toHaveTextContent("and 1,052 more: see the policy's page");
+    const link = within(last).getByRole('link', { name: "and 1,052 more: see the policy's page" });
+    expect(link).toHaveAttribute('href', '/policies/geo-vn');
+    await user.click(link);
+    // Already on that page: the dialog goes, so the page shows.
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it('412: says it changed, and Read again reads it and closes', async () => {
     const { user, dlg, onDone, client } = await pressed(refusal(412, 'precondition_failed', 'the document changed'));
     expect(await screen.findByRole('alert')).toHaveTextContent(

@@ -88,7 +88,12 @@ describe('inUseOf', () => {
       'template cams',
       'stream b',
     ]);
-    expect(inUseOf(err)).toEqual({ streams: ['cam1', 'b'], templates: ['cams'] });
+    expect(inUseOf(err)).toEqual({ streams: ['cam1', 'b'], templates: ['cams'], more: 0 });
+  });
+
+  it('keeps how many names the server left out', () => {
+    const err = new ApiError(409, 'policy_in_use', 'the policy is in use', ['stream and 9 more', 'and 52 more']);
+    expect(inUseOf(err)).toEqual({ streams: ['and 9 more'], templates: [], more: 52 });
   });
 
   it('is null for any other error', () => {

@@ -7,6 +7,7 @@ import { Button } from '../../ui/Button';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { Dialog } from '../../ui/Dialog';
 import { ErrorBanner } from '../../ui/ErrorBanner';
+import { formatCount } from '../../ui/format';
 import { useToast } from '../../ui/Toasts';
 import { deletePolicy, forgetPolicy, inUseOf, refreshPolicy, tagOf } from './actions';
 
@@ -17,7 +18,8 @@ const LIST = '/policies';
  * the one the policy's page read when the dialog opened; the list has
  * none, so there the policy is read first and must still be what its row
  * showed (tagOf). A refusal stays in the dialog: who still names the
- * policy, with links, or that it changed, with Read again.
+ * policy, with links (the policy's page has them all when the server cut
+ * its list), or that it changed, with Read again.
  */
 export function DeletePolicy({ policy, etag, onDone }: { policy: Policy; etag?: string; onDone(): void }) {
   const { code } = policy;
@@ -78,6 +80,13 @@ export function DeletePolicy({ policy, etag, onDone }: { policy: Policy; etag?: 
               <Link href="/config">{`Template ${t} (in Config)`}</Link>
             </li>
           ))}
+          {users.more > 0 && (
+            <li>
+              <Link href={`/policies/${encodeURIComponent(code)}`} onClick={onDone}>
+                {`and ${formatCount(users.more)} more: see the policy's page`}
+              </Link>
+            </li>
+          )}
         </ul>
       </Dialog>
     );
