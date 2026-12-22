@@ -45,8 +45,12 @@ In CI (`e2e` job) the image is the job container and `OSC_E2E_MODE=standalone`
 with no `OSC_E2E_SERVER_URL` makes `globalSetup` start the harness itself, from
 `OSC_E2E_HARNESS`, `OSC_E2E_SERVER_BIN`, `OSC_E2E_OSCONSOLE_BIN` and
 `OSC_E2E_FIXTURES`, with `-v201` told as above from the checkout that holds
-the fixtures. CI has no transcoder, so the ladder specs skip there: run them
-locally with `OSV2_TRANSCODER`. The `e2e-older-server` job runs project `main`
+the fixtures. That job has no transcoder, so the tests tagged `@ladder` skip
+there; the `e2e-ladder` job runs them and nothing else, with the server's
+transcoder (`OSC_E2E_TRANSCODER_BIN`, built by the `transcoder` job) on CPU
+encoders, and `OSC_E2E_NO_SKIP=1` fails it when a test skips. Only the tests
+tagged `@gpu` never run in CI: run them locally with `OSV2_TRANSCODER`, on a
+host with an NVIDIA GPU. The `e2e-older-server` job runs project `main`
 against server v2.0.0, where the specs that need v2.0.1 skip and
 `older-server.spec` runs. The server's console smoke test (Task 21) sets the env
 contract itself, in embedded mode.
@@ -179,7 +183,11 @@ What the server must hold, besides the variables:
 - **Renditions** (`renditions.spec`, with a transcoder) edits a running copy
   of the ladder stream, `osc-ladder-e2e`, which it makes and deletes for each
   test. Its B-frame cap test encodes H.265 with NVENC and skips when no cap
-  is counted: without a GPU, or on one that encodes the B-frames asked.
+  is counted: without a GPU, or on one that encodes the B-frames asked. It
+  is tagged `@gpu`, so CI leaves it out.
+- **A test that needs a ladder stream** carries the tag `LADDER` (`@ladder`),
+  which makes it skip without a transcoder and run in CI's `e2e-ladder` job.
+  Without the tag it fails in the `e2e` job, which has no ladder stream.
 - **Workers: 3 for every project together** (R4-2), WebKit included, so at
   most three editor feeds are open against the server's cap of 4.
 - **Projects:** `main` (Chromium: every spec but `config` and `a11y`),

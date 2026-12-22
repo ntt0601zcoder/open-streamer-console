@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, go, soleCard, streams, test } from './fixtures';
+import { expect, go, LADDER, soleCard, streams, test } from './fixtures';
 
 /**
  * In-page playback (R-CN9, R-CN20, issue open-streamer#61): the player at
@@ -122,16 +122,13 @@ test.describe('as a viewer', () => {
  * and second H.264. What is right depends on the browser, so each test asks
  * it first; Playwright's Chromium in the pinned image has no H.265.
  */
-test.describe('an H.265 rung over an H.264 one', () => {
-  const NO_LADDER = 'needs a transcoder (OSV2_TRANSCODER)';
-  const hevc = () => streams.hevc() ?? '';
+test.describe('an H.265 rung over an H.264 one', { tag: LADDER }, () => {
   const decodesHevc = (page: Page) =>
     page.evaluate(() => MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"'));
 
   test('osc-hevc offers what its rungs allow', async ({ page }) => {
-    test.skip(streams.hevc() === undefined, NO_LADDER);
     test.setTimeout(150_000);
-    const name = hevc();
+    const name = streams.hevc();
     const plays = await decodesHevc(page);
     const play = await openPlay(page, name);
     const protocols = play.getByRole('radiogroup', { name: 'Protocol' });
@@ -149,9 +146,8 @@ test.describe('an H.265 rung over an H.264 one', () => {
   });
 
   test("osc-hevc's grid card previews a playable kind", async ({ page }) => {
-    test.skip(streams.hevc() === undefined, NO_LADDER);
     test.setTimeout(150_000);
-    const name = hevc();
+    const name = streams.hevc();
     const plays = await decodesHevc(page);
     const asked: string[] = [];
     page.on('request', (r) => {
