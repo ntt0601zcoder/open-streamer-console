@@ -114,9 +114,9 @@ async function tick(ms: number) {
 
 describe('switchDeadlineMs', () => {
   it("is the input's start limit plus the stall limit, the default start limit for none or 0", () => {
-    expect(switchDeadlineMs(undefined)).toBe(14_000);
-    expect(switchDeadlineMs(7)).toBe(11_000);
-    expect(switchDeadlineMs(0)).toBe(14_000);
+    expect(switchDeadlineMs(undefined)).toBe(15_000);
+    expect(switchDeadlineMs(7)).toBe(12_000);
+    expect(switchDeadlineMs(0)).toBe(15_000);
   });
 });
 
@@ -263,11 +263,11 @@ describe('useInputSwitch', () => {
     await tick(1_000);
     act(() => hook.result.current.sw.activate(1, undefined));
     st = two({ pinned_input: 1 });
-    await tick(14_000 + SETTLE_GRACE_MS - 100);
+    await tick(15_000 + SETTLE_GRACE_MS - 100);
     expect(hook.result.current.sw.pending).not.toBeNull();
     await tick(100);
     expect(hook.result.current.sw.pending).toBeNull();
-    expect(texts().at(-1)).toBe("Input 2 didn't take over within 14 s. The stream stayed on input 1.");
+    expect(texts().at(-1)).toBe("Input 2 didn't take over within 15 s. The stream stayed on input 1.");
     expect(tones().at(-1)).toBe('error');
   });
 
@@ -277,7 +277,7 @@ describe('useInputSwitch', () => {
     await tick(1_000);
     act(() => hook.result.current.sw.activate(1, null));
     st = two({ pinned_input: 1 });
-    await tick(14_000 + SETTLE_GRACE_MS + 1);
+    await tick(15_000 + SETTLE_GRACE_MS + 1);
     expect(hook.result.current.sw.pending).toBeNull();
     expect(texts().at(-1)).toBe("Input 2 hasn't taken over yet. The stream is still on input 1.");
     expect(tones().at(-1)).toBe('warn');
@@ -369,12 +369,12 @@ describe('useInputSwitch', () => {
     await tick(1_000);
     const { calls } = mockFetch((url, init) => (url === STATUS_URL ? hangUntilAborted(init) : json(202, ACCEPTED)));
     act(() => hook.result.current.sw.activate(1, undefined));
-    await tick(14_000 + SETTLE_GRACE_MS - 100);
+    await tick(15_000 + SETTLE_GRACE_MS - 100);
     expect(hook.result.current.sw.pending).not.toBeNull();
     const before = statusReads(calls);
     await tick(100);
     expect(hook.result.current.sw.pending).toBeNull();
-    expect(texts().at(-1)).toBe("Input 2 didn't take over within 14 s. The stream stayed on input 1.");
+    expect(texts().at(-1)).toBe("Input 2 didn't take over within 15 s. The stream stayed on input 1.");
     expect(statusReads(calls)).toBe(before + 1);
   });
 

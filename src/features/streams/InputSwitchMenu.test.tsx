@@ -196,7 +196,7 @@ describe('InputSwitchMenu', () => {
     fireEvent.click(toggle('Switch input of cam1'));
     fireEvent.click(screen.getByRole('button', { name: /^Input 2 / }));
     await settleFetches();
-    await act(() => vi.advanceTimersByTimeAsync(14_000 + SETTLE_GRACE_MS + 50));
+    await act(() => vi.advanceTimersByTimeAsync(15_000 + SETTLE_GRACE_MS + 50));
     expect(texts().at(-1)).toBe("Input 2 hasn't taken over yet. The stream is still on input 1.");
   });
 
