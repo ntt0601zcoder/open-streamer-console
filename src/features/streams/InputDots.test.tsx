@@ -70,13 +70,38 @@ describe('InputDots', () => {
       active_input: -1,
       input_stats: [inputStat(0, { state: 'backoff' }), inputStat(1, { state: 'backoff' }), inputStat(2)],
     });
-    const { container } = render(<InputDots status={st} failed={[2]} />);
+    const { container } = render(<InputDots status={st} failed={[]} />);
     expect(dots(container).filter((d) => d.hasAttribute('data-failed'))).toHaveLength(2);
     expect(container.querySelector('.input-words')).toHaveTextContent('No input in use · 2 of 3 failed');
     // An older server's status has the memory only (health.ts).
     expect(inputWords(status('cam1', { inputs: ['a', 'b', 'c'], active_input: -1 }), [2, 9])).toBe(
       'No input in use · 1 of 3 failed',
     );
+  });
+
+  it('an idle input that failed is drawn as failed, with the reason', () => {
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const st = statsStatus('cam1', {
+      inputs: INPUTS,
+      input_stats: [
+        inputStat(0, { state: 'active', bitrate_kbps: 4500 }),
+        inputStat(1, { errors: [{ at, message: 'dial srt://b.example:9000?passphrase=hunter2: timeout' }] }),
+      ],
+    });
+    const { container, rerender } = render(<InputDots status={st} failed={[1]} />);
+    const second = () => dots(container)[1] as HTMLElement;
+    expect(second()).toHaveAttribute('data-failed');
+    expect(second().title.split('\n')).toEqual([
+      'Input 2',
+      'Failed',
+      'srt://b.example:9000?passphrase=xxxxx',
+      'Recent errors:',
+      '3 min ago: dial srt://b.example:9000?passphrase=xxxxx timeout',
+    ]);
+    // It delivered again meanwhile (health.ts): idle, its old error still listed.
+    rerender(<InputDots status={st} failed={[]} />);
+    expect(second()).not.toHaveAttribute('data-failed');
+    expect(second().title.split('\n')[1]).toBe('Idle');
   });
 
   it("a v2.0.0 status keeps today's titles", () => {

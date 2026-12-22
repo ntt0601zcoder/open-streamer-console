@@ -7,8 +7,11 @@ import { redactText } from '../../lib/redact';
  * Policies pages, the stream editor and playback.
  */
 
-/** Each reason a play is refused for, in a few words: a policy's own, a kicked viewer's hold and a policy that is gone. */
-export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy', string> = {
+/** The player limits of the config (sessions.max_players…) that refuse a play, as session.refused names them. */
+type LimitReason = 'address_limit' | 'stream_limit' | 'server_limit';
+
+/** Each reason a play is refused for, in a few words: a policy's own, a kicked viewer's hold, a policy that is gone and a player limit. */
+export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy' | LimitReason, string> = {
   ip_denied: 'Address denied',
   ip_not_allowed: 'Address not allowed',
   country_denied: 'Country denied',
@@ -22,6 +25,9 @@ export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy', stri
   expired: 'Token expired',
   held: 'Kicked a moment ago',
   unknown_policy: 'Unknown policy',
+  address_limit: 'Too many players from its address',
+  stream_limit: 'Too many players on the stream',
+  server_limit: 'Too many players on the server',
 };
 
 /** A reason inside a sentence: its REASON_TEXT from a small letter, or one this console does not know as the server names it. */

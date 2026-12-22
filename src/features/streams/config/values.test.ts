@@ -455,6 +455,24 @@ describe('viewOf with live statistics (server v2.0.1)', () => {
     expect(cell(v, 'state', 0)?.icon).toBeUndefined();
   });
 
+  it('an idle input that failed reads Failed, with its own last error; Idle once it has delivered again', () => {
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const st = two({
+      pinned_input: 0,
+      last_error: 'input 0: old news',
+      input_stats: [
+        inputStat(0, { state: 'active' }),
+        inputStat(1, { errors: [{ at, message: 'dial rtmp://u:secret@h/app refused' }] }),
+      ],
+    });
+    expect(cell(viewOf('inputs', TWO, { status: st, failed: [1] }, EP), 'state', 1)).toEqual({
+      text: 'Failed',
+      icon: 'warn',
+      title: 'dial rtmp://xxxxx@h/app refused, 3 min ago',
+    });
+    expect(cell(viewOf('inputs', TWO, { status: st, failed: [] }, EP), 'state', 1)).toEqual({ text: 'Idle' });
+  });
+
   it('loss and errors', () => {
     const at5 = new Date(Date.now() - 5 * 60_000).toISOString();
     const at3 = new Date(Date.now() - 3 * 60_000).toISOString();

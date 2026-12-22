@@ -11,6 +11,7 @@ import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../
 import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce } from '../../ui/Toasts';
 import { reasonWords } from '../policies/rules';
+import { countryName, endReasonWords } from '../sessions/words';
 import './events.css';
 
 /**
@@ -79,6 +80,11 @@ const err = (d: Data) => {
   return e === '' ? '' : `: ${redactText(e)}`;
 };
 const url = (d: Data) => redactUrl(str(d, 'url'));
+/** A client's address, with its country when the server knows it. */
+const from = (d: Data) => {
+  const country = str(d, 'country');
+  return `${redactText(str(d, 'remote'))}${country === '' ? '' : ` (${countryName(country)})`}`;
+};
 
 /**
  * One line that says what happened, from the event's data (R-W5). Every
@@ -122,6 +128,10 @@ export function summaryOf(e: FeedEvent): string {
       const retry = num(d, 'retry_in_ms');
       return `Failed${err(d)}${retry === undefined ? '' : `; restarts in ${formatDuration(retry / 1000)}`}`;
     }
+    case 'stream.restarted': {
+      const reason = str(d, 'reason');
+      return reason === 'operator' ? 'Restarted by hand' : `Restarted${reason === '' ? '' : `: ${redactText(reason)}`}`;
+    }
     case 'input.active':
       return `Input ${num(d, 'input') ?? '?'} active: ${url(d)}`;
     case 'input.switched': {
@@ -152,19 +162,19 @@ export function summaryOf(e: FeedEvent): string {
     case 'recording.dropped':
       return `Recording dropped a segment: ${str(d, 'reason')}`;
     case 'session.started':
-      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${str(d, 'remote')}`;
+      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${from(d)}`;
     case 'session.ended': {
       const bytes = num(d, 'bytes');
       const ms = num(d, 'duration_ms');
-      const parts = [str(d, 'reason')];
+      const parts = [endReasonWords(str(d, 'reason'))];
       if (ms !== undefined) parts.push(formatDuration(ms / 1000));
       if (bytes !== undefined) parts.push(formatBytes(bytes));
-      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${str(d, 'remote')} ended: ${parts.filter((p) => p !== '').join(', ')}`;
+      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${from(d)} ended: ${parts.filter((p) => p !== '').join(', ')}`;
     }
     case 'session.refused': {
       const text = (k: string) => redactText(str(d, k));
       const policy = text('policy');
-      return `Refused ${text('output')} play of ${text('served')} from ${text('remote')}: ${reasonWords(str(d, 'reason'))}${policy === '' ? '' : ` (policy ${policy})`}${d.timeshift === true ? ' (DVR)' : ''}`;
+      return `Refused ${text('output')} play of ${text('served')} from ${from(d)}: ${reasonWords(str(d, 'reason'))}${policy === '' ? '' : ` (policy ${policy})`}${d.timeshift === true ? ' (DVR)' : ''}`;
     }
     default:
       return '';

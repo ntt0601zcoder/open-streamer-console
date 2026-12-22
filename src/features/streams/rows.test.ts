@@ -26,6 +26,22 @@ describe('buildRows', () => {
     expect(buildRows(streamList([]), [status('gone')])).toEqual([]);
   });
 
+  it('a title and tags come from the document, redacted; a blank or absent one is none', () => {
+    const [cam1, cam2, cam3] = buildRows(
+      streamList([
+        { name: 'cam1', title: 'Kênh rtmp://u:secret@h/a', tags: ['thể thao', 'token=abc'] },
+        { name: 'cam2', title: ' ', tags: [] },
+        { name: 'cam3' },
+      ]),
+      [],
+    );
+    expect(cam1).toMatchObject({ title: 'Kênh rtmp://xxxxx@h/a', tags: ['thể thao', 'token=xxxxx'] });
+    for (const r of [cam2, cam3]) {
+      expect(r).not.toHaveProperty('title');
+      expect(r).not.toHaveProperty('tags');
+    }
+  });
+
   it('a disabled stream is state disabled', () => {
     const rows = buildRows(streamList([{ name: 'cam1', disabled: true, template: 't' }]), [
       status('cam1', { state: 'stopped' }),

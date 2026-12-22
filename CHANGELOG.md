@@ -54,6 +54,24 @@ follow `vMAJOR.MINOR.PATCH`.
   policy's page with its rules, who names it and its refusals by reason, and
   an editor with the same Save, review and diff as a stream's. A policy in use
   cannot be deleted, and the dialog lists who uses it.
+- **Titles and tags** (Open Streamer v2.0.1). The list, the grid and the
+  stream page show a stream's title with its name beside it; the search finds
+  both, the tags too, with or without accents. **Tags** filters the list by
+  one tag or several, kept in the address. The stream page shows the
+  description with its line breaks, and its tags link to the list.
+- **Restart** (Open Streamer v2.0.1) on the stream page, for editors, with a
+  question that says what viewers notice. Events words `stream.restarted`.
+- **Push destinations on the Now card** (Open Streamer v2.0.1): each with its name,
+  state and last error, and for editors a switch that turns it off and on
+  without touching a viewer or another one. A destination that is switched off
+  says so everywhere, and is no failure.
+- **Countries** (Open Streamer v2.0.1 with `sessions.geoip_db`): a column and a
+  filter in Sessions, and the country in Events, which also words the player
+  limits (`stream_limit`, `address_limit`, `server_limit`) and
+  `listener_closed`.
+- **Failed inputs that the server no longer retries** (Open Streamer v2.0.1),
+  such as the target of a manual switch, show as failed with the reason, not
+  as idle, until they deliver again.
 - **Metrics groups.** One press filters the Metrics page to the inputs, the
   tracks, the transcoders, the sessions, the play refusals or the policies.
 - **Needs attention** names a playback policy that refuses plays because the

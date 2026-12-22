@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Status } from '../../api/queries';
 import { status } from '../../test/streams';
-import { healthOf, type InputMemo, noteStatus, partOf } from './health';
+import { inputStat, statsStatus } from '../../test/v201';
+import { failedOf, healthOf, type InputMemo, noteStatus, partOf } from './health';
 
 const AT = '2026-12-07T08:00:00Z';
 const st = (o: Partial<Status>) => status('cam1', o);
@@ -213,5 +214,63 @@ describe('healthOf', () => {
   it('running on input 0 with no fallback: no label', () => {
     const s = st({ state: 'running', active_input: 0 });
     expect(healthOf(s, reads(s))).toEqual({ label: null, reasons: [] });
+  });
+});
+
+/** A v2.0.1 read: input 0 in use, input 1 as given. */
+const second = (o: Parameters<typeof inputStat>[1], rest: Partial<Status> = {}) =>
+  statsStatus('cam1', { inputs: two, input_stats: [inputStat(0, { state: 'active' }), inputStat(1, o)], ...rest });
+const oops = (at: string) => ({ at, message: 'refused' });
+
+describe('failedOf with statistics (server v2.0.1)', () => {
+  const T1 = '2026-12-20T10:00:00.1Z';
+  const T2 = '2026-12-20T10:05:00.2Z';
+
+  it('an idle input whose newest error came after it last delivered has failed', () => {
+    // Never seen delivering: its error is all that is known.
+    const first = second({ state: 'idle', errors: [oops(T1)] });
+    expect(failedOf(first, noteStatus(undefined, first))).toEqual([1]);
+    expect(failedOf(first, undefined)).toEqual([1]);
+    // Never opened, and no error: only idle.
+    const calm = second({ state: 'idle' });
+    expect(failedOf(calm, noteStatus(undefined, calm))).toEqual([]);
+  });
+
+  it.each(['active', 'standby'] as const)(
+    'an input that delivered again (%s) has not failed, until it fails anew',
+    (state) => {
+      const failed = second({ state: 'idle', errors: [oops(T1)] });
+      const back = second({ state, errors: [oops(T1)] });
+      const rests = second({ state: 'idle', errors: [oops(T1)] });
+      const anew = second({ state: 'idle', errors: [oops(T1), oops(T2)] });
+      const memo = reads(failed, back);
+      expect(failedOf(back, memo)).toEqual([]);
+      const later = noteStatus(memo, rests);
+      expect(failedOf(rests, later)).toEqual([]);
+      expect(failedOf(anew, noteStatus(later, anew))).toEqual([1]);
+    },
+  );
+
+  it('opening is not delivering, and a first failure after good media counts', () => {
+    const opening = second({ state: 'opening', errors: [oops(T1)] });
+    const rests = second({ state: 'idle', errors: [oops(T1)] });
+    expect(failedOf(rests, reads(opening, rests))).toEqual([1]);
+    const good = second({ state: 'standby' });
+    expect(failedOf(rests, reads(good, rests))).toEqual([1]);
+  });
+
+  it('other inputs start the memory again, and a last error alone names no failed input', () => {
+    const good = second({ state: 'standby', errors: [oops(T1)] });
+    const moved = second({ state: 'idle', errors: [oops(T1)] }, { inputs: [...two].reverse() });
+    expect(failedOf(moved, reads(good, moved))).toEqual([1]);
+    // The status keeps an input's error after it recovered: with statistics it is not what tells.
+    const calm = second({ state: 'idle' }, { last_error: 'input 1: refused' });
+    expect(failedOf(calm, reads(calm))).toEqual([]);
+  });
+
+  it('the same read twice gives the same memo', () => {
+    const good = second({ state: 'standby', errors: [oops(T1)] });
+    const memo = noteStatus(undefined, good, 5);
+    expect(noteStatus(memo, good, 5)).toBe(memo);
   });
 });

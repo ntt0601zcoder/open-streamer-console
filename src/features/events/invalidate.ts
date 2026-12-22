@@ -40,8 +40,8 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  *
  * - stream.created, .updated, .deleted: the list (/streams holds the
  *   runtime array too, so a runtime stream arriving or ending is here),
- *   the states and the stream's own reads. Its start, stop and failure
- *   change only states.
+ *   the states and the stream's own reads. Its start, stop, failure
+ *   and restart change only states.
  * - input.*, transcoder.*, push.*: the states (active input, transcoder,
  *   pushes are status fields).
  * - session.*: the sessions lists, and the states, which count viewers;

@@ -642,7 +642,7 @@ export async function servePolicies(
 }
 
 /** What serveSwitchable changes further in each running stream's status. */
-type SwitchState = { active_input?: number; pinned_input?: number; input_switches?: number };
+type SwitchState = { active_input?: number; pinned_input?: number; input_switches?: number; pushes?: unknown[] };
 
 /**
  * Answers GET /api/v1/streams/{name}/status and GET /api/v1/status with the
@@ -686,6 +686,76 @@ export async function serveSwitchable(page: Page, now: () => SwitchState = () =>
         const body = (await res.json()) as Doc;
         const json = body.streams === undefined ? switchable(body) : { ...body, streams: body.streams.map(switchable) };
         await route.fulfill({ response: res, json });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}
+
+/** A title, a description, tags and push destinations at the server's limits, in Vietnamese. */
+export const LABELS = {
+  title: 'Kênh truyền hình trực tiếp Bóng Đá Việt Nam: vòng loại cúp quốc gia, sân Mỹ Đình, '.padEnd(128, 'ê'),
+  description: `Nguồn chính từ xe màu ở sân.\n${'Dòng dài '.repeat(40)}\n${'khôngngắt'.repeat(20)}\n\nBáo ca trực khi mất hình.`,
+  tags: [
+    'thể thao',
+    'trực tiếp',
+    'HD',
+    'a-tag-of-thirty-two-characters-xx',
+    ...Array.from({ length: 12 }, (_, i) => `khu ${i + 1}`),
+  ],
+  push: [
+    {
+      url: 'rtmp://a.example.net/live2/ab-xxxxx',
+      name: 'Kênh YouTube dự phòng, tên dài sáu mươi tư ký tự, không ngắt dòng',
+    },
+    { url: `rtmp://b.example.net/${'a-long-application-path/'.repeat(4)}ab-xxxxx`, disabled: true },
+  ],
+};
+
+/**
+ * Answers the reads of name's list entry, page and sessions with the
+ * server's own answers and LABELS on them, and with a country on every
+ * other session: what server v2.0.1 gives a stream whose operator filled
+ * everything in, for its layout and names on any server. Nothing is written.
+ */
+export async function serveLabels(page: Page, name: string): Promise<void> {
+  const { push, ...labels } = LABELS;
+  await serveSwitchable(page, () => ({
+    pushes: push.map((p, i) => ({
+      id: `0000000${i}`,
+      target: p.url,
+      state: p.disabled === true ? 'disabled' : 'backoff',
+      connects: p.disabled === true ? 0 : 2,
+      failures: p.disabled === true ? 0 : 31,
+      ...(p.name === undefined ? {} : { name: p.name }),
+      ...(p.disabled === true ? {} : { last_error: 'connection refused by the target after a long wait' }),
+    })),
+  }));
+  const own = `/api/v1/streams/${name}`;
+  const pushing = (d: Doc): Doc => ({ ...d, outputs: { ...d.outputs, push } });
+  const change: Record<string, (d: Doc) => Doc> = {
+    '/api/v1/streams': (d) => ({
+      ...d,
+      streams: (d.streams as Doc[]).map((s) => (s.name === name ? { ...s, ...labels } : s)),
+    }),
+    [own]: (d) => pushing({ ...d, ...labels }),
+    [`${own}/resolved`]: (d) => pushing({ ...d, ...labels }),
+    '/api/v1/sessions': (d) => ({
+      ...d,
+      sessions: (d.sessions as Doc[]).map((s, i) => (i % 2 === 0 ? { ...s, country: 'VN' } : s)),
+    }),
+  };
+  await page.route(
+    (url) => Object.hasOwn(change, url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      try {
+        const res = await route.fetch();
+        const f = change[new URL(route.request().url()).pathname] as (d: Doc) => Doc;
+        await route.fulfill({ response: res, json: f((await res.json()) as Doc) });
       } catch (e) {
         // A read the page dropped meanwhile (a navigation cut it off) is let go.
         if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;

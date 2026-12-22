@@ -161,6 +161,81 @@ describe('SessionTable', () => {
     });
   });
 
+  describe('countries (server v2.0.1)', () => {
+    const LIST = {
+      sessions: [
+        rec({ country: 'VN' }),
+        rec({ id: ID2, stream: 'cam2', served: 'cam2', country: 'DE', remote: '198.51.100.4:4000' }),
+        rec({ id: ID2.replace('0', 'f'), stream: 'cam3', served: 'cam3', remote: '10.0.0.7:1' }),
+      ],
+      total: 3,
+    };
+    const shown = () =>
+      within(screen.getByRole('table'))
+        .getAllByRole('row')
+        .slice(1)
+        .map((tr) => tr.querySelector('.sess-country')?.textContent);
+
+    it('a column by name, and a filter kept in the address, over what is listed', async () => {
+      await signInAs('viewer');
+      const { calls } = mockFetch(() => json(200, LIST));
+      const { history } = renderUi(<SessionTable />, { path: '/sessions?output=rtsp' });
+      await screen.findByRole('table', { name: 'Sessions' });
+      expect(screen.getByRole('columnheader', { name: 'Country' })).toBeInTheDocument();
+      expect(shown()).toEqual(['Vietnam', 'Germany', 'Unknown']);
+      const filter = screen.getByRole('combobox', { name: 'Country' });
+      expect([...filter.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
+        'All countries',
+        'Germany',
+        'Vietnam',
+      ]);
+      await userEvent.selectOptions(filter, 'Vietnam');
+      expect(shown()).toEqual(['Vietnam']);
+      expect(history.at(-1)).toBe('/sessions?output=rtsp&country=VN');
+      expect(screen.getByText('Showing 1 of 3', { selector: '.toolbar-count' })).toBeInTheDocument();
+      // The cards count what is shown, and the server is asked nothing it does not know.
+      const playing = screen.getByText('Playing').closest('dl') as HTMLElement;
+      expect(playing).toHaveTextContent('Playing1');
+      expect(screen.queryByText(/Only the/)).toBeNull();
+      expect(calls.every((c) => !c.url.includes('country'))).toBe(true);
+    });
+
+    it('an address filters it; none found can be cleared, and a list cut short says so', async () => {
+      await signInAs('viewer');
+      mockFetch(() => json(200, { ...LIST, total: 4210 }));
+      const { history } = renderUi(<SessionTable />, { path: '/sessions?country=fr' });
+      expect(await screen.findByText('No session matches this filter.')).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Country' })).toHaveValue('FR');
+      expect(
+        screen.getByText('Only the 3 sessions listed are searched for a country, of 4,210 in all.'),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Clear the filter' }));
+      expect(shown()).toHaveLength(3);
+      expect(history.at(-1)).toBe('/sessions');
+    });
+
+    it("the stream page's table has it too, without touching the address; the kick names it", async () => {
+      await signInAs('editor');
+      mockFetch(() => json(200, LIST));
+      const { history } = renderUi(<SessionTable stream="cam1" />, { path: '/streams/cam1' });
+      await screen.findByRole('table', { name: 'Sessions of cam1' });
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Country' }), 'Germany');
+      expect(shown()).toEqual(['Germany']);
+      expect(history).toEqual(['/streams/cam1']);
+      await userEvent.click(screen.getByRole('button', { name: /^Kick / }));
+      expect(screen.getByRole('dialog')).toHaveTextContent('CountryGermany');
+    });
+
+    it('without a country in the list there is no column and no filter', async () => {
+      await signInAs('viewer');
+      mockFetch(() => json(200, { sessions: [rec()], total: 1 }));
+      renderUi(<SessionTable />, { path: '/sessions' });
+      await screen.findByRole('table', { name: 'Sessions' });
+      expect(screen.queryByRole('columnheader', { name: 'Country' })).toBeNull();
+      expect(screen.queryByRole('combobox', { name: 'Country' })).toBeNull();
+    });
+  });
+
   it('the table sits in a card with the filters in its header', async () => {
     await signInAs('viewer');
     mockFetch(() => json(200, { sessions: [rec()], total: 1 }));

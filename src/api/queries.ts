@@ -10,6 +10,7 @@ import {
   type Status,
   type StatusList,
   type Stream,
+  type StreamList,
 } from './contract';
 import { useFeedState } from './freshness';
 import type { paths } from './schema';
@@ -169,9 +170,8 @@ function useVersioned<T>(
   });
 }
 
-export type StreamList = Got<'/api/v1/streams'>;
-/** Stream, Status, StatusList and SessionList carry server v2.0.1's fields (contract.ts); a v2.0.0 answer fits them too. */
-export type { SessionList, Status, StatusList, Stream };
+/** Stream, StreamList, Status, StatusList and SessionList carry server v2.0.1's fields (contract.ts); a v2.0.0 answer fits them too. */
+export type { SessionList, Status, StatusList, Stream, StreamList };
 export type DvrInfo = Got<'/api/v1/streams/{name}/dvr'>;
 export type AssetList = Got<'/api/v1/assets'>;
 export type VodMounts = Got<'/api/v1/vod'>;
@@ -271,17 +271,30 @@ export function usePolicyUsers(codes: readonly string[]): PolicyUsers[] | null {
  * instead. It is noted when the request fails, with the session that made
  * it, so a server upgraded in place (refreshSession brings its new version)
  * is asked again, and the old version's error, still in the cache then,
- * says nothing of the new one. Every session change forgets it, sign-out
- * included: a 404 that answered before /me told of a server put back to an
+ * says nothing of the new one. The end of the session and a new version
+ * forget it: a 404 that answered before /me told of a server put back to an
  * older version is noted under the newer one, and must not outlive the next
- * upgrade.
+ * upgrade. A new version also makes the policies read stale, so a page that
+ * shows it asks again whatever the feed says. Any other change of the
+ * session (its role, its streams) keeps the answer, so no control of a newer
+ * server shows for a moment.
  */
 const lacksPolicies = new Set<string>();
 const lackListeners = new Set<() => void>();
 
-onSession(() => lacksPolicies.clear());
-
 const memoKey = (s: Session) => JSON.stringify([...keyOf(s, []), s.version]);
+
+let last: Session | null = currentSession();
+onSession((s) => {
+  const was = last;
+  last = s;
+  if (s !== null && was !== null && memoKey(s) === memoKey(was)) return;
+  lacksPolicies.clear();
+  if (s === null || was === null || was.version === s.version) return;
+  // A first read still on its way is not started again by an invalidation: it is dropped before.
+  const queryKey = keyOf(s, ['policies']);
+  void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }));
+});
 
 function noteLacking(err: unknown, s: Session): void {
   if (!routeMissing(err)) return;
@@ -301,8 +314,8 @@ function onLacking(cb: () => void): () => void {
  * st carries pinned_input, or when the policies read did not answer as a
  * route the server lacks; true while that read is pending. It shares the
  * Policies page's cached read, so callers add no request, and once the
- * server has answered routeMissing the answer holds until the session
- * changes (no read again on a remount or a window focus). The
+ * server has answered routeMissing the answer holds until the session ends
+ * or its version changes (no read again on a remount or a window focus). The
  * pinned_input test is canSwitch's (features/streams/stats.ts), written
  * here so src/api imports nothing from src/features.
  */

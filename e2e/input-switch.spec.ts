@@ -114,6 +114,13 @@ test('a switch to a dead input ends with its error', async ({ page, otherEditor 
     });
     await expect(now.locator('.input-words')).toHaveText(/^Input 1 of 3 · [\d,]+ switch(es)?$/);
     await expect(now.getByRole('button', { name: 'Switch input', exact: true })).toBeVisible();
+    // The server does not try it again: it is idle, and shown as failed, with the reason.
+    const dot = now.locator('.input-dot').nth(2);
+    await expect(dot).toHaveAttribute('data-state', 'idle');
+    await expect(dot).toHaveAttribute('data-failed', '');
+    await expect(dot).toHaveAttribute('title', /^Input 3\nFailed\n[\s\S]*Recent errors:\n.+: .+/);
+    const third = page.getByRole('region', { name: 'Inputs', exact: true }).locator('tbody tr').nth(2);
+    await expect(third).toContainText('Failed');
   } finally {
     expect((await inputs(before)).status()).toBe(200);
     await automatic(otherEditor);

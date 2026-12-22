@@ -106,6 +106,17 @@ describe('sameRow', () => {
     expect(sameRow(measuring, measured)).toBe(false);
   });
 
+  it('another title or tag is not, nor a push target renamed or switched off', () => {
+    const a = { ...rowOf(two()), title: 'Kênh 1', tags: ['HD'] };
+    expect(sameRow(a, structuredClone(a))).toBe(true);
+    expect(sameRow(a, { ...a, title: 'Kênh 2' })).toBe(false);
+    expect(sameRow(a, { ...a, tags: ['HD', 'khu 2'] })).toBe(false);
+    const push = { id: '1a2b3c4d', target: 'rtmp://h/a', state: 'publishing', connects: 1, failures: 0 };
+    const b = rowOf(two({ pushes: [push] }));
+    expect(sameRow(b, rowOf(two({ pushes: [{ ...push, name: 'backup' }] })))).toBe(false);
+    expect(sameRow(b, rowOf(two({ pushes: [{ ...push, state: 'disabled' }] })))).toBe(false);
+  });
+
   it('a newer read with nothing shown changed is the same', () => {
     // The read time itself never reaches a row: only what it decides (measuring) does.
     expect(sameRow(rowOf(two(), AT), rowOf(two(), AT + 5_000))).toBe(true);

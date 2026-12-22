@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useSearchParams } from 'wouter';
 import { api } from '../../api/client';
 import type { Status } from '../../api/queries';
 import { invalidate, useSession } from '../../api/queries';
@@ -21,6 +21,7 @@ import { InputDots } from './InputDots';
 import { InputSwitchMenu } from './InputSwitchMenu';
 import { useSwitching } from './inputSwitch';
 import { LastError } from './LastError';
+import { fold, StreamTitle, TAG_PARAM, TAGS_SHOWN, TagChips, tagsIn } from './labels';
 import { PushStates } from './PushStates';
 import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
@@ -28,6 +29,7 @@ import { nameOrder, OUTPUT_LABEL, type RowState, type StreamRow, stateRank } fro
 import { IngestRate, LadderChip, QualityChip } from './StatChips';
 import { StreamGrid } from './StreamGrid';
 import { sameRow } from './same';
+import { TagFilter } from './TagFilter';
 
 type SortKey = 'name' | 'state' | 'viewers';
 type SortDir = 'ascending' | 'descending';
@@ -72,7 +74,8 @@ function matchesState(f: StateFilter, s: RowState): boolean {
   return f === s;
 }
 
-const haystack = (r: StreamRow) => [r.name, r.template ?? '', ...r.served].join('\n').toLowerCase();
+const haystack = (r: StreamRow) =>
+  fold([r.name, r.title ?? '', ...(r.tags ?? []), r.template ?? '', ...r.served].join('\n'));
 
 function countText(shown: number, total: number): string {
   const noun = total === 1 ? 'stream' : 'streams';
@@ -143,12 +146,16 @@ const Row = memo(
         </td>
         <td className="st-name">
           <div className="st-name-line">
-            <Link href={`/streams/${encodeURIComponent(r.name)}`} className="mono st-link">
-              {r.name}
+            <Link
+              href={`/streams/${encodeURIComponent(r.name)}`}
+              className={r.title === undefined ? 'mono st-link' : 'st-link'}
+            >
+              <StreamTitle name={r.name} title={r.title} />
             </Link>
             {r.kind === 'runtime' && <span className="badge">Runtime</span>}
           </div>
           {r.template !== undefined && <div className="st-sub text-secondary mono">{r.template}</div>}
+          <TagChips tags={r.tags} max={TAGS_SHOWN} />
         </td>
         <td className="st-state">
           <span className="st-lamps">
@@ -174,7 +181,13 @@ const Row = memo(
           {r.status !== undefined && (
             <span className="st-input-line">
               <InputDots status={r.status} failed={r.failed ?? []} compact />
-              <InputSwitchMenu name={r.name} read={{ status: r.status, at: switchAt }} timeouts={null} compact />
+              <InputSwitchMenu
+                name={r.name}
+                read={{ status: r.status, at: switchAt }}
+                timeouts={null}
+                failed={r.failed ?? []}
+                compact
+              />
             </span>
           )}
           <IngestRate status={r.status} measuring={r.measuring} />
@@ -239,8 +252,10 @@ function SortHeader({
 
 /**
  * The Streams list (R-CN13): configured and runtime streams in one table,
- * filtered by text (name, template, served names), state and kind, and
- * sorted by name, state or viewers. A filter change says the new count
+ * filtered by text (name, title, tags, template, served names; accents and
+ * case do not matter), state, kind and tags, and sorted by name, state or
+ * viewers. The tags are in the address (?tag=a&tag=b), so a link, Back and
+ * a stream's own tags open the list filtered; a stream passes with every one. A filter change says the new count
  * through the console's polite region. Each row shows the stream's
  * thumbnail (RowThumb: only rows on screen read theirs), its template,
  * state with Exhausted or Degraded and its uptime, protocols (with the
@@ -276,16 +291,33 @@ export function StreamTable({
   const [text, setText] = useState('');
   const [state, setState] = useState<StateFilter>('');
   const [kind, setKind] = useState<KindFilter>('');
+  const [params, setParams] = useSearchParams();
+  const tags = useMemo(() => tagsIn(params), [params]);
+  const setTags = (next: string[]) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        n.delete(TAG_PARAM);
+        for (const t of next) n.append(TAG_PARAM, t);
+        return n;
+      },
+      { replace: true },
+    );
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>();
   const [deleting, setDeleting] = useState<string | null>(null);
-  const q = useDeferredValue(text.trim().toLowerCase());
+  const q = useDeferredValue(fold(text.trim()));
   const now = useNow(60_000);
 
   const indexed = useMemo(() => rows.map((r) => ({ r, hay: haystack(r) })), [rows]);
   const shown = useMemo(() => {
     const out: StreamRow[] = [];
     for (const { r, hay } of indexed) {
-      if ((q === '' || hay.includes(q)) && matchesState(state, r.state) && (kind === '' || r.kind === kind))
+      if (
+        (q === '' || hay.includes(q)) &&
+        matchesState(state, r.state) &&
+        (kind === '' || r.kind === kind) &&
+        tags.every((t) => r.tags?.includes(t) === true)
+      )
         out.push(r);
     }
     if (sort !== undefined) {
@@ -294,7 +326,7 @@ export function StreamTable({
       out.sort((a, b) => sign * by(a, b));
     }
     return out;
-  }, [indexed, q, state, kind, sort]);
+  }, [indexed, q, state, kind, tags, sort]);
 
   const count = countText(shown.length, rows.length);
   const countRef = useRef(count);
@@ -302,7 +334,7 @@ export function StreamTable({
   // The count is said when the filter changes, not on a refresh and not on
   // mount: the effect compares the filter with the one last said, so
   // StrictMode's second run of the mount effect says nothing either.
-  const filterKey = `${q}\n${state}\n${kind}`;
+  const filterKey = [q, state, kind, ...tags].join('\n');
   const saidFor = useRef(filterKey);
   useEffect(() => {
     if (saidFor.current === filterKey) return;
@@ -316,11 +348,12 @@ export function StreamTable({
     [],
   );
   const onDelete = useCallback((name: string) => setDeleting(name), []);
-  const filtered = q !== '' || state !== '' || kind !== '';
+  const filtered = q !== '' || state !== '' || kind !== '' || tags.length > 0;
   const clear = () => {
     setText('');
     setState('');
     setKind('');
+    if (tags.length > 0) setTags([]);
   };
 
   const cols = can.write ? 8 : 7;
@@ -342,7 +375,7 @@ export function StreamTable({
         type="search"
         className="input toolbar-search"
         aria-label="Filter streams"
-        placeholder="Name, template or served name"
+        placeholder="Name, title, tag or template"
         autoComplete="off"
         spellCheck={false}
         value={text}
@@ -368,6 +401,7 @@ export function StreamTable({
           ))}
         </select>
       </label>
+      <TagFilter rows={rows} chosen={tags} onChange={setTags} />
       {onView !== undefined && (
         <Segmented label="View" options={VIEW_OPTIONS} value={view} onChange={onView} className="toolbar-view" />
       )}

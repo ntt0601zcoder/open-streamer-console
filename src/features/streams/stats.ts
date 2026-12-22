@@ -23,7 +23,7 @@ export function ladderOf(st: Status | undefined): readonly RenditionStat[] {
   return hasStats(st) ? (st.renditions ?? []) : [];
 }
 
-/** Whether st carries pinned_input, so the server takes a manual input switch. */
+/** Whether st carries pinned_input: a v2.0.1 server's, which takes a manual input switch, a restart and a switched-off push target. */
 export function canSwitch(st: Status | undefined): boolean {
   return typeof st?.pinned_input === 'number';
 }
@@ -176,6 +176,11 @@ export const INPUT_STATE_WORD: Record<InputState, string> = {
   backoff: 'Retrying',
   idle: 'Idle',
 };
+
+/** The word of an input: Failed for an idle one that failed (health.ts's failedOf), else its state's. */
+export function inputWord(state: InputState, failed: boolean): string {
+  return state === 'idle' && failed ? 'Failed' : INPUT_STATE_WORD[state];
+}
 
 /** The lamp tone of each input state (R-CN15): program feeds the stream, tally failed, off not open. */
 export const INPUT_STATE_TONE: Record<InputState, 'program' | 'standby' | 'tally' | 'off'> = {
