@@ -10,6 +10,7 @@ import {
   type Status,
   type StatusList,
   type Stream,
+  type StreamList,
 } from './contract';
 import { useFeedState } from './freshness';
 import type { paths } from './schema';
@@ -169,9 +170,8 @@ function useVersioned<T>(
   });
 }
 
-export type StreamList = Got<'/api/v1/streams'>;
-/** Stream, Status, StatusList and SessionList carry server v2.0.1's fields (contract.ts); a v2.0.0 answer fits them too. */
-export type { SessionList, Status, StatusList, Stream };
+/** Stream, StreamList, Status, StatusList and SessionList carry server v2.0.1's fields (contract.ts); a v2.0.0 answer fits them too. */
+export type { SessionList, Status, StatusList, Stream, StreamList };
 export type DvrInfo = Got<'/api/v1/streams/{name}/dvr'>;
 export type AssetList = Got<'/api/v1/assets'>;
 export type VodMounts = Got<'/api/v1/vod'>;
