@@ -143,7 +143,7 @@ const get = (o: unknown, k: string): unknown =>
  * The lines of the keys that this console does not know, of the object at
  * path: that each came, went or changed. Its value is not said, since
  * nothing here knows what it holds; the document below shows it as the
- * server does.
+ * server sent it, or as it was typed in the JSON.
  */
 function unknownLines(path: ObjectPath, b: unknown, a: unknown, prefix = ''): string[] {
   const was = unknownKeys(b, path) ?? {};

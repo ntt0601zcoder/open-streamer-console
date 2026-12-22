@@ -128,6 +128,23 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [{ label: 'hd', copy: true }] });
   });
 
+  it('Copy on, and the watermark Off, clear what their block sets, an unknown key included, and the review says so', async () => {
+    const { srv, u } = await openOwn({
+      renditions: [{ ...hd, zz: 1 } as Rung],
+      audio: { bitrate_kbps: 96, zz: 1 } as object,
+      watermark: { text: 'a', zz: 1 } as object,
+    });
+    await u.click(within(rung(1)).getByText(/^hd · auto×1080/));
+    await u.click(within(rung(1)).getByRole('checkbox', { name: 'Copy of the source (no encode)' }));
+    await u.click(screen.getByRole('checkbox', { name: "Copy the source's audio" }));
+    await u.click(within(region('Watermark')).getByRole('radio', { name: 'Off' }));
+    const r = await saveAndConfirm(u);
+    for (const line of ['Rendition 1: zz: removed', 'transcode.audio.zz: removed', 'transcode.watermark.zz: removed'])
+      expect(r).toHaveTextContent(line);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [{ label: 'hd', copy: true }], audio: { copy: true } });
+  });
+
   it('Move up/down reorders; Remove the last with a template writes renditions: []', async () => {
     const raw: Stream = { name: 'cam1', template: 'cams', inputs: [{ url: 'x' }], transcode: { renditions: [hd, sd] } };
     const { srv, u } = await openEditor({ raw, resolved: raw });

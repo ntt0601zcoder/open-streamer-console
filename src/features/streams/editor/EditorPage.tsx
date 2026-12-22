@@ -175,7 +175,7 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
                   </p>
                 ) : (
                   <>
-                    <UnknownKeys of="stream" keys={model.unknown}>
+                    <UnknownKeys of="stream" keys={model.unknown} given={model.unknownInherited}>
                       <Button onClick={model.toJson}>
                         {model.unknown.length === 1 ? 'Edit it as JSON' : 'Edit them as JSON'}
                       </Button>
