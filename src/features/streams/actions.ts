@@ -112,6 +112,19 @@ export async function kickPublisher(name: string, client: QueryClient = queryCli
   return n;
 }
 
+/**
+ * POST /restart: the server ends name's running generation and builds it
+ * again. It answers before the stream is up, so what it answers is not
+ * kept; the states are read again, after a refusal too.
+ */
+export async function restartStream(name: string, client: QueryClient = queryClient): Promise<void> {
+  try {
+    await api(`${streamPath(name)}/restart`, { method: 'POST' });
+  } finally {
+    void refreshStream(name, client);
+  }
+}
+
 /** DELETE name with If-Match. */
 export async function deleteStream(
   name: string,

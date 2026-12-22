@@ -69,6 +69,16 @@ describe('InputSwitchMenu', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('an idle input that failed says so in its item', async () => {
+    await signInAs('editor');
+    const st = two({
+      input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 4500 }), inputStat(1, { state: 'idle' })],
+    });
+    renderUi(<InputSwitchMenu name="cam1" read={{ status: st, at: 1 }} timeouts={[]} failed={[1]} />);
+    await userEvent.click(toggle());
+    expect(screen.getByRole('button', { name: 'Input 2 Failed' })).toBeInTheDocument();
+  });
+
   it('a viewer sees none', async () => {
     await signInAs('viewer');
     renderUi(menu(two()));

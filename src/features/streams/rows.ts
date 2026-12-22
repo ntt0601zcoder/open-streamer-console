@@ -2,6 +2,7 @@ import type { Status, StreamList } from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { type OutputName, servedOutputs } from '../play/urls';
 import { failedOf, type Health, healthOf, type InputMemo } from './health';
+import { labelsOf } from './labels';
 import { hasStats, measuring } from './stats';
 
 /**
@@ -15,6 +16,9 @@ export interface StreamRow {
   kind: 'configured' | 'runtime';
   disabled: boolean;
   template?: string;
+  /** Its document's title and tags (server v2.0.1), redacted; absent without one. */
+  title?: string;
+  tags?: readonly string[];
   state: Status['state'] | 'disabled';
   /** The input in use, redacted; absent when none is. */
   activeInput?: string;
@@ -149,7 +153,8 @@ export function buildRows(
     const name = s.name ?? '';
     if (name === '' || seen.has(name)) continue;
     seen.add(name);
-    rows.push(fromStatus(base(name, 'configured', s.disabled === true, s.template), byName.get(name), note, at));
+    const row = { ...base(name, 'configured', s.disabled === true, s.template), ...labelsOf(s) };
+    rows.push(fromStatus(row, byName.get(name), note, at));
   }
   for (const r of list.runtime) {
     if (seen.has(r.name)) continue;

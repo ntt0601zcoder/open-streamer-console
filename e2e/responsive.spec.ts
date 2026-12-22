@@ -12,6 +12,7 @@ import {
   need,
   type OtherEditor,
   serveFeed,
+  serveLabels,
   servePolicies,
   serveSwitchable,
   serveWebhooks,
@@ -84,6 +85,27 @@ const PAGES: {
     path: () => `/streams/${streams.open()}`,
     open: (p) => p.getByText('Documents: as written and as it runs').click(),
     ready: (p) => p.locator('.sd-docs .unit-table'),
+  },
+  {
+    // A title, sixteen tags and the tag filter's panel (server v2.0.1).
+    name: 'the stream list with titles and tags, the tag filter open',
+    path: () => `/streams?tag=HD`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Tags: 1' }).click(),
+    ready: (p) => p.getByRole('checkbox', { name: /^thể thao/ }),
+  },
+  {
+    name: 'the stream grid with titles and tags',
+    path: () => '/streams?view=grid&tag=HD',
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.locator('.stream-card .st-tags'),
+  },
+  {
+    // The title, the description, the tags, the push destinations' switches and the sessions' countries.
+    name: 'a stream page with every label, push destination and country',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first(),
   },
   {
     name: 'the editor',
@@ -371,7 +393,14 @@ for (const size of WIDTHS) {
 }
 
 /** The dialogs a phone opens: each fits the screen, and nothing in it scrolls sideways but a diff or a table. */
-const DIALOGS: { name: string; path: () => string; open: (p: Page) => Promise<void>; dialog: string | RegExp }[] = [
+const DIALOGS: {
+  name: string;
+  path: () => string;
+  /** Routes set up before the page is opened. */
+  before?: (p: Page) => Promise<void>;
+  open: (p: Page) => Promise<void>;
+  dialog: string | RegExp;
+}[] = [
   {
     name: 'Settings',
     path: () => '/',
@@ -405,6 +434,21 @@ const DIALOGS: { name: string; path: () => string; open: (p: Page) => Promise<vo
     },
     dialog: 'Review the save',
   },
+  {
+    name: 'the question that restarts a stream',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Restart', exact: true }).click(),
+    dialog: /^Restart /,
+  },
+  {
+    // A target whose name and URL are long.
+    name: 'the question that switches a push target off',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first().click(),
+    dialog: /^Switch off /,
+  },
 ];
 
 test.describe('375 px dialogs', () => {
@@ -412,6 +456,7 @@ test.describe('375 px dialogs', () => {
 
   for (const d of DIALOGS) {
     test(`${d.name} fits the screen`, async ({ page }) => {
+      await d.before?.(page);
       await go(page, d.path());
       await d.open(page);
       const dialog = page.getByRole('dialog', { name: d.dialog });

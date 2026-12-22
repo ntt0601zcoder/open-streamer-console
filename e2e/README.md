@@ -50,10 +50,10 @@ there; the `e2e-ladder` job runs them and nothing else, with the server's
 transcoder (`OSC_E2E_TRANSCODER_BIN`, built by the `transcoder` job) on CPU
 encoders, and `OSC_E2E_NO_SKIP=1` fails it when a test skips. Of these, only
 the tests tagged `@gpu` never run in CI: run them locally with
-`OSV2_TRANSCODER`, on a host with an NVIDIA GPU. The `e2e-older-server` job runs project `main`
-against server v2.0.0, where the specs that need v2.0.1 skip and
-`older-server.spec` runs. The server's console smoke test (Task 21) sets the env
-contract itself, in embedded mode.
+`OSV2_TRANSCODER`, on a host with an NVIDIA GPU. The `e2e-older-server` job
+runs project `main` against server v2.0.0, where the specs that need v2.0.1
+skip and `older-server.spec` runs. The server's console smoke test (Task 21)
+sets the env contract itself, in embedded mode.
 
 No trace, video or screenshot is kept, and CI uploads no report: they would
 hold the test passwords and tokens. `test-results/` may hold Playwright's
@@ -129,7 +129,7 @@ mount name of the harness is assumed), and find config lines by their text.
 | `OSC_E2E_EVENTS_STREAM`                                                                                                   | `events.spec` only: open; edited to raise `stream.updated`                                                                                                                                                                                                                                       |
 | `OSC_E2E_CONFIG_TEMPLATE`, `OSC_E2E_CONFIG_STREAM`                                                                        | `config.spec` only: a template whose entry in the config file has the lines `hls: true` and `dash: true` or `dash: false` under its `outputs` (in any order, without comments on them), and a stream inheriting its outputs                                                                      |
 | `OSC_E2E_RUNTIME_STREAM`                                                                                                  | optional, read only                                                                                                                                                                                                                                                                              |
-| `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec`, `input-switch.spec`, `policies.spec` and the v2.0.1 pages of `responsive.spec` and `a11y.spec` skip                                                                                              |
+| `OSC_E2E_V201`                                                                                                            | optional: `1` on a v2.0.1 server that holds the fixtures below; without it `stream-stats.spec`, `input-switch.spec`, `stream-labels.spec`, `policies.spec` and the v2.0.1 pages of `responsive.spec` and `a11y.spec` skip                                                                        |
 | `OSC_E2E_SWITCH_STREAM`                                                                                                   | with `OSC_E2E_V201`: open, `hls` on, exactly two inputs that both deliver H.264 and AAC; `input-switch.spec` alone switches it, and adds and removes a third input                                                                                                                               |
 | `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which holds exactly the two rules `deny_ips: ["127.0.0.0/8", "::1/128"]` (the browser plays from loopback, and `policies.spec` checks the list); read by `policies.spec` alone, and no other stream or template names the policy    |
 | `OSC_E2E_REQTOKEN_STREAM`, `OSC_E2E_REQUIRE_POLICY`                                                                       | with `OSC_E2E_V201`: a stream without `play_auth` and its playback policy, which requires a token and has no secret of its own; `policies.spec` alone plays it                                                                                                                                   |
@@ -176,6 +176,12 @@ What the server must hold, besides the variables:
   fails back to a short looped file: each pass of the file restarts the
   10 s that an input above the active one must read. Every other spec only
   reads the stream, on either input.
+- **Titles, tags, push switches and Restart** (`stream-labels.spec`): the
+  title, the tags, a push destination's switch and Restart, each on a stream of
+  its own (`osc-set-…`). The destinations are on port 9, where nothing listens.
+  The harness has no GeoIP database, so no session has a country here:
+  `SessionTable.test.tsx` checks the column and the filter, and `a11y.spec` and
+  `responsive.spec` lay them out from served answers (`serveLabels`).
 - **The policy streams**: `policies.spec` alone plays `OSC_E2E_POLICY_STREAM`
   and `OSC_E2E_REQTOKEN_STREAM`, one test at a time, so the deny policy's
   refusal counts move only when a test there makes them. It writes only

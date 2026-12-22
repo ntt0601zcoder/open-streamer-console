@@ -436,6 +436,27 @@ A v2.0.1 server gives the console more to show and to do:
   stream key is shown, and a name then keeps each key with its destination.
 - **Codec-aware playback.** The player offers only what this browser decodes,
   and names the codec when nothing plays.
+- **Titles, descriptions and tags.** The list, the grid and the stream page
+  show a stream's title with its name beside it; the name stays the identifier,
+  in every address and question. The search finds the name, the title, the tags
+  and the template, with or without accents. **Tags** filters the list to the
+  streams with every ticked tag and keeps them in the address (`?tag=a&tag=b`);
+  a tag on the stream page opens the list filtered by it.
+- **Restart.** An editor ends a stream's run and starts it again with the same
+  configuration, after a question that says what viewers notice.
+- **Push destinations.** The stream page's Now card lists them by name, with their
+  state. An editor switches one off, and on again, after a question; its URL
+  and key stay in the config, and no viewer and no other one is
+  touched. When they come from a template, the question says that the stream
+  then writes its own outputs.
+- **Countries.** With `sessions.geoip_db` set, Sessions and Events name the
+  country of each viewer's address. The filter works on the sessions listed,
+  the first 1000.
+- **Failed inputs.** The server does not retry a failed input while another
+  plays by hand or above it, and calls it idle. The console shows it as failed,
+  with the reason, until it sees it deliver again. A console opened after the
+  input recovered cannot know that it did: it shows it as failed until it is in
+  use or on standby, or until the stream starts a new run.
 
 With a v2.0.0 server these parts stay hidden.
 

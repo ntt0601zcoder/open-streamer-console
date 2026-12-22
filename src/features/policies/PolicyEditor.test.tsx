@@ -455,10 +455,25 @@ describe('PolicyEditor', () => {
     expect(within(summary()).queryByRole('button')).toBeNull();
     expect(box('Allowed addresses')).not.toHaveAttribute('aria-invalid', 'true');
     expect(summary()).toHaveTextContent(
-      'The config has entries the server left out at its last load. Fix them in Config, then save again.',
+      'The config has errors outside this policy. Fix them in Config, then save again.',
     );
     expect(within(summary()).getByRole('link', { name: 'Config' })).toHaveAttribute('href', '/config');
     expect(box('Name')).toHaveValue('mine');
+    // The next Save starts anew: what it finds is on this page, and nothing sends to Config.
+    await userEvent.type(box('Allowed addresses'), 'x');
+    await press('Save');
+    expect(within(summary()).getByRole('button')).toHaveTextContent('Allowed addresses');
+    expect(summary()).not.toHaveTextContent('outside this policy');
+    expect(within(summary()).queryByRole('link', { name: 'Config' })).toBeNull();
+  });
+
+  it('a 422 about a GeoIP file that cannot be opened sends to Config too', async () => {
+    await refusedWith(
+      refusal(422, 'invalid_config', 'the config is invalid', ['sessions.geoip_db: the file cannot be opened']),
+    );
+    expect(summary()).toHaveTextContent(
+      'The config has errors outside this policy. Fix them in Config, then save again.',
+    );
   });
 
   it('a 413 says to shorten the lists', async () => {

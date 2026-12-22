@@ -6,6 +6,7 @@ import { POLL_MS, SAFETY_POLL_MS } from '../api/queries';
 import { signOut } from '../api/session';
 import { recordsDvr } from '../features/play/dvrWindow';
 import { forgetInputMemos, useInputMemos } from '../features/streams/health';
+import { tagsIn } from '../features/streams/labels';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { fakeServer, RAW, RESOLVED } from '../test/streamServer';
@@ -124,6 +125,109 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     expect(await screen.findByText('Runtime', { selector: '.badge' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Make permanent' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Kick publisher' })).toBeNull();
+  });
+
+  it('a title shows with the name beside it, the description with its line breaks, and each tag links to the list', async () => {
+    await signInAs('viewer');
+    const labels = {
+      title: 'Kênh Bóng Đá',
+      description: 'Sân <b>Mỹ Đình</b>\nrtmp://u:secret@h/a',
+      tags: ['thể thao', 'HD'],
+    };
+    fakeServer({ raw: { ...RAW, ...labels } });
+    renderUi(<StreamDetail name="cam1" />);
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Kênh Bóng Đá cam1' });
+    expect(within(h1).getByText('cam1')).toHaveClass('mono');
+    // Text, never markup, and redacted.
+    const text = document.querySelector('.sd-description p');
+    expect(text?.textContent).toBe('Sân <b>Mỹ Đình</b>\nrtmp://xxxxx@h/a');
+    expect(screen.queryByRole('button', { name: 'Show the whole description' })).toBeNull();
+    const tags = within(screen.getByRole('list', { name: 'Tags' })).getAllByRole('link');
+    expect(tags.map((a) => a.textContent)).toEqual(['thể thao', 'HD']);
+    expect(tagsIn(new URLSearchParams(tags[0]?.getAttribute('href')?.split('?')[1]))).toEqual(['thể thao']);
+  });
+
+  it('without them the header is the name, as before', async () => {
+    await signInAs('viewer');
+    fakeServer();
+    renderUi(<StreamDetail name="cam1" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'cam1' })).toHaveClass('font-monospace');
+    expect(document.querySelector('.sd-description')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Tags' })).toBeNull();
+  });
+
+  it('a long description is folded until asked for', async () => {
+    await signInAs('viewer');
+    fakeServer({ raw: { ...RAW, description: 'một\nhai\nba\nbốn\nnăm' } });
+    renderUi(<StreamDetail name="cam1" />);
+    const more = await screen.findByRole('button', { name: 'Show the whole description' });
+    const text = document.querySelector('.sd-description p');
+    expect(text).toHaveAttribute('data-folded');
+    await userEvent.click(more);
+    expect(text).not.toHaveAttribute('data-folded');
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('Restart: for an editor of a stream that is not disabled, a runtime one too, on a v2.0.1 server only', async () => {
+    const button = () => screen.queryByRole('button', { name: 'Restart' });
+    const open = async (role: 'editor' | 'viewer', o: Parameters<typeof fakeServer>[0]) => {
+      await signInAs(role);
+      const srv = fakeServer(o);
+      const ui = renderUi(<StreamDetail name={o?.raw === null ? 'cams-c1' : 'cam1'} />);
+      expect(await screen.findByRole('region', { name: 'Now' })).toHaveTextContent('Input 1 of 1');
+      return { srv, ...ui };
+    };
+    const now = statsStatus('cam1');
+    let ui = await open('editor', { status: now });
+    expect(button()).toBeInTheDocument();
+    ui.unmount();
+    ui = await open('viewer', { status: now });
+    expect(button()).toBeNull();
+    ui.unmount();
+    ui = await open('editor', { raw: { ...RAW, disabled: true }, status: now });
+    expect(button()).toBeNull();
+    ui.unmount();
+    // Its status has no pinned_input: a v2.0.0 server, which has no such route.
+    ui = await open('editor', { status: status('cam1') });
+    expect(button()).toBeNull();
+    ui.unmount();
+    await open('editor', {
+      raw: null,
+      resolved: runtimeResolved,
+      status: statsStatus('cams-c1', { runtime: true, template: 'cams' }),
+    });
+    expect(button()).toBeInTheDocument();
+  });
+
+  it('the push targets show on the Now card of a v2.0.1 server, with a switch where there is a record to edit', async () => {
+    const push = { push: [{ url: 'rtmp://h/a/ab' }] };
+    const card = async () => {
+      const now = await screen.findByRole('region', { name: 'Now' });
+      await waitFor(() => expect(now).toHaveTextContent('Input 1 of 1'));
+      return within(now);
+    };
+    await signInAs('editor');
+    fakeServer({
+      raw: { ...RAW, outputs: push },
+      resolved: { ...RESOLVED, outputs: push },
+      status: statsStatus('cam1'),
+    });
+    let ui = renderUi(<StreamDetail name="cam1" />);
+    expect((await card()).getByRole('checkbox', { name: 'Push 1' })).toBeChecked();
+    ui.unmount();
+    fakeServer({ raw: { ...RAW, outputs: push }, resolved: { ...RESOLVED, outputs: push } });
+    ui = renderUi(<StreamDetail name="cam1" />);
+    expect((await card()).queryByRole('list', { name: 'Push destinations' })).toBeNull();
+    ui.unmount();
+    fakeServer({
+      raw: null,
+      resolved: { ...runtimeResolved, outputs: push },
+      status: statsStatus('cams-c1', { runtime: true, template: 'cams' }),
+    });
+    renderUi(<StreamDetail name="cams-c1" />);
+    const now = await card();
+    expect(now.getByRole('list', { name: 'Push destinations' })).toHaveTextContent('Push 1');
+    expect(now.queryByRole('checkbox')).toBeNull();
   });
 
   it('an editor gets a link to the template in Config', async () => {

@@ -30,7 +30,7 @@ import {
   useVodMounts,
   useWebhooks,
 } from './queries';
-import { refreshSession, signOut } from './session';
+import { currentSession, refreshSession, signOut } from './session';
 
 const wrapper = ({ children }: { children: ReactNode }) =>
   createElement(QueryClientProvider, { client: queryClient }, children);
@@ -329,6 +329,69 @@ describe('queries', () => {
         await invalidate(['policies']);
       });
       await waitFor(() => expect(result.current).toBe(false));
+    });
+
+    it('a role change keeps the answer: no v2.0.1 control flashes, and nothing is asked again', async () => {
+      await signInForTest();
+      let role = 'editor';
+      const { calls } = mockFetch((url) => (url.endsWith('/me') ? json(200, { ...ME, role }) : plain404()));
+      const seen: boolean[] = [];
+      const { result } = renderHook(
+        () => {
+          const v = useV201();
+          seen.push(v);
+          return v;
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toBe(false));
+      seen.length = 0;
+      role = 'viewer';
+      await act(async () => {
+        await refreshSession();
+      });
+      expect(currentSession()?.role).toBe('viewer');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(result.current).toBe(false);
+      expect(seen).not.toContain(true);
+      expect(calls.filter((c) => c.url.endsWith('/policies'))).toHaveLength(1);
+    });
+
+    it("the older version's 404 that answers after the upgrade says nothing of the new one", async () => {
+      await signInForTest();
+      let version = ME.version;
+      let answer = () => {};
+      const held = new Promise<void>((r) => {
+        answer = r;
+      });
+      let asked = 0;
+      mockFetch(async (url) => {
+        if (url.endsWith('/me')) return json(200, { ...ME, version });
+        if (++asked > 1) return json(200, { policies: [] });
+        await held;
+        return plain404();
+      });
+      const seen: boolean[] = [];
+      const { result } = renderHook(
+        () => {
+          const v = useV201();
+          seen.push(v);
+          return { v, list: usePolicies() };
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(asked).toBe(1));
+      version = '2.0.1';
+      // The new version alone makes the read stale: no event asks for it here.
+      await act(async () => {
+        await refreshSession();
+        answer();
+        await held;
+      });
+      await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+      expect(result.current.v).toBe(true);
+      expect(seen).not.toContain(false);
+      expect(asked).toBe(2);
     });
 
     it.each(['the 404', 'the version'])(

@@ -65,7 +65,7 @@ describe('reasonWords', () => {
 });
 
 describe('the fixed texts', () => {
-  it('REASON_TEXT words every refusal reason, and held and unknown_policy', () => {
+  it('REASON_TEXT words every refusal reason, held, unknown_policy and the player limits', () => {
     expect(REASON_TEXT).toEqual({
       ip_denied: 'Address denied',
       ip_not_allowed: 'Address not allowed',
@@ -80,6 +80,9 @@ describe('the fixed texts', () => {
       expired: 'Token expired',
       held: 'Kicked a moment ago',
       unknown_policy: 'Unknown policy',
+      address_limit: 'Too many players from its address',
+      stream_limit: 'Too many players on the stream',
+      server_limit: 'Too many players on the server',
     });
     for (const r of REFUSAL_REASONS) expect(REASON_TEXT[r]).toBeTruthy();
   });
