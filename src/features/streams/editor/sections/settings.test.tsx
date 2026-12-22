@@ -267,6 +267,26 @@ describe('the settings of server v2.0.1', { timeout: 30_000 }, () => {
     expect(within(card('Push destinations')).queryByText(note)).toBeNull();
   });
 
+  it('two pairs of pushes that show alike get a note each', async () => {
+    const [a, b] = ['rtmp://a.example/live/abxxxxx', 'rtmp://b.example/live/cdxxxxx'];
+    await openOwn({ outputs: { hls: true, push: [{ url: a }, { url: b }, { url: a }, { url: b }] } });
+    const push = within(card('Push destinations'));
+    expect(push.getByText(/^Push 1 and Push 3 show the same URL/)).toBeInTheDocument();
+    expect(push.getByText(/^Push 2 and Push 4 show the same URL/)).toBeInTheDocument();
+    expect(push.getAllByText(/show the same URL, since/)).toHaveLength(2);
+  });
+
+  it('a comma or a plus sign in a decimal field: the message says how to write it', async () => {
+    const { u } = await openOwn({ transcode: { renditions: [HD, SD], watermark: { text: 'x' } } });
+    await u.type(box('Gain (dB)'), '+3');
+    await u.type(box('Margin from the side (%)'), '2,5');
+    await u.click(save());
+    expect(box('Gain (dB)')).toHaveAccessibleDescription(/with a decimal point and no \+ sign, such as -2\.5\./);
+    expect(box('Margin from the side (%)')).toHaveAccessibleDescription(
+      /with a decimal point, such as 2\.5, or empty\./,
+    );
+  });
+
   it('an older server gets none of these controls, and none of their keys', async () => {
     const { srv, u } = await openOwn(
       {

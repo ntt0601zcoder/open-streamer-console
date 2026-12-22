@@ -294,10 +294,17 @@ describe('push targets whose URLs show alike', () => {
   const A = { url: u, name: 'a' };
   const B = { url: u, name: 'b' };
 
-  it('lookAlikes: the ones a name does not tell apart', () => {
-    expect(lookAlikes([{ url: u }, { url: 'rtmp://h/live/cdxxxxx' }, { url: u }])).toEqual([0, 2]);
-    expect(lookAlikes([A, { url: u }])).toEqual([1]);
-    expect(lookAlikes([A, A])).toEqual([0, 1]);
+  it('lookAlikes: the ones a name does not tell apart, one group per URL', () => {
+    const v = 'rtmp://h/live/cdxxxxx';
+    expect(lookAlikes([{ url: u }, { url: v }, { url: u }])).toEqual([[0, 2]]);
+    expect(lookAlikes([{ url: u }, { url: v }, { url: u }, { url: v }])).toEqual([
+      [0, 2],
+      [1, 3],
+    ]);
+    // One without a name is told apart by the other's.
+    expect(lookAlikes([A, { url: u }])).toEqual([]);
+    expect(lookAlikes([A, { url: u }, { url: v }, { url: v }])).toEqual([[2, 3]]);
+    expect(lookAlikes([A, A])).toEqual([[0, 1]]);
     expect(lookAlikes([A, B])).toEqual([]);
     expect(lookAlikes([{ url: 'rtmp://h/open' }, { url: 'rtmp://h/open' }])).toEqual([]);
   });
@@ -453,5 +460,29 @@ describe('the review', () => {
     expect(
       lines(before, push({ url: u }, { url: 'rtmp://h/b' }, { url: 'rtmp://h/c', name: 'c', disabled: true })),
     ).toEqual([expect.stringMatching(/^Push 3 \(c\) added, switched off: rtmp:\/\/h\//)]);
+  });
+
+  it('two unnamed pushes that show alike pair in order, as the server reads them: switched, not moved', () => {
+    const u = 'rtmp://h/live/abxxxxx';
+    const push = (...p: { url: string; name?: string; disabled?: boolean }[]) =>
+      ({ ...one, outputs: { hls: true, push: p } }) as Stream;
+    const on = { url: u };
+    const off = { url: u, disabled: true };
+    const other = { url: 'rtmp://h/b' };
+    const swapped = ['Push 1: switched off', 'Push 2: switched on'];
+    expect(lines(push(on, off), push(off, on))).toEqual(swapped);
+    expect(effects(push(on, off), push(off, on))[1]).toBe('Pushes start or stop.');
+    // In order among themselves, wherever another push goes.
+    expect(lines(push(on, off, other), push(other, off, on))).toEqual([
+      'Push 3 moved to 1',
+      'Push 1 moved to 2',
+      'Push 2: switched off',
+      'Push 2 moved to 3',
+      'Push 3: switched on',
+    ]);
+    // One of them gone: the one that is left as it was is the one kept.
+    expect(lines(push(on, off), push(off))).toEqual([expect.stringMatching(/^Push 1 removed: /), 'Push 2 moved to 1']);
+    // Nothing turns when one is on, one is off, and another push is named.
+    expect(effects(push(on, off, other), push(on, off, { ...other, name: 'b' }))[1]).toBe(PUSH_KEPT_LINE);
   });
 });

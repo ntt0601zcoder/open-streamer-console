@@ -14,6 +14,8 @@ export const MIN_WINDOW = 3;
 export const MAX_WINDOW = 60;
 /** The most seconds segment_sec times window_segments may make: the segments are kept in memory. */
 export const MAX_LIVE_SEC = 300;
+/** What the card and the editor say while no output cuts segments. */
+export const LIVE_OFF = 'HLS and DASH are off, and no other output has segments.';
 
 const orDefault = (n: unknown, dflt: number) => (typeof n === 'number' && n !== 0 ? n : dflt);
 

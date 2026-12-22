@@ -4,6 +4,7 @@ import {
   DEFAULT_SEGMENT_SEC,
   DEFAULT_WINDOW,
   keyframeEvery,
+  LIVE_OFF,
   liveOf,
   MAX_LIVE_SEC,
   playlistText,
@@ -14,8 +15,6 @@ import { AfterSave, UnitHead } from '../UnitHead';
 import { errAt, GroupError, SectionCard, TextField } from './controls';
 
 const EMPTY: LiveDraft = { segment: '', window: '' };
-
-export const LIVE_OFF = 'HLS and DASH are off, and no other output has segments.';
 
 /** The block the draft makes, or null while a field holds what is no whole number. */
 function typed(d: LiveDraft): Required<LiveSegments> | null {

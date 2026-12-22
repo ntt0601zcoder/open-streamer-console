@@ -11,6 +11,7 @@ import {
   INPUT_COLUMNS,
   INPUT_LIVE_COLUMNS,
   type LiveFacts,
+  matchPushes,
   PUSH_COLUMNS,
   RUNG_COLUMNS,
   RUNG_V201_COLUMNS,
@@ -500,6 +501,27 @@ describe('viewOf', () => {
     const v = viewOf('push', s, live, EP);
     expect(col(v, 'state')).toEqual(['Publishing', 'Connecting']);
     expect(col(v, 'connects')).toEqual(['5', '1']);
+  });
+
+  it("a renamed or new push never takes the live state of another one's name", () => {
+    const url = 'rtmp://yt.example/live/abxxxxx';
+    const entry = (name: string, state: string) => ({ id: name, name, target: url, state, connects: 1, failures: 0 });
+    const states = (names: string[], pushes: ReturnType<typeof entry>[]) =>
+      matchPushes(
+        names.map((name) => ({ url, name })),
+        pushes,
+      ).map((r) => [r.name, r.live?.state]);
+    const a = entry('a', 'publishing');
+    const b = entry('b', 'backoff');
+    // Renamed before the status caught up: b keeps its own, and the renamed one takes what is left.
+    expect(states(['c', 'b'], [b, a])).toEqual([
+      ['c', 'publishing'],
+      ['b', 'backoff'],
+    ]);
+    expect(states(['new', 'b'], [b])).toEqual([
+      ['new', undefined],
+      ['b', 'backoff'],
+    ]);
   });
 
   it('outputs: each output on/off with viewers, and a missing listener as a warning', () => {

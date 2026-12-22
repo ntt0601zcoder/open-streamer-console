@@ -491,11 +491,14 @@
   gap: 0.5rem;
   min-width: 0;
   min-height: var(--target);
+  /* The gap stands in for Tabler's indent, which would narrow the text by as much and break a short label. */
+  padding-left: 0;
 }
 
 /* A label may be 63 characters with nowhere to break. */
 .editor-picks .form-check-input {
   flex: none;
+  margin-left: 0;
 }
 
 .editor-picks .form-check-label {

@@ -166,6 +166,40 @@ test('two pushes that show alike take names, and one is switched off with its ke
   await expect(row).toContainText('Switched off');
 });
 
+test('the labels to record are read on one line, on a phone and on a PC', async ({ page, otherEditor }) => {
+  // Disabled, so that a server with no transcoder takes the ladder.
+  await make(otherEditor, {
+    disabled: true,
+    inputs: [{ url: DEAD }],
+    outputs: { hls: true },
+    transcode: {
+      renditions: [
+        { label: '720p', codec: 'h264', height: 720, bitrate_kbps: 2500 },
+        { label: '360p', codec: 'h264', height: 360, bitrate_kbps: 800 },
+      ],
+    },
+    dvr: { retention_hours: 1, renditions: ['720p', '360p'] },
+  });
+  for (const width of [375, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openEditor(page);
+    const picks = card(page, 'Recording (DVR)').locator('.editor-picks .form-check');
+    await expect(picks).toHaveText(['720p', '360p']);
+    for (const pick of await picks.all()) {
+      const { lines, height } = await pick.evaluate((label) => {
+        const text = document.createRange();
+        text.selectNodeContents(label.querySelector('.form-check-label') as Element);
+        return {
+          lines: new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size,
+          height: label.getBoundingClientRect().height,
+        };
+      });
+      expect(lines, `lines of a label at ${width} px`).toBe(1);
+      expect(height, `a target of at least 24 px at ${width} px`).toBeGreaterThanOrEqual(24);
+    }
+  }
+});
+
 test('on a ladder: what is recorded, the gain and the margins apply live, and no B-frames restarts the transcoder', {
   tag: LADDER,
 }, async ({ page, otherEditor }) => {

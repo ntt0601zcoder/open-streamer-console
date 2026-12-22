@@ -12,7 +12,7 @@ const RECORD = [
   { value: 'first', label: 'The first' },
   { value: 'labels', label: 'Choose' },
 ] as const;
-type Record = (typeof RECORD)[number]['value'];
+type Recorded = (typeof RECORD)[number]['value'];
 
 /**
  * Which renditions are recorded (server v2.0.1): all, the first, or the
@@ -36,8 +36,8 @@ function Renditions({
   const labels = rungs.map((r) => r.label).filter((l) => l !== '');
   const chosen = Array.isArray(d.record) ? d.record : [];
   const lost = ladder.known ? chosen.filter((l) => !labels.includes(l)) : chosen;
-  const value: Record = Array.isArray(d.record) ? 'labels' : d.record === 'first' ? 'first' : 'all';
-  const pick = (v: Record) =>
+  const value: Recorded = Array.isArray(d.record) ? 'labels' : d.record === 'first' ? 'first' : 'all';
+  const pick = (v: Recorded) =>
     set(key, (x) => ({ ...x, record: v === 'all' ? '' : v === 'first' ? 'first' : [...labels] }));
   const toggle = (label: string, on: boolean) =>
     set(key, (x) => {

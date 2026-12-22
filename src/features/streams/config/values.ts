@@ -22,7 +22,7 @@ import { OUTPUT_LABEL } from '../rows';
 import { canSwitch, formatKbps, hasStats, INPUT_STATE_WORD, lossText, renditionFigures, trackLine } from '../stats';
 import { LISTENER_REFUSED, listenerGap } from './listeners';
 import type { SectionId } from './sections';
-import { DEFAULT_SEGMENT_SEC, DEFAULT_WINDOW, keyframeEvery, liveOf, playlistText } from './segments';
+import { DEFAULT_SEGMENT_SEC, DEFAULT_WINDOW, keyframeEvery, LIVE_OFF, liveOf, playlistText } from './segments';
 
 /**
  * What the stream page's read-only configuration cards show (ConfigView):
@@ -494,19 +494,21 @@ const pushColumns = (live: LiveFacts) =>
 
 /**
  * The configured pushes beside their status entries. An entry matches a
- * push when its target is the push's redacted URL; among pushes and
- * entries that redact alike, one of the push's name is taken first, else
- * the k-th push takes the k-th entry. An entry that matches no push is
+ * push when its target is the push's redacted URL. Among those that redact
+ * alike every push first takes an entry of its own name; then the pushes
+ * and the entries left are matched in order. An entry that matches no push is
  * listed after them, with its target as the URL.
  */
 export function matchPushes(pushes: readonly Push[], entries: readonly StatusPush[]): PushRow[] {
   const free = [...entries];
-  const rows: PushRow[] = pushes.map((p) => {
-    const alike = (e: StatusPush) => e.target === redactUrl(p.url);
-    const named = free.findIndex((e) => alike(e) && str(e.name) === str(p.name));
-    const at = named >= 0 ? named : free.findIndex(alike);
-    if (at < 0) return { ...p };
-    const [live] = free.splice(at, 1);
+  const take = (p: Push, sameName: boolean): StatusPush | undefined => {
+    const target = redactUrl(p.url);
+    const at = free.findIndex((e) => e.target === target && (!sameName || str(e.name) === str(p.name)));
+    return at < 0 ? undefined : free.splice(at, 1)[0];
+  };
+  const named = pushes.map((p) => take(p, true));
+  const rows: PushRow[] = pushes.map((p, i) => {
+    const live = named[i] ?? take(p, false);
     return live === undefined ? { ...p } : { ...p, live };
   });
   for (const e of free) rows.push({ url: e.target, ...(e.name === undefined ? {} : { name: e.name }), live: e });
@@ -882,7 +884,7 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
           },
         ],
       };
-      if (o.hls !== true && o.dash !== true) view.notes = ['HLS and DASH are off, and no other output has segments.'];
+      if (o.hls !== true && o.dash !== true) view.notes = [LIVE_OFF];
       return view;
     }
 

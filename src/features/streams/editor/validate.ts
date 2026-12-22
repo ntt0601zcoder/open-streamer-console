@@ -73,8 +73,8 @@ export const TEXT = {
   record: 'Choose at least one rendition, or all of them.',
   recordWord: 'all, first, or a list of labels.',
   recordNeeds: 'Set Keep for (hours) above 0 too, or leave this out.',
-  gain: `A number from -${MAX_GAIN} to ${MAX_GAIN}, in steps of 0.1.`,
-  margin: 'A number from 0 to 100, or empty.',
+  gain: `A number from -${MAX_GAIN} to ${MAX_GAIN}, in steps of 0.1, with a decimal point and no + sign, such as -2.5.`,
+  margin: 'A number from 0 to 100 with a decimal point, such as 2.5, or empty.',
   marginCentre: 'The centre takes no margin: clear this, or choose a corner.',
   template: `A template's name follows the stream name rule. ${NAME_RULE}`,
   program: 'A whole number from 0 to 65535.',
@@ -692,17 +692,19 @@ const pushWord = (i: number) => `Push ${i + 1}`;
 const nameThem = 'Give each a name and save, before you move, remove or switch one.';
 
 /**
- * The indexes of the targets that show the same URL as another, since only
- * the start of a key is shown, and whose name does not tell them apart.
+ * The targets that show the same URL, since only the start of a key is
+ * shown, and whose names do not tell them apart: their indexes, one group
+ * per URL. One that is alone without a name is told apart by the others'.
  */
-export function lookAlikes(pushes: readonly { url?: unknown; name?: unknown }[]): number[] {
-  const alike = (a: { url?: unknown }, b: { url?: unknown }) => a.url === b.url;
-  return pushes.flatMap((p, i) => {
-    if (typeof p.url !== 'string' || !p.url.includes(MASK)) return [];
-    const others = pushes.filter((q, j) => j !== i && alike(p, q));
-    const unnamed = (p.name ?? '') === '' || others.some((q) => q.name === p.name);
-    return others.length > 0 && unnamed ? [i] : [];
-  });
+export function lookAlikes(pushes: readonly { url: string; name?: string }[]): number[][] {
+  const urls = new Set(pushes.map((p) => p.url).filter((u) => u.includes(MASK)));
+  return [...urls]
+    .map((url) => {
+      const same = pushes.flatMap((p, i) => (p.url === url ? [i] : []));
+      const nameOf = (i: number) => pushes[i]?.name ?? '';
+      return same.filter((i) => nameOf(i) === '' || same.some((j) => j !== i && nameOf(j) === nameOf(i)));
+    })
+    .filter((group) => group.length > 1);
 }
 
 /**

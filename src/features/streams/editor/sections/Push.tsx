@@ -39,7 +39,7 @@ function liveWords(rows: readonly PushRow[], status: Status | undefined): (strin
 
 const list = (words: readonly string[]) => `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 
-/** The note on targets whose URLs show alike: only a name tells the server whose key each one keeps. */
+/** The note on targets that show one URL: only a name tells the server whose key each one keeps. */
 const alikeText = (rows: readonly number[]) =>
   `${list(rows.map((i) => `Push ${i + 1}`))} show the same URL, since only the start of a key is shown. Give each a name and save, before you remove or switch one: each then keeps its own key.`;
 
@@ -177,7 +177,9 @@ function PushRows({ model, rows, onRemove, onAdd, set, live }: RowsProps & { liv
           })}
         </ol>
       )}
-      {alike.length > 1 && <WarnNote text={alikeText(alike)} />}
+      {alike.map((group) => (
+        <WarnNote key={group[0]} text={alikeText(group)} />
+      ))}
       <p className="field-hint m-0">{v201 ? PUSH_NAMES_HINT : PUSH_HINT}</p>
       <GroupError text={errAt(model, 'outputs.push')} />
       <div>

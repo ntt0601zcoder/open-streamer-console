@@ -103,11 +103,17 @@ const UNIT_TITLE: Record<Unit, string> = {
 
 const LABEL = new Map(FIELD_SPECS.map((s) => [s.path, s.label]));
 
-/** Rows matched: first by equal content, then by each of keys, then by index; the rest added or removed. */
-function matchRows<T>(before: readonly T[], after: readonly T[], ...keys: ((t: T) => string)[]) {
-  const usedB = new Set<number>();
-  const pairs: [number, number][] = [];
-  let left = after.map((_, j) => j);
+/** Rows matched: first the pairs known, then by equal content, by each of keys and by index; the rest added or removed. */
+function matchRows<T>(
+  before: readonly T[],
+  after: readonly T[],
+  keys: readonly ((t: T) => string)[] = [],
+  known: readonly [number, number][] = [],
+) {
+  const usedB = new Set(known.map(([i]) => i));
+  const pairs = [...known];
+  const usedA = new Set(known.map(([, j]) => j));
+  let left = after.map((_, j) => j).filter((j) => !usedA.has(j));
   for (const key of [canonical as (t: T) => string, ...keys])
     left = left.filter((j) => {
       const i = before.findIndex((b, k) => !usedB.has(k) && key(b) === key(after[j] as T));
@@ -290,8 +296,24 @@ function inputLines(b: Input[] | undefined, a: Input[] | undefined, known: Reado
   return lines;
 }
 
-/** A push row by its URL and name, and by its URL alone: a switch or a rename stays the same row through a move. */
-const PUSH_KEYS = [(p: Push) => canonical([p.url, p.name ?? '']), (p: Push) => p.url];
+/** A push row by its URL and name: a switch stays the same row through a move. */
+const pushKey = (p: Push) => canonical([p.url, p.name ?? '']);
+
+/**
+ * Two lists of pushes matched. Those of one URL and one name, or none, are
+ * paired in order when each side has as many, as the server gives their
+ * keys back: one switched off and the other on are two switches, not a
+ * move. A rename stays the same row by its URL alone.
+ */
+function matchPushRows(before: readonly Push[], after: readonly Push[]) {
+  const at = (l: readonly Push[], key: string) => l.flatMap((p, i) => (pushKey(p) === key ? [i] : []));
+  const known = [...new Set(after.map(pushKey))].flatMap((key) => {
+    const b = at(before, key);
+    const a = at(after, key);
+    return a.length === b.length ? b.map((i, n): [number, number] => [i, a[n] as number]) : [];
+  });
+  return matchRows(before, after, [pushKey, (p) => p.url], known);
+}
 
 /** A push in a line: its number, and its name when it has one. */
 const pushWord = (p: Push | undefined, i: number) =>
@@ -300,7 +322,7 @@ const pushWord = (p: Push | undefined, i: number) =>
 function pushLines(b: Push[] | undefined, a: Push[] | undefined, known: ReadonlySet<string>): string[] {
   const before = b ?? [];
   const after = a ?? [];
-  const { pairs, added, removed } = matchRows(before, after, ...PUSH_KEYS);
+  const { pairs, added, removed } = matchPushRows(before, after);
   const lines: string[] = [];
   for (const j of added)
     lines.push(
@@ -437,8 +459,8 @@ const gainOf = (t: Transcode) => t.audio?.gain_db ?? 0;
 
 /**
  * Whether any push starts or stops between two lists: a URL that is
- * switched on in one of them only, or a named target switched under a URL
- * that others show too.
+ * switched on in one of them only, or a target switched under a URL that
+ * others show too.
  */
 function pushesTurn(b: readonly Push[], a: readonly Push[]): boolean {
   const on = (l: readonly Push[]) =>
@@ -449,10 +471,8 @@ function pushesTurn(b: readonly Push[], a: readonly Push[]): boolean {
         .sort(),
     );
   if (on(b) !== on(a)) return true;
-  return a.some((p) =>
-    b.some(
-      (q) => q.url === p.url && (p.name ?? '') === (q.name ?? '') && (p.disabled === true) !== (q.disabled === true),
-    ),
+  return matchPushRows(b, a).pairs.some(
+    ([i, j]) => b[i]?.url === a[j]?.url && (b[i]?.disabled === true) !== (a[j]?.disabled === true),
   );
 }
 
