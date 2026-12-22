@@ -122,7 +122,7 @@ test.describe('an own policy', () => {
   }) => {
     const secret = randomBytes(18).toString('base64url');
     noleak.addSentinel(secret);
-    await go(page, '/policies/new');
+    await go(page, '/new-policy');
     await page.getByRole('textbox', { name: 'Code' }).fill(code);
     await page.getByLabel('Token secret', { exact: true }).fill(secret);
     const denied = page.getByRole('textbox', { name: 'Denied countries' });
