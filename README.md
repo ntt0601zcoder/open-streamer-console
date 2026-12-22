@@ -832,4 +832,6 @@ MIT. See [LICENSE](LICENSE). The fonts (Atkinson Hyperlegible Next and
 JetBrains Mono) are under the SIL Open Font License, shipped beside them.
 Tabler's CSS (MIT), Tabler Icons (MIT) and mpegts.js (Apache-2.0) ship with
 their licences under `licenses/`, mpegts.js with the notices of the code its
-bundle includes.
+bundle includes. `licenses/THIRD-PARTY-NOTICES.txt`, which the build writes,
+holds the licence of every npm package in the site; the build fails when one
+has none (`src/assets/notices/` holds the texts a package does not ship).

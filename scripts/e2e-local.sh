@@ -107,7 +107,7 @@ fi
 
 # 1. The site, built by .nvmrc's Node only (R-CN14), when a source is newer than it.
 if [ -f site/index.html ] &&
-	[ -z "$(find src index.html vite.config.ts tsconfig.json package.json package-lock.json .nvmrc -newer site/index.html -print 2> /dev/null | head -n 1)" ]; then
+	[ -z "$(find src index.html vite.config.ts scripts/npm-notices.mjs tsconfig.json package.json package-lock.json .nvmrc -newer site/index.html -print 2> /dev/null | head -n 1)" ]; then
 	echo "e2e:local: site/ is fresh"
 else
 	echo "e2e:local: building site/ in $NODE_IMAGE"

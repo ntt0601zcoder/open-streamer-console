@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { checkRole } from './scripts/node-role.mjs';
+import { bundledPackages, noticesText } from './scripts/npm-notices.mjs';
 
 /**
  * vite build empties site/, which also deletes the tracked site/.gitkeep.
@@ -124,6 +125,39 @@ export function vendorLicenses(licensesDir = 'src/assets/licenses') {
 }
 
 /**
+ * The npm packages' licences travel with the site too: this plugin emits
+ * licenses/THIRD-PARTY-NOTICES.txt from the packages the build bundled
+ * (scripts/npm-notices.mjs). A bundled package with no licence text, in
+ * its own directory or as textsDir/<name>.txt, fails the build. No page
+ * loads the file, so the entry does not grow.
+ */
+export function npmNotices(textsDir = resolve(import.meta.dirname, 'src/assets/notices')) {
+  let root = '';
+  return {
+    name: 'osc-npm-notices',
+    apply: 'build',
+    configResolved(config: { root: string }) {
+      root = config.root;
+    },
+    generateBundle(
+      this: { emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string },
+      _options: unknown,
+      bundle: Record<string, { type: 'chunk'; moduleIds: string[] } | { type: 'asset'; originalFileNames: string[] }>,
+    ) {
+      // An asset is a package's too: hls.js's worker is one.
+      const ids = Object.values(bundle).flatMap((f) =>
+        f.type === 'chunk' ? f.moduleIds : f.originalFileNames.map((n) => resolve(root, n)),
+      );
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/THIRD-PARTY-NOTICES.txt',
+        source: noticesText(bundledPackages(ids, root), textsDir),
+      });
+    },
+  } satisfies Plugin;
+}
+
+/**
  * The browser floor is Chrome/Edge 119, Firefox 128 and Safari/iOS 16.4:
  * Tabler's CSS needs color-mix(), relative colours and :has().
  */
@@ -132,7 +166,7 @@ export const BUILD_TARGET = ['es2022', 'chrome119', 'edge119', 'firefox128', 'sa
 export default defineConfig({
   // The same files work at /console/ (embedded) and at / (osconsole).
   base: './',
-  plugins: [nodeRole(), react(), fontLicenses(), vendorLicenses(), keepGitkeep()],
+  plugins: [nodeRole(), react(), fontLicenses(), vendorLicenses(), npmNotices(), keepGitkeep()],
   build: {
     outDir: 'site',
     emptyOutDir: true,

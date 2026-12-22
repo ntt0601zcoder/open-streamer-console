@@ -255,6 +255,8 @@ follow `vMAJOR.MINOR.PATCH`.
   header and cards and in the editor on a phone, and an input's long words
   in the streams list no longer push its menu over the next column.
 - **Contrast.** A disabled stream's badge reads at 4.5:1 in the light theme.
+- **Licence notices.** The site carries the licence of every npm package
+  bundled into it, in `licenses/THIRD-PARTY-NOTICES.txt`.
 
 ## v2.0.0 (2026-12-14)
 
