@@ -1,8 +1,10 @@
 import { useId, useMemo } from 'react';
 import { Link } from 'wouter';
 import { useStreams } from '../../../../api/queries';
+import { parseTags } from '../draft';
 import type { EditorModel } from '../model';
-import { errAt, SectionCard, SwitchField, TextField } from './controls';
+import { chars, MAX_DESCRIPTION, MAX_TAG, MAX_TAGS, MAX_TITLE } from '../validate';
+import { errAt, SectionCard, SwitchField, TextAreaField, TextField } from './controls';
 
 /** The template names streams use, deduped and sorted: the template field's list. */
 function useTemplateNames(): string[] {
@@ -15,7 +17,65 @@ function useTemplateNames(): string[] {
   }, [list.data]);
 }
 
-/** General: the name (a new stream's only), the template and Disabled. */
+/** "Up to 128 characters, in any script. 12 used." */
+const upTo = (max: number, text: string) =>
+  `Up to ${max} characters, in any script.${text === '' ? '' : ` ${chars(text)} used.`}`;
+
+/** The title, the description and the tags (server v2.0.1): the stream's own, whatever its template. */
+function Texts({ model }: { model: EditorModel }) {
+  const d = model.draft;
+  const title = d.title ?? '';
+  const description = d.description ?? '';
+  const tags = d.tags ?? '';
+  const parts = parseTags(tags, model.base.tags);
+  return (
+    <>
+      <TextField
+        label="Title"
+        hint={`${upTo(MAX_TITLE, title)} The name stays the stream's identifier.`}
+        error={errAt(model, 'title')}
+        ekey="title"
+        dir="auto"
+        className="editor-url"
+        value={title}
+        onChange={(v) => model.change('title', { ...d, title: v })}
+      />
+      <TextAreaField
+        label="Description"
+        hint={`${upTo(MAX_DESCRIPTION, description)} Line breaks are kept.`}
+        error={errAt(model, 'description')}
+        ekey="description"
+        value={description}
+        onChange={(v) => model.change('description', { ...d, description: v })}
+      />
+      <div>
+        <TextField
+          label="Tags"
+          hint={`Separated by commas: up to ${MAX_TAGS} tags of ${MAX_TAG} characters each. HD and hd are two tags.`}
+          error={errAt(model, 'tags')}
+          ekey="tags"
+          dir="auto"
+          className="editor-url"
+          value={tags}
+          onChange={(v) => model.change('tags', { ...d, tags: v })}
+        />
+        {parts.length > 0 && (
+          <ul className="editor-tags list-unstyled" aria-label="Tags as they are saved">
+            {parts.map((t, i) => (
+              // A tag may be typed twice until Save refuses it: the position is the identity.
+              // biome-ignore lint/suspicious/noArrayIndexKey: see above.
+              <li key={i} className="badge" dir="auto">
+                {t}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** General: the name (a new stream's only), the texts for people, the template and Disabled. */
 export function GeneralSection({ model }: { model: EditorModel }) {
   const d = model.draft;
   const listId = useId();
@@ -38,6 +98,7 @@ export function GeneralSection({ model }: { model: EditorModel }) {
             A stream can't be renamed: create one with the new name, then delete this one.
           </p>
         )}
+        {model.ctx.v201 !== false && <Texts model={model} />}
         <TextField
           label="Template"
           hint={

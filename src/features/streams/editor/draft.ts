@@ -40,6 +40,9 @@ export interface InputRow {
 export interface PushRow {
   id: RowId;
   url: string;
+  /** name and off are server v2.0.1's; '' and false are not written. */
+  name: string;
+  off: boolean;
 }
 export interface RungRow {
   id: RowId;
@@ -57,6 +60,7 @@ export interface RungRow {
   peak: string;
   encoder: string;
   preset: string;
+  /** '' is not written, the default; '0' is written, and none (server v2.0.1). */
   bframes: string;
   noFallback: boolean;
 }
@@ -89,6 +93,8 @@ export interface AudioDraft {
   bitrate: string;
   channels: string;
   sample_rate: string;
+  /** In dB, a decimal (server v2.0.1). */
+  gain: string;
 }
 export interface WatermarkDraft {
   /**
@@ -105,6 +111,9 @@ export interface WatermarkDraft {
   opacity: string;
   size: string;
   time_zone: string;
+  /** In percent, decimals (server v2.0.1): '' is the default margin, '0' none. */
+  marginX: string;
+  marginY: string;
 }
 /** Server v2.0.1's video settings; '' is not written (the server's default). */
 export interface VideoDraft {
@@ -114,6 +123,17 @@ export interface VideoDraft {
 export interface DvrDraft {
   retention: string;
   max_size: string;
+  /**
+   * The renditions recorded (server v2.0.1): '' is not written, a list is
+   * the labels chosen. It is held while recording is off, and not sent:
+   * the server takes it only with a retention.
+   */
+  record: '' | 'all' | 'first' | string[];
+}
+/** The live segments, server v2.0.1's; '' is not written (the server's default). */
+export interface LiveDraft {
+  segment: string;
+  window: string;
 }
 /** The playback policy's code; '' is off, or none (server v2.0.1). */
 export interface PolicyDraft {
@@ -129,6 +149,11 @@ export interface Draft {
   name: string;
   template: string;
   disabled: boolean;
+  // The texts for people, server v2.0.1's: absent and '' are not written.
+  title?: string;
+  description?: string;
+  /** The tags as typed, separated by commas, which no tag holds. */
+  tags?: string;
   // A unit key that is absent is not written (inherited, or left out without a template).
   inputs?: InputRow[];
   layout?: ('video' | 'audio')[];
@@ -139,6 +164,7 @@ export interface Draft {
   watermark?: WatermarkDraft;
   video?: VideoDraft;
   dvr?: DvrDraft;
+  live?: LiveDraft;
   thumbnail?: ThumbnailDraft;
   policy?: PolicyDraft;
 }
@@ -157,6 +183,7 @@ export const UNIT_KEY = {
   'transcode.watermark': 'watermark',
   'transcode.video': 'video',
   dvr: 'dvr',
+  live: 'live',
   thumbnail: 'thumbnail',
   playback_policy: 'policy',
 } as const satisfies Record<Unit, keyof Draft>;
@@ -165,7 +192,30 @@ const UNITS_IN_ORDER = Object.keys(UNIT_KEY) as Unit[];
 
 /** A number as the text a field holds: 0 and absent are empty. */
 const numText = (n: unknown): string => (typeof n === 'number' && n !== 0 ? String(n) : typeof n === 'string' ? n : '');
+/** A number whose 0 is a value of its own, not the default: only an absent one is empty. */
+const presentText = (n: unknown): string => (typeof n === 'number' ? String(n) : strOf(n));
 const strOf = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The tags as the field holds them. */
+export const tagsText = (tags: readonly string[] | undefined): string => (tags ?? []).join(', ');
+
+/**
+ * The tags a text holds: its parts between commas, with no space at either
+ * end and no empty one. A part that is a stored tag but for such spaces is
+ * that tag as stored, so an edit of one tag never rewrites another.
+ */
+export function parseTags(text: string, stored: readonly string[] | undefined): string[] {
+  if (text === tagsText(stored)) return [...(stored ?? [])];
+  const left = [...(stored ?? [])];
+  return text
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p !== '')
+    .map((p) => {
+      const at = left.includes(p) ? left.indexOf(p) : left.findIndex((t) => t.trim() === p);
+      return at < 0 ? p : (left.splice(at, 1)[0] ?? p);
+    });
+}
 
 function inputRow(i: Input): InputRow {
   return {
@@ -194,7 +244,7 @@ function rungRow(r: Rendition): RungRow {
     peak: numText(r.max_bitrate_kbps),
     encoder: strOf(r.encoder),
     preset: strOf(r.preset),
-    bframes: numText(r.b_frames),
+    bframes: presentText(r.b_frames),
     noFallback: r.no_fallback === true,
   };
 }
@@ -220,7 +270,12 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
         srt: o.srt === true,
         play_auth: o.play_auth === true,
         srt_passphrase: strOf(o.srt_passphrase),
-        push: (o.push ?? []).map((p) => ({ id: newRowId(), url: strOf(p.url) })),
+        push: (o.push ?? []).map((p) => ({
+          id: newRowId(),
+          url: strOf(p.url),
+          name: strOf(p.name),
+          off: p.disabled === true,
+        })),
       } satisfies OutputsDraft;
     }
     case 'transcode.renditions':
@@ -233,6 +288,7 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
         bitrate: numText(a.bitrate_kbps),
         channels: numText(a.channels),
         sample_rate: numText(a.sample_rate),
+        gain: numText(a.gain_db),
       } satisfies AudioDraft;
     }
     case 'transcode.watermark': {
@@ -248,6 +304,8 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
         opacity: numText(w.opacity_pct),
         size: numText(w.size_pct),
         time_zone: strOf(w.time_zone),
+        marginX: presentText(w.margin_x_pct),
+        marginY: presentText(w.margin_y_pct),
       } satisfies WatermarkDraft;
     }
     case 'transcode.video': {
@@ -263,7 +321,17 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
       const v = doc.dvr;
       return v === undefined
         ? undefined
-        : ({ retention: numText(v.retention_hours), max_size: numText(v.max_size_mb) } satisfies DvrDraft);
+        : ({
+            retention: numText(v.retention_hours),
+            max_size: numText(v.max_size_mb),
+            record: Array.isArray(v.renditions) ? [...v.renditions] : (v.renditions ?? ''),
+          } satisfies DvrDraft);
+    }
+    case 'live': {
+      const v = doc.live;
+      return v === undefined
+        ? undefined
+        : ({ segment: numText(v.segment_sec), window: numText(v.window_segments) } satisfies LiveDraft);
     }
     case 'thumbnail': {
       const t = doc.thumbnail;
@@ -285,6 +353,9 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
 /** The draft of doc: numbers as text (0 and absent are empty), list items as rows with new ids. */
 export function fromDoc(doc: Stream): Draft {
   let d: Draft = { name: strOf(doc.name), template: strOf(doc.template), disabled: doc.disabled === true };
+  if (strOf(doc.title) !== '') d.title = strOf(doc.title);
+  if (strOf(doc.description) !== '') d.description = strOf(doc.description);
+  if ((doc.tags ?? []).length > 0) d.tags = tagsText(doc.tags);
   for (const u of UNITS_IN_ORDER) d = setUnitDraft(d, u, unitFromDoc(doc, u));
   return d;
 }
@@ -310,6 +381,14 @@ export function setUnitDraft(d: Draft, unit: Unit, v: unknown): Draft {
 export function toNum(t: string): number | string | undefined {
   if (t === '') return undefined;
   return /^-?\d+$/.test(t) ? Number(t) : t;
+}
+
+const DECIMAL = /^-?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i;
+
+/** toNum for a field that takes a fraction: a decimal number becomes one, -0 is 0. */
+export function toDec(t: string): number | string | undefined {
+  if (t === '') return undefined;
+  return DECIMAL.test(t) ? Number(t) + 0 : t;
 }
 
 /** A PID list's text: a comma list of whole numbers becomes numbers; any other text is kept. */
@@ -354,6 +433,9 @@ function rungDoc(r: RungRow): Rendition {
   } as Rendition;
 }
 
+/** Whether the draft's DVR records: a retention that is typed, and not 0. */
+export const records = (d: DvrDraft): boolean => d.retention !== '' && toNum(d.retention) !== 0;
+
 /** The unit's document value from the draft's, before the off-value rule; undefined when not written. */
 export function unitDoc(d: Draft, unit: Unit): unknown {
   switch (unit) {
@@ -376,7 +458,8 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
         play_auth: o.play_auth,
         srt_passphrase: o.srt_passphrase,
       });
-      if (o.push.length > 0) out.push = o.push.map((p) => ({ url: p.url }));
+      if (o.push.length > 0)
+        out.push = o.push.map((p) => ({ url: p.url, ...defined({ name: p.name, disabled: p.off }) }));
       return out;
     }
     case 'transcode.renditions':
@@ -390,6 +473,7 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
             bitrate_kbps: toNum(a.bitrate),
             channels: toNum(a.channels),
             sample_rate: toNum(a.sample_rate),
+            gain_db: toDec(a.gain),
           });
     }
     case 'transcode.watermark': {
@@ -403,6 +487,8 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
             position: w.position,
             opacity_pct: toNum(w.opacity),
             size_pct: toNum(w.size),
+            margin_x_pct: toDec(w.marginX),
+            margin_y_pct: toDec(w.marginY),
             time_zone: w.time_zone,
           });
     }
@@ -413,7 +499,15 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
     case 'dvr':
       return d.dvr === undefined
         ? undefined
-        : defined({ retention_hours: toNum(d.dvr.retention), max_size_mb: toNum(d.dvr.max_size) });
+        : defined({
+            retention_hours: toNum(d.dvr.retention),
+            max_size_mb: toNum(d.dvr.max_size),
+            renditions: records(d.dvr) ? d.dvr.record : '',
+          });
+    case 'live':
+      return d.live === undefined
+        ? undefined
+        : defined({ segment_sec: toNum(d.live.segment), window_segments: toNum(d.live.window) });
     case 'thumbnail':
       return d.thumbnail === undefined
         ? undefined
@@ -492,6 +586,10 @@ function placed(d: Draft, unit: Unit, base: Stream): unknown {
 export function toDoc(d: Draft, base: Stream): Stream {
   const out: Record<string, unknown> = {};
   if (d.name !== '') out.name = d.name;
+  if ((d.title ?? '') !== '') out.title = d.title;
+  if ((d.description ?? '') !== '') out.description = d.description;
+  const tags = parseTags(d.tags ?? '', base.tags);
+  if (tags.length > 0) out.tags = tags;
   if (d.template !== '') out.template = d.template;
   if (d.disabled) out.disabled = true;
   const transcode: Record<string, unknown> = {};
@@ -509,17 +607,26 @@ export function toDoc(d: Draft, base: Stream): Stream {
  * toDoc's unit rules applied to the draft itself, and nothing else: an
  * inputs unit with no rows is absent, and with no template a unit at its
  * off value is absent unless the base stores it so (a watermark with a
- * kind chosen is not at its off value, however empty). Rows, their order,
- * their ids and their text are untouched.
+ * kind chosen is not at its off value, however empty, and nor is a
+ * recording with its renditions chosen). An empty title, description or
+ * list of tags is absent. Rows, their order, their ids and every text are
+ * untouched: the form follows the stored record while the two are the same
+ * (SaveFlow), so a text that is typed and says nothing new, such as a
+ * comma after the last tag, must still differ, or it goes as it is typed.
  */
 export function settle(d: Draft, base: Stream): Draft {
-  let out = d;
+  let out = { ...d };
+  if (out.title === '') delete out.title;
+  if (out.description === '') delete out.description;
+  if (out.tags === '') delete out.tags;
   if (d.inputs !== undefined && d.inputs.length === 0) out = setUnitDraft(out, 'inputs', undefined);
   if (d.template === '')
     for (const u of UNITS_IN_ORDER) {
       if (unitOf(out, u) === undefined) continue;
       // A watermark kind chosen and not yet filled in is an edit, not the off value: Save says what it lacks.
       if (u === 'transcode.watermark' && out.watermark?.kind !== undefined) continue;
+      // The renditions chosen, while the hours are typed again.
+      if (u === 'dvr' && out.dvr !== undefined && out.dvr.record !== '') continue;
       if (placed(out, u, base) === undefined) out = setUnitDraft(out, u, undefined);
     }
   return out;
@@ -575,6 +682,7 @@ export function rowChecks(d: Draft, v201 = true): Record<string, string> {
   const whole = (key: string, t: string, text = 'A whole number.', re = WHOLE) => {
     if (t !== '' && !re.test(t)) out[key] = text;
   };
+  const decimal = (key: string, t: string, text: string) => whole(key, t, text, DECIMAL);
   for (const r of d.inputs ?? []) {
     const k = `inputs.@${r.id}`;
     whole(`${k}.timeout_sec`, r.timeout, TIMEOUT_TEXT);
@@ -600,11 +708,14 @@ export function rowChecks(d: Draft, v201 = true): Record<string, string> {
     whole('transcode.audio.bitrate_kbps', d.audio.bitrate, TEXT.zeroOrMore);
     whole('transcode.audio.channels', d.audio.channels, TEXT.zeroOrMore);
     whole('transcode.audio.sample_rate', d.audio.sample_rate, TEXT.zeroOrMore);
+    decimal('transcode.audio.gain_db', d.audio.gain, TEXT.gain);
   }
   if (d.watermark !== undefined) {
     const w = d.watermark;
     whole('transcode.watermark.opacity_pct', w.opacity, TEXT.opacity);
     whole('transcode.watermark.size_pct', w.size, w.kind === 'text' ? TEXT.sizeText : TEXT.sizeImage);
+    decimal('transcode.watermark.margin_x_pct', w.marginX, TEXT.margin);
+    decimal('transcode.watermark.margin_y_pct', w.marginY, TEXT.margin);
     // A kind chosen with nothing to draw: the document can't tell it from Off.
     if (w.kind === 'image' && w.image === '') out['transcode.watermark.image'] = TEXT.wmImage;
     if (w.kind === 'text' && w.text === '') out['transcode.watermark.text'] = TEXT.wmText;
@@ -613,6 +724,10 @@ export function rowChecks(d: Draft, v201 = true): Record<string, string> {
   if (d.dvr !== undefined) {
     whole('dvr.retention_hours', d.dvr.retention, TEXT.retention);
     whole('dvr.max_size_mb', d.dvr.max_size, TEXT.maxSize);
+  }
+  if (d.live !== undefined) {
+    whole('live.segment_sec', d.live.segment, TEXT.segment);
+    whole('live.window_segments', d.live.window, TEXT.window);
   }
   if (d.thumbnail !== undefined) {
     whole('thumbnail.interval_sec', d.thumbnail.interval, TEXT.interval);

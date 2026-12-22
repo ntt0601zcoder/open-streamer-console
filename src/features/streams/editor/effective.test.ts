@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../../api/queries';
-import { effectiveUnit, storedHeader, storedInputUrls, storedPassphrase, storedPushUrls } from './effective';
+import { effectiveUnit, storedHeader, storedInputUrls, storedPassphrase, storedPushes } from './effective';
 
 const RAW: Stream = { name: 'a', template: 't', inputs: [{ url: 'own' }] };
 const RES: Stream = { ...RAW, layout: ['video'], outputs: { hls: true } };
@@ -52,7 +52,7 @@ describe('stored secrets', () => {
     expect(storedPassphrase(c)).toBe(true);
     expect(storedPassphrase({ ...c, resolved: { name: 'a' } })).toBe(false);
     expect(storedPassphrase({ isNew: true, base: {}, resolved: undefined })).toBe(false);
-    expect(storedPushUrls(c)).toEqual(['rtmp://p/live/abxxxxx']);
+    expect(storedPushes(c)).toEqual([{ url: 'rtmp://p/live/abxxxxx' }]);
   });
 
   it('storedHeader matches the URL as text and the name with its case ignored; another URL or name is not stored', () => {

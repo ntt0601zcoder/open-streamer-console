@@ -10,6 +10,7 @@ import {
   encoderLabel,
   encoderOf,
   FRAMERATE_SUGGESTIONS,
+  hasBframes,
   presetsFor,
   profileLabel,
   RESIZE_LABEL,
@@ -36,10 +37,13 @@ const R = 'transcode.renditions' as const;
 const A = 'transcode.audio' as const;
 const V = 'transcode.video' as const;
 
-/** What a change of the card's units does; an older server has no video settings. */
+/** What a change of the card's units does; an older server has no video settings and no gain. */
 export const ladderRebuilds = (v201: boolean) =>
-  `Changing the ladder${v201 ? ', the video settings' : ''} or the audio rebuilds the stream: its viewers reconnect.`;
+  `Changing the ladder${v201 ? ', the video settings' : ''} or the audio rebuilds the stream: its viewers reconnect.${v201 ? " The audio's gain alone changes while the stream runs." : ''}`;
 export const AUDIO_PASSES = "No transcoder: the source's audio passes as it comes. Add a rendition to set the audio.";
+
+export const GAIN_HINT =
+  'From -30 to 30, in steps of 0.1: above 0 is louder, below is quieter. It does nothing beside a copy of the audio. A change is heard at once, with no break.';
 
 /** The one note an older server's Transcoder section shows, in place of the controls it lacks. */
 export const OLDER_TRANSCODER =
@@ -48,7 +52,7 @@ export const OLDER_TRANSCODER =
 const PASSTHROUGH = 'No renditions: the stream is passed through.';
 const NO_TEMPLATE_LADDER = "No ladder: the template's ladder is not used.";
 
-const AUDIO_OFF: AudioDraft = { copy: false, bitrate: '', channels: '', sample_rate: '' };
+const AUDIO_OFF: AudioDraft = { copy: false, bitrate: '', channels: '', sample_rate: '', gain: '' };
 
 const PRESET_OPTIONS = [
   ...QUALITY_PRESETS.map((p) => ({ value: p.id, label: `${p.id}, ${p.bitrate_kbps} kbit/s` })),
@@ -63,7 +67,8 @@ const FIT_OPTIONS = [
   { value: '', label: 'Pad (default)' },
   ...(['crop', 'stretch', 'fit'] as const).map((m) => ({ value: m as string, label: RESIZE_LABEL[m] })),
 ];
-const NO_BFRAMES = { value: '-1', label: 'None' };
+/** No B-frames: 0 (and -1) for server v2.0.1; an older one reads 0 as its default, and only -1 as none. */
+const noBframes = (v201: boolean) => ({ value: v201 ? '0' : '-1', label: 'None' });
 
 /** The codec's encoders: its software encoder, the default, and NVENC. */
 const encoderOptions = (codec: Codec) => {
@@ -75,12 +80,12 @@ const encoderOptions = (codec: Codec) => {
   ];
 };
 
-/** The B-frames a codec and profile take: only the default where there are none, -1 kept when stored. */
-const bframesOptions = (codec: Codec, profile: string, value: string) => {
+/** The B-frames a codec and profile take: only the default where there are none, a written none kept when stored. */
+const bframesOptions = (codec: Codec, profile: string, value: string, v201: boolean) => {
   const dflt = { value: '', label: bframesDefault(codec, profile) };
-  if (!CODECS[codec].bframes || (codec === 'h264' && profile === 'baseline'))
-    return value === '-1' ? [dflt, NO_BFRAMES] : [dflt];
-  return [dflt, NO_BFRAMES, ...['1', '2', '3'].map((v) => ({ value: v, label: v }))];
+  const none = noBframes(v201);
+  if (!hasBframes(codec, profile)) return value === none.value ? [dflt, none] : [dflt];
+  return [dflt, none, ...['1', '2', '3'].map((v) => ({ value: v, label: v }))];
 };
 const CHANNELS = [
   { value: '', label: 'Default (stereo)' },
@@ -552,6 +557,8 @@ function RungItem({
       onChange={(peak) => upd(`${k}.max_bitrate_kbps`, (x) => ({ ...x, peak }))}
     />
   );
+  // -1 is none by its other name: it shows as None, and is written back as it is until another is chosen.
+  const bframes = v201 && row.bframes === '-1' ? '0' : row.bframes;
   const bframesField = (spec.bframes || row.bframes !== '') && (
     <SelectField
       label="B-frames"
@@ -562,8 +569,8 @@ function RungItem({
       }
       error={errAt(model, `${k}.b_frames`)}
       ekey={`${k}.b_frames`}
-      value={row.bframes}
-      options={withStored(bframesOptions(codec, v201 ? row.profile : '', row.bframes), row.bframes)}
+      value={bframes}
+      options={withStored(bframesOptions(codec, v201 ? row.profile : '', bframes, v201), bframes)}
       onChange={(bframes) => {
         if (bframes === '' && !spec.bframes) focusOn('codec');
         upd(`${k}.b_frames`, (x) => ({ ...x, bframes }));
@@ -711,6 +718,7 @@ function RungItem({
  * set; with one, only Copy can be saved (spec.Validate), which Save says.
  */
 function AudioBlock({ model }: { model: EditorModel }) {
+  const v201 = model.ctx.v201 !== false;
   const v = model.unitView(A);
   const ladder = model.shown(R);
   const eff = model.shown(A);
@@ -767,6 +775,18 @@ function AudioBlock({ model }: { model: EditorModel }) {
               onChange={(sample_rate) => set(`${A}.sample_rate`, (x) => ({ ...x, sample_rate }))}
             />
           </div>
+        )}
+        {v201 && (a.copy ? a.gain !== '' : !(ladderEmpty && !own)) && (
+          <TextField
+            label="Gain (dB)"
+            hint={GAIN_HINT}
+            error={errAt(model, `${A}.gain_db`)}
+            ekey={`${A}.gain_db`}
+            className="editor-num"
+            placeholder="0"
+            value={a.gain}
+            onChange={(gain) => set(`${A}.gain_db`, (x) => ({ ...x, gain }))}
+          />
         )}
         <GroupError text={errAt(model, A)} />
       </>

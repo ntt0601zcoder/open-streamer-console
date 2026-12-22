@@ -444,6 +444,49 @@
   overflow-wrap: anywhere;
 }
 
+/* ---- The texts for people (General): several lines, and the tags as they are saved. ---- */
+
+.editor-fields .editor-text {
+  display: block;
+  width: 100%;
+  max-width: 44rem;
+  min-height: 6rem;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.editor-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.5rem 0 0;
+}
+
+.editor-tags > .badge {
+  max-width: 100%;
+  color: var(--tblr-body-color);
+  background: var(--tblr-bg-surface-secondary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The renditions a recording takes, each a target of at least 24 px. */
+.editor-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  border: 0;
+}
+
+.editor-picks .form-check {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
 /* Short number fields side by side (DVR, Thumbnail). */
 .editor-fields--pair,
 .editor-fields--trio {

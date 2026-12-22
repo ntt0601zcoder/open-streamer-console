@@ -5,12 +5,13 @@ import { TableScroll } from '../../ui/TableScroll';
 export type ApplyResultDoc = components['schemas']['ApplyResult'];
 export type Applied = components['schemas']['Outcome']['applied'];
 
-/** What each of stream.Outcome.Applied's eight values did, in the operator's words (R-CN13, M-4). */
+/** What each of stream.Outcome.Applied's nine values did, in the operator's words (R-CN13, M-4). */
 export const APPLIED_TEXT: Record<Applied, string> = {
   created: 'Created: the stream is new',
   started: 'Enabled: the stream started',
   stopped: 'Disabled: the stream stopped',
   unchanged: 'Unchanged',
+  metadata: 'Title, description or tags changed: nothing that runs was touched',
   outputs: 'Outputs changed in place: the other outputs kept their viewers',
   live: 'Changed while running: no viewer was cut',
   rebuild: 'Rebuilt: its viewers reconnected',

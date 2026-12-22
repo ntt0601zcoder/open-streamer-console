@@ -22,6 +22,7 @@ import { OUTPUT_LABEL } from '../rows';
 import { canSwitch, formatKbps, hasStats, INPUT_STATE_WORD, lossText, renditionFigures, trackLine } from '../stats';
 import { LISTENER_REFUSED, listenerGap } from './listeners';
 import type { SectionId } from './sections';
+import { DEFAULT_SEGMENT_SEC, DEFAULT_WINDOW, keyframeEvery, liveOf, playlistText } from './segments';
 
 /**
  * What the stream page's read-only configuration cards show (ConfigView):
@@ -45,6 +46,8 @@ export interface LiveFacts {
   failed: readonly number[];
   /** The server's playback policies, null until they are read; missing on a server older than v2.0.1, failed when the read did. */
   policies?: { list: readonly Policy[] | null; missing: boolean; failed?: boolean };
+  /** false on a server older than v2.0.1 (useV201), which lacks the settings that came with it: no row for them. */
+  v201?: boolean;
 }
 
 export interface ViewRow {
@@ -53,6 +56,8 @@ export interface ViewRow {
   label: string;
   text: string;
   mono?: boolean;
+  /** A text people wrote, in any script: its line breaks are kept, and its own direction. */
+  prose?: boolean;
   icon?: IconName;
   /** An in-app link the row holds; ConfigView shows it only to a role that may open it. */
   link?: { href: string; text: string };
@@ -158,6 +163,28 @@ const layoutText = (v: unknown) => {
   return video ? 'Video only' : 'Audio only';
 };
 
+/** A text or a list of texts for people, redacted as every server text is; None without one. */
+const proseText = (v: unknown) => {
+  const s = Array.isArray(v) ? v.join(', ') : str(v);
+  return s === '' ? 'None' : redactText(s);
+};
+
+/** An audio gain: "+3 dB", "-2.5 dB", or "0 dB (no change)". */
+const gainText = (v: unknown) => (num(v) === 0 ? '0 dB (no change)' : `${num(v) > 0 ? '+' : ''}${num(v)} dB`);
+
+/** A watermark's distance from its corner, where 0 is a distance and not the default; the centre has none. */
+const marginText = (of: string) => (v: unknown, h: Record<string, unknown>) => {
+  if (str(h.position) === 'c') return 'None: it is centred';
+  return typeof v === 'number' ? `${v} % of the ${of}` : '2 % of the height (default)';
+};
+
+/** Which renditions are recorded: all, the first, or their labels. */
+const recordedText = (v: unknown) => {
+  if (Array.isArray(v)) return v.length === 0 ? 'None chosen' : v.join(', ');
+  if (str(v) === '') return 'All (default)';
+  return v === 'all' ? 'All' : v === 'first' ? 'The first of the ladder' : str(v);
+};
+
 /**
  * One leaf's wording. holder is the object that holds it (a rung, the
  * watermark), for the defaults that depend on a sibling: the preset on the
@@ -168,6 +195,9 @@ type Leaf = (v: unknown, holder: Record<string, unknown>) => string;
 
 const LEAVES: Record<string, Leaf> = {
   name: (v) => str(v),
+  title: proseText,
+  description: proseText,
+  tags: proseText,
   template: (v) => (str(v) === '' ? 'None' : str(v)),
   disabled: onOff,
   'inputs[].url': (v) => redactUrl(str(v)),
@@ -184,6 +214,8 @@ const LEAVES: Record<string, Leaf> = {
   'outputs.play_auth': onOff,
   'outputs.srt_passphrase': (v) => (str(v) === '' ? 'Not set' : 'Set'),
   'outputs.push[].url': (v) => redactUrl(str(v)),
+  'outputs.push[].name': proseText,
+  'outputs.push[].disabled': (v) => (v === true ? 'Switched off' : 'On'),
   playback_policy: (v) => (str(v) === '' ? 'None' : str(v)),
   'transcode.renditions[].label': (v) => str(v),
   'transcode.renditions[].copy': (v) => (v === true ? 'Copy of the source' : 'Off'),
@@ -201,9 +233,9 @@ const LEAVES: Record<string, Leaf> = {
   'transcode.renditions[].resize_mode': resizeText,
   'transcode.renditions[].framerate': (v) => (str(v) === '' ? 'Source' : `${str(v)} fps`),
   'transcode.renditions[].b_frames': (v, h) => {
-    const n = num(v);
-    if (n === 0) return bframesDefault(codecOf(str(h.codec)), str(h.profile));
-    return n === -1 ? 'None' : String(n);
+    // 0 is a choice, none, as -1 is; only a key left out is the default.
+    if (typeof v !== 'number') return bframesDefault(codecOf(str(h.codec)), str(h.profile));
+    return v === 0 || v === -1 ? 'None' : String(v);
   },
   'transcode.renditions[].no_fallback': onOff,
   'transcode.video.deinterlace': (v) => deinterlaceLabel(str(v)),
@@ -212,10 +244,13 @@ const LEAVES: Record<string, Leaf> = {
   'transcode.audio.bitrate_kbps': (v) => (num(v) === 0 ? '128 kbit/s (default)' : `${count(num(v))} kbit/s`),
   'transcode.audio.channels': channelsText,
   'transcode.audio.sample_rate': (v) => (num(v) === 0 ? '48000 Hz (default)' : `${num(v)} Hz`),
+  'transcode.audio.gain_db': gainText,
   'transcode.watermark.text': (v) => (str(v) === '' ? 'None' : str(v)),
   'transcode.watermark.image': (v) => (str(v) === '' ? 'None' : str(v)),
   'transcode.watermark.font': (v) => (str(v) === '' ? 'Built-in DejaVu Sans' : str(v)),
   'transcode.watermark.position': (v) => POSITION[str(v)] ?? str(v),
+  'transcode.watermark.margin_x_pct': marginText('width'),
+  'transcode.watermark.margin_y_pct': marginText('height'),
   'transcode.watermark.opacity_pct': (v) => (num(v) === 0 ? '100 % (default)' : `${num(v)} %`),
   'transcode.watermark.size_pct': (v, h) => {
     if (num(v) !== 0) return `${num(v)} %`;
@@ -224,6 +259,9 @@ const LEAVES: Record<string, Leaf> = {
   'transcode.watermark.time_zone': (v) => (str(v) === '' ? 'UTC (none set)' : str(v)),
   'dvr.retention_hours': (v) => (num(v) === 0 ? 'Off' : `${count(num(v))} h`),
   'dvr.max_size_mb': (v) => (num(v) === 0 ? 'No cap' : `${count(num(v))} MB`),
+  'dvr.renditions': recordedText,
+  'live.segment_sec': (v) => (num(v) === 0 ? `${DEFAULT_SEGMENT_SEC} s (default)` : `${num(v)} s`),
+  'live.window_segments': (v) => (num(v) === 0 ? `${DEFAULT_WINDOW} (default)` : String(num(v))),
   'thumbnail.interval_sec': (v) => (num(v) === 0 ? 'Off' : `Every ${count(num(v))} s`),
   'thumbnail.height': (v) => (num(v) === 0 ? '180 px (default)' : `${num(v)} px`),
   'thumbnail.quality': (v) => (num(v) === 0 ? '80 (default)' : String(num(v))),
@@ -395,8 +433,24 @@ export interface PushRow extends Push {
 
 const STATE_WORD = (s: string) => (s === '' ? 'Not running' : `${s[0]?.toUpperCase() ?? ''}${s.slice(1)}`);
 
+/** Whether a push is switched off: in the config, or in a status that has not caught up with it. */
+const pushOff = (p: PushRow) => p.disabled === true || p.live?.state === 'disabled';
+
+const pushState = (p: PushRow) =>
+  pushOff(p) ? 'Switched off' : p.live === undefined ? 'Not running' : STATE_WORD(p.live.state);
+
+/** A count of a push that may run; a dash for one that is switched off, or that no status names. */
+const pushCount = (p: PushRow, k: 'connects' | 'failures') =>
+  p.live === undefined || pushOff(p) ? '—' : count(p.live[k]);
+
 export const PUSH_COLUMNS: readonly ViewColumn<PushRow>[] = [
   { id: 'push', header: 'Push', cell: (_, i) => ({ text: `Push ${i + 1}` }) },
+  {
+    id: 'name',
+    header: 'Name',
+    path: 'outputs.push[].name',
+    cell: (item) => ({ text: str(item.name) === '' ? '—' : redactText(str(item.name)) }),
+  },
   {
     id: 'url',
     header: 'URL',
@@ -409,17 +463,18 @@ export const PUSH_COLUMNS: readonly ViewColumn<PushRow>[] = [
   {
     id: 'state',
     header: 'State',
-    cell: (item) => ({ text: item.live === undefined ? 'Not running' : STATE_WORD(item.live.state) }),
+    path: 'outputs.push[].disabled',
+    cell: (item) => ({ text: pushState(item) }),
   },
   {
     id: 'connects',
     header: 'Connects',
-    cell: (item) => ({ text: item.live === undefined ? '—' : count(item.live.connects) }),
+    cell: (item) => ({ text: pushCount(item, 'connects') }),
   },
   {
     id: 'failures',
     header: 'Failures',
-    cell: (item) => ({ text: item.live === undefined ? '—' : count(item.live.failures) }),
+    cell: (item) => ({ text: pushCount(item, 'failures') }),
   },
   {
     id: 'last_error',
@@ -433,21 +488,28 @@ export const PUSH_COLUMNS: readonly ViewColumn<PushRow>[] = [
   },
 ];
 
+/** PUSH_COLUMNS as the server knows them: no names on one older than v2.0.1. */
+const pushColumns = (live: LiveFacts) =>
+  live.v201 === false ? PUSH_COLUMNS.filter((c) => c.id !== 'name') : PUSH_COLUMNS;
+
 /**
  * The configured pushes beside their status entries. An entry matches a
  * push when its target is the push's redacted URL; among pushes and
- * entries that redact alike, the k-th push takes the k-th entry. An entry
- * that matches no push is listed after them, with its target as the URL.
+ * entries that redact alike, one of the push's name is taken first, else
+ * the k-th push takes the k-th entry. An entry that matches no push is
+ * listed after them, with its target as the URL.
  */
 export function matchPushes(pushes: readonly Push[], entries: readonly StatusPush[]): PushRow[] {
   const free = [...entries];
   const rows: PushRow[] = pushes.map((p) => {
-    const at = free.findIndex((e) => e.target === redactUrl(p.url));
-    if (at < 0) return { url: p.url };
+    const alike = (e: StatusPush) => e.target === redactUrl(p.url);
+    const named = free.findIndex((e) => alike(e) && str(e.name) === str(p.name));
+    const at = named >= 0 ? named : free.findIndex(alike);
+    if (at < 0) return { ...p };
     const [live] = free.splice(at, 1);
-    return live === undefined ? { url: p.url } : { url: p.url, live };
+    return live === undefined ? { ...p } : { ...p, live };
   });
-  for (const e of free) rows.push({ url: e.target, live: e });
+  for (const e of free) rows.push({ url: e.target, ...(e.name === undefined ? {} : { name: e.name }), live: e });
   return rows;
 }
 
@@ -586,12 +648,13 @@ function leafRow(
   label: string,
   holder: object | undefined,
   key: string,
-  o: { mono?: boolean; bool?: boolean; icon?: IconName } = {},
+  o: { mono?: boolean; bool?: boolean; prose?: boolean; icon?: IconName } = {},
 ): ViewRow {
   const h = (holder ?? {}) as Record<string, unknown>;
   const v = h[key];
   const r: ViewRow = { path, label, text: leaf(path, v, h) };
   if (o.mono === true && str(v) !== '') r.mono = true;
+  if (o.prose === true) r.prose = true;
   if (o.bool === true) r.icon = boolIcon(v);
   if (o.icon !== undefined) r.icon = o.icon;
   return r;
@@ -609,11 +672,19 @@ const child = (live: LiveFacts) => live.status?.transcoder;
  */
 export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoints: Endpoints): SectionView {
   const st = live.status;
+  const v201 = live.v201 !== false;
   switch (id) {
     case 'general':
       return {
         rows: [
           { path: 'name', label: 'Name', text: resolved.name ?? '', mono: true },
+          ...(v201
+            ? [
+                leafRow('title', 'Title', resolved, 'title', { prose: true }),
+                leafRow('description', 'Description', resolved, 'description', { prose: true }),
+                leafRow('tags', 'Tags', resolved, 'tags', { prose: true }),
+              ]
+            : []),
           leafRow('template', 'Template', resolved, 'template', { mono: true }),
           leafRow('disabled', 'Disabled', resolved, 'disabled', { bool: true }),
         ],
@@ -693,7 +764,7 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
     case 'push': {
       const items = matchPushes(resolved.outputs?.push ?? [], st?.pushes ?? []);
       if (items.length === 0) return { rows: [], empty: 'No push destinations.' };
-      return { rows: [], table: tableOf(PUSH_COLUMNS, items, live, (i) => `push-${i}`) };
+      return { rows: [], table: tableOf(pushColumns(live), items, live, (i) => `push-${i}`) };
     }
 
     case 'transcoder': {
@@ -732,6 +803,11 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
           leafRow('transcode.audio.channels', 'Channels', audio, 'channels'),
           leafRow('transcode.audio.sample_rate', 'Sample rate', audio, 'sample_rate'),
         );
+      if (audio !== undefined && v201) {
+        const gain = leafRow('transcode.audio.gain_db', 'Gain', audio, 'gain_db');
+        if (audio.copy === true && num(audio.gain_db) !== 0) gain.text += ': does nothing beside a copy';
+        view.rows.push(gain);
+      }
       const c = child(live);
       if (ladder.length > 0 && st !== undefined)
         view.notes =
@@ -755,6 +831,12 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
           leafRow('transcode.watermark.image', 'Image', w, 'image', { mono: true }),
           leafRow('transcode.watermark.font', 'Font', w, 'font', { mono: true }),
           leafRow('transcode.watermark.position', 'Position', w, 'position'),
+          ...(v201
+            ? [
+                leafRow('transcode.watermark.margin_x_pct', 'Margin from the side', w, 'margin_x_pct'),
+                leafRow('transcode.watermark.margin_y_pct', 'Margin from the top or bottom', w, 'margin_y_pct'),
+              ]
+            : []),
           leafRow('transcode.watermark.opacity_pct', 'Opacity', w, 'opacity_pct'),
           leafRow('transcode.watermark.size_pct', 'Size', w, 'size_pct'),
           leafRow('transcode.watermark.time_zone', 'Time zone', w, 'time_zone', { mono: true }),
@@ -770,6 +852,13 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
         leafRow('dvr.retention_hours', 'Keep for', d, 'retention_hours'),
         leafRow('dvr.max_size_mb', 'Size cap', d, 'max_size_mb'),
       ];
+      // Which renditions: a stream with no ladder has none to choose from.
+      const ladder = ladderOf(resolved);
+      if (v201 && num(d?.retention_hours) > 0 && ladder.length > 0) {
+        const r = leafRow('dvr.renditions', 'Renditions recorded', d, 'renditions');
+        if (d?.renditions === 'first') r.text = `The first: ${ladder[0]?.label ?? ''}`;
+        rows.push(r);
+      }
       if (num(d?.retention_hours) > 0)
         rows.push({
           path: 'dvr',
@@ -778,6 +867,23 @@ export function viewOf(id: SectionId, resolved: Stream, live: LiveFacts, endpoin
           link: { href: `/dvr/${encodeURIComponent(resolved.name ?? '')}`, text: 'Open the DVR page' },
         });
       return { rows };
+    }
+
+    case 'live': {
+      const o = resolved.outputs ?? {};
+      const view: SectionView = {
+        rows: [
+          leafRow('live.segment_sec', 'Segment length', resolved.live, 'segment_sec'),
+          leafRow('live.window_segments', 'Segments listed', resolved.live, 'window_segments'),
+          {
+            path: 'live',
+            label: 'Playlist',
+            text: playlistText(liveOf(resolved.live), keyframeEvery(resolved.transcode)),
+          },
+        ],
+      };
+      if (o.hls !== true && o.dash !== true) view.notes = ['HLS and DASH are off, and no other output has segments.'];
+      return view;
     }
 
     case 'thumbnail': {

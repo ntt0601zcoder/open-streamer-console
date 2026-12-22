@@ -66,6 +66,15 @@ export type Deinterlace = NonNullable<TranscodeVideo['deinterlace']>;
 /** D1 to D6: a stream's ladder, with the video block. */
 export type Transcode = S['Transcode'];
 
+/** One push destination; name and disabled are v2.0.1's. */
+export type Push = S['Push'];
+
+/** A stream's recording; renditions is v2.0.1's: all, first or labels of the ladder. */
+export type Dvr = S['DVR'];
+
+/** The length and the number of a stream's live HLS and DASH segments (v2.0.1). */
+export type LiveSegments = S['Live'];
+
 /** C and D1 to D6: a stream's document, with its playback policy. */
 export type Stream = S['Stream'];
 

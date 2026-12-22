@@ -52,7 +52,7 @@ export interface FieldSpec {
   control: Control;
   unit: Unit | null;
   secret?: 'mask' | 'url';
-  task: '8b' | '8c' | '8d' | '11' | '13' | '14';
+  task: '8b' | '8c' | '8d' | '11' | '13' | '14' | 'W1';
 }
 
 const spec = (
@@ -76,6 +76,9 @@ const V = 'transcode.video' as const;
 
 export const FIELD_SPECS: readonly FieldSpec[] = [
   spec('name', 'Name', 'mono', null, '8b'),
+  spec('title', 'Title', 'text', null, 'W1'),
+  spec('description', 'Description', 'text', null, 'W1'),
+  spec('tags', 'Tags', 'text', null, 'W1'),
   spec('template', 'Template', 'datalist', null, '8b'),
   spec('disabled', 'Disabled', 'switch', null, '8b'),
   spec('inputs[].url', 'URL', 'mono', 'inputs', '8b', 'url'),
@@ -94,6 +97,8 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
   spec('outputs.play_auth', 'Require a play token on every output', 'switch', 'outputs', '8c'),
   spec('outputs.srt_passphrase', 'SRT passphrase', 'secret', 'outputs', '8c', 'mask'),
   spec('outputs.push[].url', 'URL', 'mono', 'outputs', '8c', 'url'),
+  spec('outputs.push[].name', 'Name', 'text', 'outputs', 'W1'),
+  spec('outputs.push[].disabled', 'Switched off', 'switch', 'outputs', 'W1'),
   spec('playback_policy', 'Playback policy', 'select', 'playback_policy', '11'),
   spec(`${R}[].label`, 'Label', 'mono', R, '8d'),
   spec(`${R}[].copy`, 'Copy of the source (no encode)', 'switch', R, '8d'),
@@ -116,15 +121,21 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
   spec(`${A}.bitrate_kbps`, 'Audio bitrate (kbit/s)', 'number', A, '8d'),
   spec(`${A}.channels`, 'Channels', 'select', A, '8d'),
   spec(`${A}.sample_rate`, 'Sample rate', 'select', A, '8d'),
+  spec(`${A}.gain_db`, 'Gain (dB)', 'number', A, 'W1'),
   spec(`${W}.text`, 'Text', 'text', W, '8d'),
   spec(`${W}.image`, 'Image', 'select', W, '8d'),
   spec(`${W}.font`, 'Font', 'select', W, '8d'),
   spec(`${W}.position`, 'Position', 'radios', W, '8d'),
+  spec(`${W}.margin_x_pct`, 'Margin from the side (%)', 'number', W, 'W1'),
+  spec(`${W}.margin_y_pct`, 'Margin from the top or bottom (%)', 'number', W, 'W1'),
   spec(`${W}.opacity_pct`, 'Opacity (%)', 'number', W, '8d'),
   spec(`${W}.size_pct`, 'Size (% of the height)', 'number', W, '8d'),
   spec(`${W}.time_zone`, 'Time zone', 'datalist', W, '8d'),
   spec('dvr.retention_hours', 'Keep for (hours)', 'number', 'dvr', '8c'),
   spec('dvr.max_size_mb', 'Size cap (MB)', 'number', 'dvr', '8c'),
+  spec('dvr.renditions', 'Renditions recorded', 'radios', 'dvr', 'W1'),
+  spec('live.segment_sec', 'Segment length (s)', 'number', 'live', 'W1'),
+  spec('live.window_segments', 'Segments listed', 'number', 'live', 'W1'),
   spec('thumbnail.interval_sec', 'Seconds between shots', 'number', 'thumbnail', '8c'),
   spec('thumbnail.height', 'Height (px)', 'number', 'thumbnail', '8c'),
   spec('thumbnail.quality', 'JPEG quality', 'number', 'thumbnail', '8c'),
@@ -142,6 +153,7 @@ export const ROOTS = [
   'transcode.watermark',
   'transcode.video',
   'dvr',
+  'live',
   'thumbnail',
 ] as const;
 
@@ -214,11 +226,14 @@ export function placeServerErrors(details: readonly string[], doc: Stream) {
 export const namesField = (e: string) => fieldOf(e) !== null;
 
 // The schema's shape, for formGaps: a leaf's type, or a nested shape.
-type Leaf = 'n' | 'b' | 's' | 'list-n' | 'list-s' | 'map-s';
+type Leaf = 'n' | 'd' | 'b' | 's' | 'list-n' | 'list-s' | 'map-s' | 'record';
 type Shape = { [k: string]: Leaf | Shape | [Shape] };
 
 const SHAPE: Shape = {
   name: 's',
+  title: 's',
+  description: 's',
+  tags: 'list-s',
   template: 's',
   disabled: 'b',
   audio_language: 's',
@@ -234,7 +249,7 @@ const SHAPE: Shape = {
     srt: 'b',
     play_auth: 'b',
     srt_passphrase: 's',
-    push: [{ url: 's' }],
+    push: [{ url: 's', name: 's', disabled: 'b' }],
   },
   transcode: {
     renditions: [
@@ -256,29 +271,59 @@ const SHAPE: Shape = {
         no_fallback: 'b',
       },
     ],
-    audio: { copy: 'b', bitrate_kbps: 'n', channels: 'n', sample_rate: 'n' },
-    watermark: { text: 's', image: 's', font: 's', position: 's', opacity_pct: 'n', size_pct: 'n', time_zone: 's' },
+    audio: { copy: 'b', bitrate_kbps: 'n', channels: 'n', sample_rate: 'n', gain_db: 'd' },
+    watermark: {
+      text: 's',
+      image: 's',
+      font: 's',
+      position: 's',
+      margin_x_pct: 'd',
+      margin_y_pct: 'd',
+      opacity_pct: 'n',
+      size_pct: 'n',
+      time_zone: 's',
+    },
     video: { deinterlace: 's', keyframe_interval_sec: 'n' },
   },
-  dvr: { retention_hours: 'n', max_size_mb: 'n' },
+  dvr: { retention_hours: 'n', max_size_mb: 'n', renditions: 'record' },
+  live: { segment_sec: 'n', window_segments: 'n' },
   thumbnail: { interval_sec: 'n', height: 'n', quality: 'n' },
 };
 
 export const TYPE_TEXT = {
   n: 'Expected a whole number.',
+  d: 'Expected a number.',
   b: 'Expected true or false.',
   s: 'Expected text.',
   list: 'Expected a list.',
   object: 'Expected an object.',
+  record: 'Expected all, first or a list of labels.',
 } as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-const leafOk = (t: 'n' | 'b' | 's', v: unknown) =>
-  t === 'n' ? typeof v === 'number' && Number.isInteger(v) : t === 'b' ? typeof v === 'boolean' : typeof v === 'string';
+const leafOk = (t: 'n' | 'd' | 'b' | 's' | 'record', v: unknown) => {
+  switch (t) {
+    case 'n':
+      return typeof v === 'number' && Number.isInteger(v);
+    case 'd':
+      return typeof v === 'number';
+    case 'b':
+      return typeof v === 'boolean';
+    case 's':
+      return typeof v === 'string';
+    case 'record':
+      return v === 'all' || v === 'first' || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
+  }
+};
 
-/** What a server older than v2.0.1 does not take, by index path: a rung's new fields, the video settings, the policy. */
+/**
+ * What a server older than v2.0.1 does not take, by index path: the texts
+ * for people, a rung's new fields, the video settings, the gain, the
+ * margins, the recorded renditions, the live segments, a push's name and
+ * switch, the policy.
+ */
 const V201_FIELD =
-  /^(transcode\.(renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)|video)|playback_policy)$/;
+  /^(title|description|tags|live|playback_policy|dvr\.renditions|outputs\.push\.\d+\.(name|disabled)|transcode\.(renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)|video|audio\.gain_db|watermark\.margin_[xy]_pct))$/;
 
 /**
  * What the form can't show of doc: unknown, every key outside the schema
@@ -342,6 +387,7 @@ const ROOT_LABEL: Record<string, string> = {
   'transcode.watermark': 'Watermark',
   'transcode.video': 'Video',
   dvr: 'Recording (DVR)',
+  live: 'Live segments',
   thumbnail: 'Thumbnail',
 };
 

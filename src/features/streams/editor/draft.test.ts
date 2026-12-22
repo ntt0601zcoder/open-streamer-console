@@ -68,7 +68,7 @@ describe('draft', () => {
     const d = fromDoc({ name: 'a', template: 't', inputs: [{ url: 'x' }] });
     const inputs = [...(d.inputs ?? [])];
     inputs.push({ id: 'n1', url: '', timeout: '1a', program: '', pids: '', headers: [] });
-    const doc = toDoc({ ...d, inputs, dvr: { retention: '', max_size: '' } }, {});
+    const doc = toDoc({ ...d, inputs, dvr: { retention: '', max_size: '', record: '' } }, {});
     expect(doc.inputs).toEqual([{ url: 'x' }, { url: '', timeout_sec: '1a' }]);
     expect(doc.dvr).toEqual({});
   });
@@ -179,7 +179,7 @@ describe('draft', () => {
       { name: 'a', transcode: { renditions: [] } },
     ] as Stream[])
       expect(toDoc(fromDoc(stored), stored)).toEqual(stored);
-    expect(toDoc({ ...fromDoc(base), dvr: { retention: '', max_size: '' } }, base)).toEqual({ name: 'a' });
+    expect(toDoc({ ...fromDoc(base), dvr: { retention: '', max_size: '', record: '' } }, base)).toEqual({ name: 'a' });
     expect(toDoc({ ...fromDoc(base), renditions: [] }, base)).toEqual({ name: 'a' });
   });
 
@@ -203,12 +203,17 @@ describe('draft', () => {
     const base: Stream = { name: 'a', dvr: {} };
     const d = fromDoc({ name: 'a', inputs: [{ url: 'x', headers: { A: '1' } }] });
     const s = settle(
-      { ...d, inputs: [], thumbnail: { interval: '', height: '', quality: '' }, dvr: { retention: '', max_size: '' } },
+      {
+        ...d,
+        inputs: [],
+        thumbnail: { interval: '', height: '', quality: '' },
+        dvr: { retention: '', max_size: '', record: '' },
+      },
       base,
     );
     expect(s.inputs).toBeUndefined();
     expect(s.thumbnail).toBeUndefined();
-    expect(s.dvr).toEqual({ retention: '', max_size: '' });
+    expect(s.dvr).toEqual({ retention: '', max_size: '', record: '' });
     const twice = {
       ...d,
       inputs: [
@@ -422,7 +427,17 @@ describe('draft', () => {
       inputs: [{ url: 'srt://x' }],
       transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 2500 }] },
     };
-    const wm = { text: '', image: '', font: '', position: 'br', opacity: '', size: '', time_zone: '' };
+    const wm = {
+      text: '',
+      image: '',
+      font: '',
+      position: 'br',
+      opacity: '',
+      size: '',
+      time_zone: '',
+      marginX: '',
+      marginY: '',
+    };
     const img = prepare({ ...fromDoc(base), watermark: { ...wm, kind: 'image' } }, ctx(base));
     expect(img.errors).toEqual({ 'transcode.watermark.image': 'Choose an image.' });
     expect(img.doc.transcode?.watermark).toEqual({ position: 'br' });

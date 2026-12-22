@@ -13,6 +13,7 @@ import { AdvancedSection } from './sections/Advanced';
 import { DvrSection } from './sections/Dvr';
 import { GeneralSection } from './sections/General';
 import { InputsSection } from './sections/Inputs';
+import { LiveSection } from './sections/Live';
 import { OutputsSection } from './sections/Outputs';
 import { PolicySection } from './sections/Policy';
 import { ProtectionSection } from './sections/Protection';
@@ -182,6 +183,7 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
                     <TranscoderSection model={model} />
                     <WatermarkSection model={model} />
                     <DvrSection model={model} />
+                    {model.ctx.v201 !== false && <LiveSection model={model} />}
                     <ThumbnailSection model={model} />
                   </>
                 )}

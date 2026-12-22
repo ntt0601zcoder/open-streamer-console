@@ -176,7 +176,7 @@ export interface paths {
         post?: never;
         /**
          * Delete one playback policy.
-         * @description Refused while a configured stream or a template names the policy in its own document (policy_in_use).
+         * @description Refused while a configured stream or a template names the policy in its own document (policy_in_use). An entry that the start left out of the config is not looked at for that. While the config still holds such an entry after the delete, the answer is 422 invalid_config with its errors, and nothing is deleted.
          */
         delete: operations["deletePolicy"];
         options?: never;
@@ -382,7 +382,7 @@ export interface paths {
         };
         /**
          * The document a stream runs.
-         * @description The effective document of a configured or a runtime stream: every unit it leaves out (inputs, layout, audio_language, transcode.renditions, transcode.audio, transcode.watermark, transcode.video, thumbnail, dvr, outputs) filled from its template, outputs never absent. Redacted like every stream document: an inherited secret shows xxxxx too. It has no ETag: it is no stored document, and no write takes it as a precondition.
+         * @description The effective document of a configured or a runtime stream: every unit it leaves out (inputs, layout, audio_language, transcode.renditions, transcode.audio, transcode.watermark, transcode.video, thumbnail, dvr, live, outputs, playback_policy) filled from its template, outputs never absent. Redacted like every stream document: an inherited secret shows xxxxx too. It has no ETag: it is no stored document, and no write takes it as a precondition.
          */
         get: operations["resolvedStream"];
         put?: never;
@@ -701,6 +701,8 @@ export interface components {
             channels?: number;
             /** @description The source's audio is carried as it is. */
             copy?: boolean;
+            /** @description The gain on the audio before it is encoded, in dB, in steps of 0.1; 0, the default, changes nothing. A sample it takes past full scale stays at full scale. It does nothing beside copy. A change is applied live. */
+            gain_db?: number;
             /** @description The sample rate in Hz; 0 means the source's. */
             sample_rate?: number;
         };
@@ -750,6 +752,8 @@ export interface components {
         DVR: {
             /** @description The cap on the recording's size in MB: 0 for no cap, or 100 to 104857600 (100 TiB). Needs a retention_hours above 0. */
             max_size_mb?: number;
+            /** @description Which renditions of the stream's ladder are recorded: all (the default), first (the first of transcode.renditions) or a list of labels, each one a label of the resolved transcode.renditions. The audio is always recorded. Without a ladder it does nothing. Needs a retention_hours above 0. */
+            renditions?: ("all" | "first") | string[];
             /** @description The hours of recording kept, 0 to 8760 (365 days); 0 means no DVR. */
             retention_hours?: number;
         };
@@ -865,7 +869,7 @@ export interface components {
              * @enum {string}
              */
             code: "bad_request" | "unauthorized" | "forbidden" | "not_found" | "not_running" | "conflict" | "config_changed" | "config_unreadable" | "precondition_failed" | "too_large" | "unsupported_media_type" | "invalid_config" | "invalid_spec" | "precondition_required" | "too_many_attempts" | "config_write_failed" | "internal" | "unavailable" | "invalid_asset" | "assets_full" | "assets_off" | "asset_in_use" | "policy_in_use" | "asset_write_failed" | "probe_failed" | "config_invalid_entries" | "vod_file_in_use" | "invalid_vod_file" | "vod_full" | "vod_write_failed" | "runtime_stream" | "no_token_secret";
-            /** @description Every single error, for the codes that have several: conflict, invalid_config, invalid_spec; for asset_in_use, the names of the streams, then each template as template <name>. */
+            /** @description Every single error, for the codes that have several: conflict, invalid_config, invalid_spec; for asset_in_use, the names of the streams, then each template as template <name>; for policy_in_use, each as stream <name> or template <name>. A list stops at 100 entries, and a longer one then ends with "and N more". */
             errors?: string[];
             /** @description A sentence for a person. */
             message: string;
@@ -892,6 +896,13 @@ export interface components {
             /** @description The ingest URL. A file is read through a VOD mount, as <vod_name>://<path in the VOD> (a mount of the config's vod section, the path in it taken literally); a bare path and a file:// URL are refused. Its password, the credentials in its path and query and an RTMP stream key are write-only: a response shows xxxxx in their place, and the URL written back as shown keeps the stored secret while nothing else in it changed; a mask that stands for no stored secret of this stream is refused. */
             url: string;
         };
+        /** @description The segments of a stream's HLS (MPEG-TS and fMP4) and DASH outputs, its renditions included. segment_sec times window_segments, the defaults counted, is at most 300 seconds: the segments are kept in memory. */
+        Live: {
+            /** @description The least length of a segment in seconds, 1 to 10: it ends at the next keyframe. 0 means the default, 2. */
+            segment_sec?: number;
+            /** @description How many segments a playlist or a manifest lists, 3 to 60. 0 means the default, 6. */
+            window_segments?: number;
+        };
         /** @description The signed-in user, the server's version and its media endpoints. */
         Me: {
             /** @description The media listeners' ports and the shared servers' apps. */
@@ -911,10 +922,10 @@ export interface components {
         /** @description What an edit did to one stream. */
         Outcome: {
             /**
-             * @description created: a new stream. started: it was disabled or stopped and now runs; also a stream that did not differ but had been left stopped because it could not run (a listen address in use, a missing asset), which every edit and reload tries again. stopped: the stream has no supervisor after the edit (it is disabled). unchanged: nothing differed; a stream left stopped that still cannot run stays so, with its last_error refreshed. outputs: only the outputs differed, applied in place. live: the inputs, the watermark, the audio language or the DVR of a running stream were changed in place; no session ended. rebuild: the stream was rebuilt. deleted: the stream is gone.
+             * @description created: a new stream. started: it was disabled or stopped and now runs; also a stream that did not differ but had been left stopped because it could not run (a listen address in use, a missing asset), which every edit and reload tries again. stopped: the stream has no supervisor after the edit (it is disabled). unchanged: nothing differed; a stream left stopped that still cannot run stays so, with its last_error refreshed. metadata: only the title, the description or the tags differed, which nothing that runs reads; the stream was not touched, whether it runs or not. outputs: only the outputs differed, applied in place. live: the inputs, the watermark, the audio language or the DVR of a running stream were changed in place; no session ended. rebuild: the stream was rebuilt. deleted: the stream is gone.
              * @enum {string}
              */
-            applied: "created" | "started" | "stopped" | "unchanged" | "outputs" | "live" | "rebuild" | "deleted";
+            applied: "created" | "started" | "stopped" | "unchanged" | "metadata" | "outputs" | "live" | "rebuild" | "deleted";
             /** @description The stream's name. */
             name: string;
         };
@@ -975,7 +986,7 @@ export interface components {
         PolicyStatus: {
             /** @description The policy's code. */
             code: string;
-            /** @description The play requests and sessions the policy refused, by reason, every reason present, zero included. The counts run from the server's start or from when the code was created, and survive every edit of the policy; openstreamer_policy_refused_total holds the same counts. */
+            /** @description The play requests the policy refused, by reason, every reason present, zero included. A session that an edit of the policy ends is not counted here but in openstreamer_sessions_revoked_total, with the reason policy, or auth when its token no longer verifies. The counts run from the server's start or from when the code was created, and survive every edit of the policy; openstreamer_policy_refused_total holds the same counts. */
             refused: {
                 country_denied: number;
                 country_not_allowed: number;
@@ -994,9 +1005,13 @@ export interface components {
             /** @description The templates that name the policy, sorted; [] when none. */
             templates: string[];
         };
-        /** @description One target the stream is pushed to. */
+        /** @description One target the stream is pushed to. Switching one off or on, or renaming it, is applied in place: no other target and no viewer is touched. */
         Push: {
-            /** @description The target URL; write-only like an input URL. */
+            /** @description The target stays in the document, its URL and key included, and the server does not connect to it. Absent: false. */
+            disabled?: boolean;
+            /** @description A name for people, shown in the status: not blank, not a URL, no control character. Absent without one. It need not be unique. */
+            name?: string;
+            /** @description The target URL; write-only like an input URL. The mask of a target that is off is resolved as any other's. Among targets whose URLs are shown alike, a mask stands for the stored target of the entry's name, and without one for the target in its place; a write that switches one of such targets on and another off is refused, unless each has its stored name and place. */
             url: string;
         };
         /** @description The answer to a policy PUT. */
@@ -1015,13 +1030,13 @@ export interface components {
              * @description What the edit did; see Outcome.applied.
              * @enum {string}
              */
-            applied: "created" | "started" | "stopped" | "unchanged" | "outputs" | "live" | "rebuild" | "deleted";
+            applied: "created" | "started" | "stopped" | "unchanged" | "metadata" | "outputs" | "live" | "rebuild" | "deleted";
             /** @description The document as stored, redacted like every response. */
             stream: components["schemas"]["Stream"];
         };
         /** @description One rung of a ladder: a copy of the source, or an encode. */
         Rendition: {
-            /** @description The number of consecutive B-frames, at most 3; 0 means the encoder's default (2; none for baseline and AV1), -1 means none. av1 takes only 0, baseline 0 or -1. */
+            /** @description The number of consecutive B-frames, at most 3; absent means the default (2; none for baseline and AV1), and 0 means none, as -1 does. av1 and baseline take only 0 and -1. */
             b_frames?: number;
             /** @description The video bitrate in kbit/s; at most 100000 for av1. */
             bitrate_kbps?: number;
@@ -1045,11 +1060,11 @@ export interface components {
             label: string;
             /** @description The least level the video declares; empty means the encoder's choice. h264: 3.0, 3.1, 3.2, 4.0, 4.1, 4.2, 5.0, 5.1 or 5.2; h265: 3.0, 3.1, 4.0, 4.1, 5.0, 5.1, 5.2, 6.0, 6.1 or 6.2; av1 takes none. */
             level?: string;
-            /** @description The peak video bitrate in kbit/s; 0 means the encoder's default. */
+            /** @description The peak video bitrate in kbit/s; 0 means bitrate_kbps. */
             max_bitrate_kbps?: number;
             /** @description Fail the ladder when NVENC cannot be opened for this rendition, instead of encoding it with the codec's software encoder; needs encoder nvenc. */
             no_fallback?: boolean;
-            /** @description The encoder's preset; empty means its default. x264 and x265: ultrafast, superfast, veryfast (the default), faster, fast, medium, slow, slower or veryslow; svtav1: 0 to 13 (default 10); nvenc: p1 to p7 (default p4). */
+            /** @description The encoder's preset; empty means its default. x264 and x265: ultrafast, superfast, veryfast (the default), faster, fast, medium, slow, slower, veryslow or placebo; svtav1: 0 to 13 (default 10); nvenc: p1 to p7 (default p4). */
             preset?: string;
             /** @description The codec's profile; empty means its default. h264: high (the default), main or baseline; h265: main (the default) or main10; av1: main. */
             profile?: string;
@@ -1079,6 +1094,8 @@ export interface components {
             authorized: boolean;
             /** @description What the output wrote to the transport for this session. */
             bytes: number;
+            /** @description The country of the address when the session started, an ISO 3166-1 alpha-2 code. Absent without sessions.geoip_db, and for an address it does not know. */
+            country?: string;
             /**
              * @description play: a viewer; publish: a publisher, whose output is the protocol it arrived on and whose bytes are what it sent.
              * @enum {string}
@@ -1165,7 +1182,7 @@ export interface components {
             outputs: components["schemas"]["Outputs"];
             /** @description The input a manual switch pinned (POST /api/v1/streams/{name}/inputs/{index}/activate); -1 when none, always for a stream that is not running, and once input 0 is active. */
             pinned_input: number;
-            /** @description The state of each push. */
+            /** @description The state of each push target, in the order of outputs.push, the ones that are off included. Absent between generations. */
             pushes?: components["schemas"]["StatusPush"][];
             /** @description Rebuilds for an edit. */
             rebuilds: number;
@@ -1191,8 +1208,12 @@ export interface components {
              * @enum {string}
              */
             state: "stopped" | "starting" | "running" | "no_input" | "backoff";
+            /** @description The tags of its document, in the order written. Absent without one, and for a runtime stream. */
+            tags?: string[];
             /** @description The stream's template: the template key of its document, or the template a runtime stream was made from. Absent without one. */
             template?: string;
+            /** @description The title of its document. Absent without one, and for a runtime stream. */
+            title?: string;
             /** @description The live tracks of the source. */
             tracks: components["schemas"]["StatusTrack"][];
             /** @description The transcoder or thumbnailer, when the stream has one. */
@@ -1202,14 +1223,14 @@ export interface components {
         StatusInput: {
             /** @description The media payload rate read from the input, 8 × bytes per second ÷ 1000, rounded; an EWMA with τ = 5 s, sampled once a second. 0 when nothing flows or before two samples. */
             bitrate_kbps: number;
-            /** @description The input's latest failures since the generation began, oldest first, at most 5; empty when none. */
+            /** @description The input's latest failures since the generation began, oldest first, at most 5; empty when none. An input that reaches its end and is opened again, as a looping file is, has not failed. */
             errors: components["schemas"]["StatusInputError"][];
             /** @description The input's index in inputs. */
             index: number;
             /** @description The packet counts of the input's current connection, since it opened. Present only while a connection that measures loss is open: an srt:// caller, an srt:// listener with a publisher connected, a publish:// input whose current publisher came over SRT, or an rtsp:// pull. */
             packet_loss?: components["schemas"]["StatusPacketLoss"];
             /**
-             * @description active: it feeds the stream. standby: open and delivering, not active (a fail-back probe, a listener, a pinned input waiting for its key frame). opening: open or listening, no frame yet. backoff: failed, waiting to retry. idle: not open.
+             * @description active: it feeds the stream. standby: open and delivering, not active (a fail-back probe, a listener, a pinned input waiting for its key frame). opening: open or listening, no frame yet. backoff: failed, waiting to retry. idle: not open, and not retried while the active input plays: a pull input below it, or above it while it is pinned.
              * @enum {string}
              */
             state: "active" | "standby" | "opening" | "backoff" | "idle";
@@ -1221,7 +1242,7 @@ export interface components {
              * @description When the input failed.
              */
             at: string;
-            /** @description The error, scrubbed: it holds no URL secret, header value or host path. It is then cut to at most 512 bytes at a UTF-8 boundary, and a cut message ends with "… (cut)". */
+            /** @description The error, scrubbed: it holds no URL secret, header value or host path. A text over 512 bytes is then cut at a UTF-8 boundary, to at most 512 bytes with the "… (cut)" that ends it. */
             message: string;
         };
         /** @description The state of every configured and runtime stream. */
@@ -1246,7 +1267,9 @@ export interface components {
             id: string;
             /** @description The last error, redacted. */
             last_error?: string;
-            /** @description The state of the push. */
+            /** @description The target's name in outputs.push; absent without one. */
+            name?: string;
+            /** @description The state of the push: idle for the instant before it starts, waiting for the stream's media, connecting, publishing, backoff between two tries, or disabled for a target that is switched off, which has no connection, no counts, no error and no metrics. */
             state: string;
             /** @description The target URL, redacted. */
             target: string;
@@ -1255,7 +1278,7 @@ export interface components {
         StatusRendition: {
             /** @description The measured media payload rate of every track of the rung, 8 × bytes per second ÷ 1000, rounded; an EWMA with τ = 5 s. */
             bitrate_kbps: number;
-            /** @description The RFC 6381 codecs string of the rung, for MediaSource.isTypeSupported: its video track's, then its audio track's, joined by a comma, as in the CODECS of its variant in the HLS master playlist, such as avc1.64001F,mp4a.40.2; omitted until known. */
+            /** @description The RFC 6381 codecs string of the rung, for MediaSource.isTypeSupported: its video track's, then its audio track's, joined by a comma, as in the CODECS of its variant in the HLS master playlist, such as avc1.64001F,mp4a.40.2; omitted while the string of either track is unknown. */
             codecs?: string;
             /** @description Frames per second of the rung's video track, rounded to 2 decimals; absent until measured, and without video. */
             fps?: number;
@@ -1316,6 +1339,8 @@ export interface components {
         Stream: {
             /** @description BCP 47 tag of the stream's audio, written to the HLS masters and the MPD; absent or "": not declared. */
             audio_language?: string;
+            /** @description A description, for people: at most 1024 characters, line breaks the only control characters. Kept and shown as title is, and the stream's own. */
+            description?: string;
             /** @description The stream is kept in the config and does not run. */
             disabled?: boolean;
             /** @description The stream's recording; absent, or a retention_hours of 0, for none. Turning it off keeps the recording until it ages out. An edit of it alone is applied live. */
@@ -1324,16 +1349,22 @@ export interface components {
             inputs?: components["schemas"]["Input"][];
             /** @description The track kinds to carry; empty means both. */
             layout?: ("video" | "audio")[];
+            /** @description The length of the segments of HLS and DASH, and how many the playlists list; absent, or {}, segments of 2 s and 6 of them. An edit of it alone is applied live. */
+            live?: components["schemas"]["Live"];
             /** @description The stream's name; in a PUT body it may be empty and must otherwise equal the path's. Not a Windows device name. */
             name?: string;
             /** @description The outputs the stream is served on, and where it is pushed; absent, or {}, every output is off. */
             outputs?: components["schemas"]["Outputs"];
             /** @description The code of the playback policy, from the config's policies section, that admits the stream's viewers on every output; absent, the template's; "": none, which turns the template's off. It must name a policy the config keeps. An edit of it alone is applied as outputs, in place. */
             playback_policy?: string;
-            /** @description The template, from the config's templates section, the stream inherits from: every unit it leaves out (inputs, layout, audio_language, transcode.renditions, transcode.audio, transcode.watermark, transcode.video, thumbnail, dvr, outputs, playback_policy) is the template's, and a unit it writes, its off value included, replaces the template's whole. Absent: none. The document keeps what was written. */
+            /** @description Tags to find and group streams by, in the order written. Each has 1 to 32 characters, none a comma or a control character. Kept and shown as title is, and the stream's own. */
+            tags?: string[];
+            /** @description The template, from the config's templates section, the stream inherits from: every unit it leaves out (inputs, layout, audio_language, transcode.renditions, transcode.audio, transcode.watermark, transcode.video, thumbnail, dvr, live, outputs, playback_policy) is the template's, and a unit it writes, its off value included, replaces the template's whole. Absent: none. The document keeps what was written. */
             template?: string;
             /** @description The operator preview of the source; absent for none. It is on only with an interval_sec above 0: {} is off. */
             thumbnail?: components["schemas"]["Thumbnail"];
+            /** @description The stream's title, for people: at most 128 characters of any script, none a control character. Kept as written; the name stays the identifier. The stream's own: no template gives one. The secret of a URL written in it shows xxxxx, and the text sent back as shown keeps the stored one. */
+            title?: string;
             /** @description The ladder; absent, or without renditions, for a passthrough stream. */
             transcode?: components["schemas"]["Transcode"];
         };
@@ -1347,6 +1378,8 @@ export interface components {
             inputs?: components["schemas"]["Input"][];
             /** @description As a stream's. */
             layout?: ("video" | "audio")[];
+            /** @description As a stream's. */
+            live?: components["schemas"]["Live"];
             /** @description The most runtime streams of this template at once; 0 or absent: no cap of its own. A template with prefixes and without publish_auth needs 1 to 1000. */
             max_streams?: number;
             /** @description The template's name, which a stream's template key names. */
@@ -1452,6 +1485,10 @@ export interface components {
             font?: string;
             /** @description The name of a PNG or JPEG file in the assets directory. */
             image?: string;
+            /** @description The distance from the left or right side of the corner, in percent of the picture's width; absent means 2 % of the picture's height. A mark that this leaves no room for stops at the opposite side. Refused with position c. */
+            margin_x_pct?: number;
+            /** @description The distance from the top or bottom of the corner, in percent of the picture's height; absent means 2 % of the picture's height. A mark that this leaves no room for stops at the opposite side. Refused with position c. */
+            margin_y_pct?: number;
             /** @description The opacity in percent; 0 means the default. */
             opacity_pct?: number;
             /**
@@ -1883,7 +1920,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The YAML text as last loaded, reloaded or written, with every stream secret masked as xxxxx (a URL's credentials, an SRT passphrase, and the URLs in comments), and sessions.token_secret and every user's password hash masked too; a PUT that sends it back keeps the stored secrets. The paths of the host are shown as written. The ETag is a keyed tag of the stored text, which changes when the server restarts. */
+            /** @description The YAML text as last loaded, reloaded or written, with every stream secret masked as xxxxx (a URL's credentials, an SRT passphrase, and the URLs in comments), and sessions.token_secret, every policy's token_secret and every user's password hash masked too; a PUT that sends it back keeps the stored secrets. The paths of the host are shown as written. The ETag is a keyed tag of the stored text, which changes when the server restarts. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -1921,7 +1958,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description The YAML text, at most 4194304 bytes. A stream's input URL, push URL or srt_passphrase that holds xxxxx keeps the secret the stored entry of the same name holds for it, a sessions.token_secret that is xxxxx keeps the stored one, and a user's password that is xxxxx keeps the stored hash of the user of that name; each is refused (422) when there is none; a text without a mask is written byte for byte as sent. */
+        /** @description The YAML text, at most 4194304 bytes. A stream's input URL, push URL or srt_passphrase that holds xxxxx keeps the secret the stored entry of the same name holds for it, a sessions.token_secret that is xxxxx keeps the stored one, a policy's token_secret that is xxxxx keeps the stored one of the policy of that code, and a user's password that is xxxxx keeps the stored hash of the user of that name; each is refused (422) when there is none; a text without a mask is written byte for byte as sent. */
         requestBody: {
             content: {
                 "application/yaml": string;
@@ -2214,7 +2251,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             /** @description not_found: no such policy, or a code no policy can have. */
             404: components["responses"]["NotFound"];
-            /** @description policy_in_use: configured streams or templates name the policy; errors lists each as stream <name> or template <name>, sorted. config_changed: the config file was edited by hand; reload first. */
+            /** @description policy_in_use: configured streams or templates name the policy; errors lists each as stream <name> or template <name>, sorted, the streams first; the list stops at 100 names, and a longer one then ends with "and N more". config_changed: the config file was edited by hand; reload first. */
             409: components["responses"]["Conflict"];
             /** @description precondition_failed: If-Match is neither * nor the policy's ETag, or names a policy that is not in force. */
             412: components["responses"]["PreconditionFailed"];

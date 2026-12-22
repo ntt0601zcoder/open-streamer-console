@@ -14,7 +14,17 @@ const W = 'transcode.watermark' as const;
 
 type Kind = 'off' | 'image' | 'text';
 
-const WM_OFF: WatermarkDraft = { text: '', image: '', font: '', position: '', opacity: '', size: '', time_zone: '' };
+const WM_OFF: WatermarkDraft = {
+  text: '',
+  image: '',
+  font: '',
+  position: '',
+  opacity: '',
+  size: '',
+  time_zone: '',
+  marginX: '',
+  marginY: '',
+};
 
 const KINDS = [
   { value: 'off', label: 'Off' },
@@ -217,7 +227,7 @@ function TextFields({
   );
 }
 
-/** Position, opacity and size: what both kinds share. */
+/** Position, margins (server v2.0.1), opacity and size: what both kinds share. */
 function Shared({
   model,
   wm,
@@ -231,6 +241,14 @@ function Shared({
   const errId = `${name}-err`;
   const posErr = errAt(model, `${W}.position`);
   const cur = wm.position === '' ? 'tl' : wm.position;
+  // The centre takes no margin: choosing it is choosing none.
+  const place = (p: (typeof POSITIONS)[number]['value']) =>
+    set(`${W}.position`, (x) => ({
+      ...x,
+      position: p === 'tl' ? '' : p,
+      ...(p === 'c' ? { marginX: '', marginY: '' } : {}),
+    }));
+  const margins = model.ctx.v201 !== false;
   // The control a summary line focuses: the checked radio, else the first.
   const target = POSITIONS.some((p) => p.value === cur) ? cur : 'tl';
   return (
@@ -252,7 +270,7 @@ function Shared({
                 checked={cur === p.value}
                 data-ekey={p.value === target ? `${W}.position` : undefined}
                 aria-invalid={posErr === undefined ? undefined : true}
-                onChange={() => set(`${W}.position`, (x) => ({ ...x, position: p.value === 'tl' ? '' : p.value }))}
+                onChange={() => place(p.value)}
               />
               <span className="form-check-label">{p.label}</span>
             </label>
@@ -266,6 +284,33 @@ function Shared({
         )}
       </fieldset>
       <div className="editor-fields">
+        {margins && (cur !== 'c' || wm.marginX !== '' || wm.marginY !== '') && (
+          <div className="editor-fields editor-fields--pair">
+            <TextField
+              label="Margin from the side (%)"
+              hint="Of the picture's width, 0 to 100. Empty: 2 % of the height."
+              error={errAt(model, `${W}.margin_x_pct`)}
+              ekey={`${W}.margin_x_pct`}
+              decimal
+              className="editor-num"
+              value={wm.marginX}
+              onChange={(marginX) => set(`${W}.margin_x_pct`, (x) => ({ ...x, marginX }))}
+            />
+            <TextField
+              label="Margin from the top or bottom (%)"
+              hint="Of the picture's height, 0 to 100. Empty: 2 %."
+              error={errAt(model, `${W}.margin_y_pct`)}
+              ekey={`${W}.margin_y_pct`}
+              decimal
+              className="editor-num"
+              value={wm.marginY}
+              onChange={(marginY) => set(`${W}.margin_y_pct`, (x) => ({ ...x, marginY }))}
+            />
+          </div>
+        )}
+        {margins && cur === 'c' && wm.marginX === '' && wm.marginY === '' && (
+          <p className="field-hint m-0">The centre takes no margin.</p>
+        )}
         <TextField
           label="Opacity (%)"
           hint="Empty or 0: 100 %."

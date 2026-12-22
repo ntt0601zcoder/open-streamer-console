@@ -10,7 +10,7 @@ import type { EditorModel } from '../model';
 export const errAt = (m: EditorModel, key: string): string | undefined =>
   m.errors[key] === undefined ? undefined : redactText(m.errors[key]);
 
-/** A text control: text as typed, mono for names and URLs, numeric keyboards for numbers. */
+/** A text control: text as typed, mono for names and URLs, numeric keyboards for numbers, dir auto for people's own words. */
 export function TextField({
   label,
   hint,
@@ -20,6 +20,8 @@ export function TextField({
   onChange,
   mono = false,
   numeric = false,
+  decimal = false,
+  dir,
   className,
   list,
   placeholder,
@@ -36,6 +38,9 @@ export function TextField({
   onChange(v: string): void;
   mono?: boolean;
   numeric?: boolean;
+  /** A number that may hold a fraction. */
+  decimal?: boolean;
+  dir?: 'auto';
   className?: string;
   list?: string;
   placeholder?: string;
@@ -63,7 +68,8 @@ export function TextField({
             data-ekey={ekey}
             autoComplete="off"
             spellCheck={false}
-            inputMode={numeric ? 'numeric' : undefined}
+            inputMode={numeric ? 'numeric' : decimal ? 'decimal' : undefined}
+            dir={dir}
             list={list}
             placeholder={placeholder}
             disabled={disabled}
@@ -84,6 +90,41 @@ export function TextField({
           </div>
         );
       }}
+    </Field>
+  );
+}
+
+/** A text of several lines, as typed, in its own direction. */
+export function TextAreaField({
+  label,
+  hint,
+  error,
+  ekey,
+  value,
+  onChange,
+  rows = 4,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string | undefined;
+  ekey: string;
+  value: string;
+  onChange(v: string): void;
+  rows?: number;
+}) {
+  return (
+    <Field label={label} hint={hint} {...(error === undefined ? {} : { error })}>
+      {(p) => (
+        <textarea
+          {...p}
+          className="input editor-text"
+          data-ekey={ekey}
+          dir="auto"
+          rows={rows}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
     </Field>
   );
 }

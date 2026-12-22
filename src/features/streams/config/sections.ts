@@ -23,6 +23,7 @@ export type SectionId =
   | 'transcoder'
   | 'watermark'
   | 'dvr'
+  | 'live'
   | 'thumbnail';
 
 export interface SectionDef {
@@ -36,7 +37,12 @@ export interface SectionDef {
 const each = (prefix: string, keys: string[]) => keys.map((k) => `${prefix}${k}`);
 
 export const SECTIONS: readonly SectionDef[] = [
-  { id: 'general', title: 'General', units: [], paths: ['name', 'template', 'disabled'] },
+  {
+    id: 'general',
+    title: 'General',
+    units: [],
+    paths: ['name', 'title', 'description', 'tags', 'template', 'disabled'],
+  },
   {
     id: 'inputs',
     title: 'Inputs',
@@ -62,7 +68,12 @@ export const SECTIONS: readonly SectionDef[] = [
     paths: ['outputs.play_auth', 'outputs.srt_passphrase'],
   },
   { id: 'policy', title: 'Playback policy', units: ['playback_policy'], paths: ['playback_policy'] },
-  { id: 'push', title: 'Push destinations', units: ['outputs'], paths: ['outputs.push[].url'] },
+  {
+    id: 'push',
+    title: 'Push destinations',
+    units: ['outputs'],
+    paths: each('outputs.push[].', ['url', 'name', 'disabled']),
+  },
   {
     id: 'transcoder',
     title: 'Transcoder',
@@ -86,16 +97,32 @@ export const SECTIONS: readonly SectionDef[] = [
         'no_fallback',
       ]),
       ...each('transcode.video.', ['deinterlace', 'keyframe_interval_sec']),
-      ...each('transcode.audio.', ['copy', 'bitrate_kbps', 'channels', 'sample_rate']),
+      ...each('transcode.audio.', ['copy', 'bitrate_kbps', 'channels', 'sample_rate', 'gain_db']),
     ],
   },
   {
     id: 'watermark',
     title: 'Watermark',
     units: ['transcode.watermark'],
-    paths: each('transcode.watermark.', ['text', 'image', 'font', 'position', 'opacity_pct', 'size_pct', 'time_zone']),
+    paths: each('transcode.watermark.', [
+      'text',
+      'image',
+      'font',
+      'position',
+      'margin_x_pct',
+      'margin_y_pct',
+      'opacity_pct',
+      'size_pct',
+      'time_zone',
+    ]),
   },
-  { id: 'dvr', title: 'Recording (DVR)', units: ['dvr'], paths: ['dvr.retention_hours', 'dvr.max_size_mb'] },
+  {
+    id: 'dvr',
+    title: 'Recording (DVR)',
+    units: ['dvr'],
+    paths: each('dvr.', ['retention_hours', 'max_size_mb', 'renditions']),
+  },
+  { id: 'live', title: 'Live segments', units: ['live'], paths: each('live.', ['segment_sec', 'window_segments']) },
   {
     id: 'thumbnail',
     title: 'Thumbnail',
@@ -103,6 +130,10 @@ export const SECTIONS: readonly SectionDef[] = [
     paths: each('thumbnail.', ['interval_sec', 'height', 'quality']),
   },
 ];
+
+/** The sections as the server knows them: without the live segments when v201 is false (useV201). */
+export const sectionsFor = (v201: boolean): readonly SectionDef[] =>
+  v201 ? SECTIONS : SECTIONS.filter((s) => s.id !== 'live');
 
 /** Every leaf path of the Stream schema, by section. */
 export const FIELD_PATHS: readonly string[] = SECTIONS.flatMap((s) => s.paths);

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import type { Rendition } from '../../../../api/contract';
+import { useId, useState } from 'react';
+import type { LiveSegments, Rendition } from '../../../../api/contract';
+import { liveOf, segmentLength } from '../../config/segments';
 import { DEINTERLACE_LABEL, videoOff } from '../codecs';
 import { unitOf, type VideoDraft } from '../draft';
 import type { EditorModel } from '../model';
@@ -12,6 +13,14 @@ const V = 'transcode.video' as const;
 export const VIDEO_PASSES = "No transcoder: the source's pictures pass as they come. Add a rendition to set the video.";
 export const KEYFRAME_HINT =
   "0 follows the source's key frames. Every rendition gets a key frame at the same moments, so players can switch renditions cleanly.";
+
+/** What the key frames do to the live segments: every whole number of seconds typed, 0 for the source's. */
+export function segmentHint(every: number, sec: number): string {
+  const rule = 'HLS and DASH segments end only at a key frame';
+  if (every === 0) return `${rule}: a source with rare ones makes them longer.`;
+  const len = segmentLength(sec, every);
+  return `${rule}: with a segment length of ${sec} s, each lasts ${len} s.`;
+}
 
 const VIDEO_OFF: VideoDraft = { deinterlace: '', keyframe: '' };
 
@@ -44,6 +53,11 @@ export function VideoBlock({ model }: { model: EditorModel }) {
     unitOf(model.draft, V) === undefined &&
     eff.known &&
     (eff.value === undefined || videoOff(eff.value));
+  const segId = useId();
+  const live = model.shown('live');
+  const sec = live.known ? liveOf(live.value as LiveSegments | undefined).segment_sec : null;
+  // A written 0 and an empty field are the source's own; text that is no number gets no hint, Save says so.
+  const every = /^\d*$/.test(d.keyframe) ? Number(d.keyframe) : null;
   const copied = rungs.some((r) => r.copy === true);
   const keyframeError = errAt(model, `${V}.keyframe_interval_sec`);
   // A written progressive is the default, by its other name.
@@ -67,20 +81,26 @@ export function VideoBlock({ model }: { model: EditorModel }) {
               options={withStored(DEINTERLACE_OPTIONS, deinterlace)}
               onChange={(m) => set(`${V}.deinterlace`, (x) => ({ ...x, deinterlace: m as VideoDraft['deinterlace'] }))}
             />
-            <TextField
-              label="Key frame every"
-              hint={copied && keyframeError === undefined ? TEXT.keyframeCopy : KEYFRAME_HINT}
-              error={keyframeError}
-              ekey={`${V}.keyframe_interval_sec`}
-              numeric
-              className="editor-num"
-              unit={['s', 'seconds']}
-              placeholder="0"
-              onFocused={setTyping}
-              disabled={copied && !typing && Number(d.keyframe) === 0}
-              value={d.keyframe}
-              onChange={(keyframe) => set(`${V}.keyframe_interval_sec`, (x) => ({ ...x, keyframe }))}
-            />
+            <div>
+              <TextField
+                label="Key frame every"
+                hint={copied && keyframeError === undefined ? TEXT.keyframeCopy : KEYFRAME_HINT}
+                error={keyframeError}
+                ekey={`${V}.keyframe_interval_sec`}
+                numeric
+                className="editor-num"
+                unit={['s', 'seconds']}
+                placeholder="0"
+                onFocused={setTyping}
+                disabled={copied && !typing && Number(d.keyframe) === 0}
+                value={d.keyframe}
+                onChange={(keyframe) => set(`${V}.keyframe_interval_sec`, (x) => ({ ...x, keyframe }))}
+                describedBy={segId}
+              />
+              <p className="field-hint mt-1 mb-0" id={segId}>
+                {every !== null && typeof sec === 'number' && segmentHint(copied ? 0 : every, sec)}
+              </p>
+            </div>
           </div>
           <GroupError text={errAt(model, V)} />
         </>
