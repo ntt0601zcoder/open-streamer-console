@@ -198,7 +198,7 @@ const PAGES: {
   },
   {
     name: 'new policy',
-    path: () => '/policies/new',
+    path: () => '/new-policy',
     ready: (p) => p.getByRole('textbox', { name: 'Code' }),
     v201: true,
   },

@@ -1,15 +1,16 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { feedState, setFeedState } from '../api/freshness';
 import { POLL_MS, SAFETY_POLL_MS } from '../api/queries';
 import { signOut } from '../api/session';
 import { recordsDvr } from '../features/play/dvrWindow';
-import { forgetInputMemos } from '../features/streams/health';
+import { forgetInputMemos, useInputMemos } from '../features/streams/health';
 import { json, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { fakeServer, RAW, RESOLVED } from '../test/streamServer';
 import { status } from '../test/streams';
+import { inputStat, statsStatus } from '../test/v201';
 import { formatDateTime } from '../ui/format';
 import { StreamDetail } from './StreamDetail';
 
@@ -311,6 +312,26 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
     const label = badges.findIndex((b) => b.textContent?.startsWith('Degraded'));
     expect(label).toBe(lamp + 1);
     expect(meta).toHaveTextContent('On input 2, a backup: input 1 is not in use.');
+  });
+
+  it('a generation the list saw 10 s ago is no longer measuring, though the server clock is 2 minutes ahead', async () => {
+    const dead = statsStatus('cam1', {
+      since: new Date(Date.now() + 120_000).toISOString(),
+      input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 0 })],
+    });
+    await signInAs('viewer');
+    fakeServer({ status: dead });
+    const page = renderUi(<StreamDetail name="cam1" />);
+    const now = () => screen.findByRole('region', { name: 'Now' });
+    await waitFor(async () => expect(await now()).toHaveTextContent('Measuring…'));
+    page.unmount();
+    // The memory the Streams list shares: this generation was first seen 10 s ago.
+    forgetInputMemos();
+    const { result } = renderHook(() => useInputMemos());
+    result.current.note(dead, Date.now() - 10_000);
+    renderUi(<StreamDetail name="cam1" />);
+    await waitFor(async () => expect(await now()).toHaveTextContent('No media from the active input'));
+    expect(await now()).not.toHaveTextContent('Measuring…');
   });
 
   it('a stream whose only input fails reads Exhausted in the header and the Now card', async () => {

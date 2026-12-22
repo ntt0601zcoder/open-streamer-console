@@ -23,7 +23,7 @@ export function PoliciesHead() {
       title="Playback policies"
       actions={
         can.write && v201 ? (
-          <Link href="/policies/new" className="btn btn-primary btn--primary">
+          <Link href="/new-policy" className="btn btn-primary btn--primary">
             <Icon name="plus" />
             New policy
           </Link>

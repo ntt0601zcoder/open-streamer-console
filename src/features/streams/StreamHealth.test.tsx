@@ -32,7 +32,7 @@ describe('HealthBadge', () => {
       <HealthBadge
         health={{
           label: 'degraded',
-          reasons: ['On input 2, a backup: input 1 is not in use.', '2 renditions fell back to x264.'],
+          reasons: ['On input 2, a backup: input 1 is not in use.', 'NVENC fell back to the software encoder 2 times.'],
         }}
       />,
     );
@@ -40,7 +40,7 @@ describe('HealthBadge', () => {
     expect(deg).toHaveClass('bg-yellow-lt');
     expect(deg).toHaveTextContent(/^Degraded/);
     expect(deg.querySelector('.visually-hidden')).toHaveTextContent(
-      'On input 2, a backup: input 1 is not in use. 2 renditions fell back to x264.',
+      'On input 2, a backup: input 1 is not in use. NVENC fell back to the software encoder 2 times.',
     );
   });
 

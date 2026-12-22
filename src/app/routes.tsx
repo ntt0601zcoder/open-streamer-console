@@ -21,10 +21,10 @@ import { Webhooks } from '../pages/Webhooks';
 
 /**
  * The route table (R-CN8, R-CN14): hash paths, the roles that may open
- * each, the page title and the page. `new` is a valid stream name, hence
- * /new-stream. /login is outside the table: it is the one page with no
- * session. Anyone whose role a route does not list goes to their landing
- * page (RequireRole).
+ * each, the page title and the page. `new` is a valid stream name and a
+ * valid policy code, hence /new-stream and /new-policy. /login is outside
+ * the table: it is the one page with no session. Anyone whose role a route
+ * does not list goes to their landing page (RequireRole).
  */
 export type Params = Record<string, string | undefined>;
 
@@ -64,7 +64,6 @@ export const ROUTES: readonly RouteDef[] = [
   },
   { path: '/tokens', roles: ['editor', 'token'], title: () => 'Tokens', render: () => <Tokens /> },
   { path: '/policies', roles: VE, title: () => 'Playback policies', render: () => <Policies /> },
-  { path: '/policies/new', roles: ['editor'], title: () => 'New policy', render: () => <PolicyEdit key="new" /> },
   {
     path: '/policies/:code',
     roles: VE,
@@ -77,6 +76,7 @@ export const ROUTES: readonly RouteDef[] = [
     title: (p) => `Edit ${req(p, 'code')}`,
     render: (p) => <PolicyEdit key={req(p, 'code')} code={req(p, 'code')} />,
   },
+  { path: '/new-policy', roles: ['editor'], title: () => 'New policy', render: () => <PolicyEdit /> },
   { path: '/assets', roles: VE, title: () => 'Assets', render: () => <Assets /> },
   {
     path: '/vod/:mount?/*?',

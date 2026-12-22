@@ -4,11 +4,11 @@ import { expect, go, streams, test } from './fixtures';
  * The older-server rule: this console on a v2.0.0 server, which the server
  * picker allows, shows what console v2.0.0 did and says what the server
  * lacks. Skipped against a newer server, which is told as the console tells
- * it: it has the policies route. CI's suite runs on the server's main, so a
- * step of its own runs this file on the server at v2.0.0, with
- * OSC_E2E_OLDER_SERVER set: there a skip would hide that it checks nothing,
- * so a newer server fails. e2e:local runs it with OSV2_SERVER_DIR at a
- * v2.0.0 checkout.
+ * it: it has the policies route. CI's e2e job runs on the server's main, so
+ * a job of its own (e2e-older-server) runs the whole main project, this file
+ * in it, on the server at v2.0.0, with OSC_E2E_OLDER_SERVER set: there a
+ * skip would hide that this file checks nothing, so a newer server fails.
+ * e2e:local runs it with OSV2_SERVER_DIR at a v2.0.0 checkout.
  */
 
 test.beforeEach(async ({ otherEditor }) => {

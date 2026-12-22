@@ -74,6 +74,13 @@ describe('Nav', () => {
     unmount();
     signOut('user');
 
+    // So does New policy, whose path no policy code can take.
+    const fresh = await nav('editor', '/new-policy');
+    await open(user, 'Admin');
+    expect(screen.getByRole('link', { name: 'Policies' })).toHaveAttribute('aria-current', 'page');
+    fresh.unmount();
+    signOut('user');
+
     await nav('viewer', '/policies');
     expect(await open(user, 'Admin')).toContain('Policies');
   });

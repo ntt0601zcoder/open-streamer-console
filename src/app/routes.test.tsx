@@ -36,9 +36,9 @@ const SAMPLES: Record<string, string> = {
   '/dvr/:name': '/dvr/cam1',
   '/tokens': '/tokens',
   '/policies': '/policies',
-  '/policies/new': '/policies/new',
   '/policies/:code': '/policies/geo-vn',
   '/policies/:code/edit': '/policies/geo-vn/edit',
+  '/new-policy': '/new-policy',
   '/assets': '/assets',
   '/vod/:mount?/*?': '/vod/media/shows/a.mp4',
   '/config': '/config',
@@ -88,9 +88,9 @@ describe('route table', () => {
       ['/dvr/:name', 'viewer,editor'],
       ['/tokens', 'editor,token'],
       ['/policies', 'viewer,editor'],
-      ['/policies/new', 'editor'],
       ['/policies/:code', 'viewer,editor'],
       ['/policies/:code/edit', 'editor'],
+      ['/new-policy', 'editor'],
       ['/assets', 'viewer,editor'],
       ['/vod/:mount?/*?', 'viewer,editor'],
       ['/config', 'editor'],
@@ -193,12 +193,23 @@ describe('role routing', () => {
     }
   });
 
+  it('a stream or a policy named new has its own pages, for a viewer too', () => {
+    for (const [path, route, params] of [
+      ['/streams/new', '/streams/:name', { name: 'new' }],
+      ['/policies/new', '/policies/:code', { code: 'new' }],
+    ] as const) {
+      expect(matchPath(path)?.route.path, path).toBe(route);
+      expect(matchPath(path)?.params, path).toEqual(params);
+      expect(allowed(path, 'viewer'), path).toBe(true);
+      expect(matchPath(`${path}/edit`)?.params, path).toEqual(params);
+    }
+  });
+
   it('the policy editor is for editors only; a viewer goes to /', async () => {
     const pages = [
-      ['/policies/new', 'New policy'],
+      ['/new-policy', 'New policy'],
       ['/policies/geo-vn/edit', 'Edit geo-vn'],
     ] as const;
-    expect(matchPath('/policies/new')?.route.path).toBe('/policies/new');
     expect(matchPath('/policies/geo-vn/edit')?.params).toEqual({ code: 'geo-vn' });
     for (const [path, name] of pages) {
       expect(matchPath(path)?.route.title({ code: 'geo-vn' })).toBe(name);

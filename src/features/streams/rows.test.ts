@@ -112,14 +112,29 @@ describe('buildRows', () => {
     expect(rows.map((r) => r.name)).toEqual(['a', 'cam2', 'cam10']);
   });
 
-  it('measuring is set from the read time', () => {
+  it('measuring is set from the read time and the first sight in the memory', () => {
     const since = '2026-12-07T08:00:00Z';
-    const at = (ms: number) => Date.parse(since) + ms;
+    // The browser is 2 minutes behind the server.
+    const at = (ms: number) => Date.parse(since) - 120_000 + ms;
     const list = streamList([{ name: 'cam1' }, { name: 'old' }]);
     const statuses = [statsStatus('cam1', { since }), status('old', { since })];
-    const early = buildRows(list, statuses, undefined, undefined, at(8_000));
+    const memos = new Map<string, InputMemo>();
+    const read = (ms: number) =>
+      buildRows(
+        list,
+        statuses,
+        (st) => {
+          const m = noteStatus(memos.get(st.name), st, at(ms));
+          memos.set(st.name, m);
+          return m;
+        },
+        undefined,
+        at(ms),
+      );
+    read(0);
+    const early = read(8_000);
     expect(early.find((r) => r.name === 'cam1')?.measuring).toBe(true);
-    const later = buildRows(list, statuses, undefined, undefined, at(12_000));
+    const later = read(12_000);
     expect(later.find((r) => r.name === 'cam1')?.measuring).toBe(false);
     // A status without stats never measures, whatever the read time.
     expect(early.find((r) => r.name === 'old')?.measuring).toBe(false);
