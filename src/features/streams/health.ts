@@ -112,8 +112,10 @@ const WAITING: ReadonlySet<Status['state']> = new Set(['no_input', 'backoff', 's
  * Exhausted: no input is in use (state no_input, backoff, or starting,
  * which a generation whose inputs were dead from the start never leaves),
  * and every input was seen failing since one was last in use. Degraded: it
- * runs on a backup input, or renditions fell back to x264. A stopped or
- * disabled stream is never labelled.
+ * runs on a backup input, or NVENC fell back to the codec's software
+ * encoder; the server counts that at every encoder open, so it is a number
+ * of times, not of renditions. A stopped or disabled stream is never
+ * labelled.
  */
 export function healthOf(s: Status, memo: InputMemo | undefined): Health {
   const n = s.inputs.length;
@@ -126,7 +128,7 @@ export function healthOf(s: Status, memo: InputMemo | undefined): Health {
   const reasons: string[] = [];
   if (s.active_input > 0) reasons.push(`On input ${s.active_input + 1}, a backup: input 1 is not in use.`);
   const fell = s.transcoder?.encoder_fallbacks ?? 0;
-  if (fell > 0) reasons.push(`${fell} ${fell === 1 ? 'rendition' : 'renditions'} fell back to x264.`);
+  if (fell > 0) reasons.push(`NVENC fell back to the software encoder ${fell === 1 ? 'once' : `${fell} times`}.`);
   return reasons.length === 0 ? NO_HEALTH : { label: 'degraded', reasons };
 }
 

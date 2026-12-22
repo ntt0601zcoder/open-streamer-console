@@ -173,12 +173,16 @@ describe('healthOf', () => {
     });
   });
 
-  it('running with encoder_fallbacks 2: Degraded, "2 renditions fell back to x264."', () => {
+  // The counter adds one per encoder open that fell back, so a rebuilt one-rung ladder counts 2; x265 and SVT-AV1 stand in too.
+  it('running with encoder_fallbacks 2: Degraded, a count of fallbacks and not of renditions, with no encoder named', () => {
     const tc = { pid: 7, spawns: 1, exits: 0, encoder_fallbacks: 2, encoder_refusals: 0, thumbnails: 0 };
     const s = st({ state: 'running', active_input: 0, transcoder: tc });
-    expect(healthOf(s, reads(s))).toEqual({ label: 'degraded', reasons: ['2 renditions fell back to x264.'] });
+    expect(healthOf(s, reads(s))).toEqual({
+      label: 'degraded',
+      reasons: ['NVENC fell back to the software encoder 2 times.'],
+    });
     const one = st({ state: 'running', active_input: 0, transcoder: { ...tc, encoder_fallbacks: 1 } });
-    expect(healthOf(one, undefined).reasons).toEqual(['1 rendition fell back to x264.']);
+    expect(healthOf(one, undefined).reasons).toEqual(['NVENC fell back to the software encoder once.']);
   });
 
   it('both reasons are listed when both hold', () => {
@@ -186,7 +190,7 @@ describe('healthOf', () => {
     const s = st({ state: 'running', active_input: 1, inputs: two, transcoder: tc });
     expect(healthOf(s, undefined).reasons).toEqual([
       'On input 2, a backup: input 1 is not in use.',
-      '3 renditions fell back to x264.',
+      'NVENC fell back to the software encoder 3 times.',
     ]);
   });
 
