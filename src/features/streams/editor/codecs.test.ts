@@ -16,7 +16,18 @@ import {
   presetsFor,
 } from './codecs';
 
-const X26X = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
+const X26X = [
+  'ultrafast',
+  'superfast',
+  'veryfast',
+  'faster',
+  'fast',
+  'medium',
+  'slow',
+  'slower',
+  'veryslow',
+  'placebo',
+];
 const P = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
 const SVT = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13'];
 
@@ -76,7 +87,7 @@ describe('codecs', () => {
     expect(presetsFor('h265', 'x265')).toEqual({ list: X26X, dflt: 'veryfast' });
   });
 
-  it('bframesDefault says what 0 means', () => {
+  it('bframesDefault says what a number left out means', () => {
     expect(bframesDefault('h264', '')).toBe('Encoder default (2)');
     expect(bframesDefault('h264', 'baseline')).toBe('None (baseline has no B-frames)');
     expect(bframesDefault('h265', 'main10')).toBe('Encoder default (2)');
@@ -109,7 +120,13 @@ describe('codecs', () => {
     same({ codec: 'av1', encoder: 'svtav1', profile: 'main', preset: '10' }, { codec: 'av1' });
     same({ encoder: 'nvenc', preset: 'p4' }, { encoder: 'nvenc' });
     same({ width: 1280, resize_mode: 'pad' }, { width: 1280 });
-    same({ codec: '', preset: '', level: '', framerate: '', width: 0, b_frames: 0, no_fallback: false });
+    same({ codec: '', preset: '', level: '', framerate: '', width: 0, no_fallback: false });
+    // The default number of B-frames, and none where there are none; a written 0 is none, as -1 is.
+    same({ b_frames: 2 });
+    same({ codec: 'h265', b_frames: 2 }, { codec: 'h265' });
+    same({ profile: 'baseline', b_frames: 0 }, { profile: 'baseline' });
+    same({ codec: 'av1', b_frames: -1 }, { codec: 'av1' });
+    same({ b_frames: -1 }, { b_frames: 0 });
     // Not defaults: kept.
     for (const o of [
       { profile: 'main' },
@@ -119,7 +136,8 @@ describe('codecs', () => {
       { codec: 'h265', encoder: 'x264', preset: 'veryfast' },
       { width: 1280, resize_mode: 'crop' },
       { resize_mode: 'pad' },
-      { b_frames: -1, framerate: '25' },
+      { b_frames: 0, framerate: '25' },
+      { b_frames: 3 },
     ] as Partial<Rendition>[])
       same(o, o);
     expect(normalRung({ label: 'src', copy: true })).toEqual({ label: 'src', copy: true });

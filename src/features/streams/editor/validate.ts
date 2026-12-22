@@ -1,7 +1,8 @@
-import type { TranscodeVideo } from '../../../api/contract';
+import type { Dvr, Push, TranscodeVideo } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import { MASK } from '../../../lib/redact';
 import { NAME_RULE, validName } from '../actions';
+import { liveOf, MAX_LIVE_SEC, MAX_SEGMENT_SEC, MAX_WINDOW, MIN_WINDOW } from '../config/segments';
 import { writes } from '../inherit';
 import {
   CODECS,
@@ -11,6 +12,7 @@ import {
   encoderOf,
   FRAMERATE_RE,
   framerateFps,
+  hasBframes,
   knownCodec,
   MAX_AV1_KBPS,
   MAX_H,
@@ -20,14 +22,7 @@ import {
   takesEncoder,
   videoOff,
 } from './codecs';
-import {
-  asciiLower,
-  type CheckContext,
-  effectiveUnit,
-  storedHeader,
-  storedInputUrls,
-  storedPushUrls,
-} from './effective';
+import { asciiLower, type CheckContext, effectiveUnit, storedHeader, storedInputUrls, storedPushes } from './effective';
 import { MAX_HEADERS, MAX_INPUTS, MAX_PIDS, MAX_PUSHES, MAX_RENDITIONS, MAX_TIMEOUT_SEC } from './fields';
 import { SOFTWARE_PRESETS } from './presets';
 import { carriageLines, isAv1, refusingOutputs } from './review';
@@ -43,6 +38,17 @@ import { carriageLines, isAv1, refusingOutputs } from './review';
  */
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
+/** A text's length as the server counts it: in Unicode code points, of any script. */
+export const chars = (s: string) => [...s].length;
+
+/** The limits of the texts for people (spec.MaxTitleChars and the rest), in characters. */
+export const MAX_TITLE = 128;
+export const MAX_DESCRIPTION = 1024;
+export const MAX_TAGS = 16;
+export const MAX_TAG = 32;
+export const MAX_PUSH_NAME = 64;
+/** The audio gain's bound, up and down, in dB. */
+export const MAX_GAIN = 30;
 
 /** media.ValidLanguage (internal/media/language.go). */
 const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
@@ -56,6 +62,20 @@ export const TEXT = {
   tooMany: `At most ${MAX_INPUTS} inputs.`,
   language: 'A BCP 47 tag such as en or vi.',
   noAudio: 'The layout has no audio.',
+  control: 'No control characters, such as a tab.',
+  controlLines: 'No control characters but line breaks.',
+  tagsMany: `At most ${MAX_TAGS} tags.`,
+  pushNameBlank: 'Type a name, or leave this empty.',
+  pushNameUrl: "A name can't hold a URL: the address goes in the URL field.",
+  pushNameMask: "xxxxx can't be a name.",
+  segment: `Empty, 0, or a whole number from 1 to ${MAX_SEGMENT_SEC}.`,
+  window: `Empty, 0, or a whole number from ${MIN_WINDOW} to ${MAX_WINDOW}.`,
+  record: 'Choose at least one rendition, or all of them.',
+  recordWord: 'all, first, or a list of labels.',
+  recordNeeds: 'Set Keep for (hours) above 0 too, or leave this out.',
+  gain: `A number from -${MAX_GAIN} to ${MAX_GAIN}, in steps of 0.1, with a decimal point and no + sign, such as -2.5.`,
+  margin: 'A number from 0 to 100 with a decimal point, such as 2.5, or empty.',
+  marginCentre: 'The centre takes no margin: clear this, or choose a corner.',
   template: `A template's name follows the stream name rule. ${NAME_RULE}`,
   program: 'A whole number from 0 to 65535.',
   pids: 'Whole numbers from 0 to 8191, separated by commas.',
@@ -129,6 +149,17 @@ export const TEXT = {
   tzUnknown: "This browser doesn't list that zone. The server checks it when the stream starts.",
 } as const;
 
+/** "At most 128 characters: this has 130." */
+export const tooLong = (max: number, n: number) => `At most ${max} characters: this has ${n}.`;
+/** The error of a tag that is too long, holds a control character or repeats another. */
+export const tagTooLong = (tag: string) => `A tag has at most ${MAX_TAG} characters: ${tag} has ${chars(tag)}.`;
+export const tagRepeat = (tag: string) => `${tag} is written twice.`;
+/** "Segments of 10 s, 60 of them, are 600 s: …". */
+export const liveTooLong = (sec: number, n: number) =>
+  `Segments of ${sec} s, ${n} of them, are ${sec * n} s: at most ${MAX_LIVE_SEC} s, since they are kept in memory. To go back further, record the stream.`;
+/** "720p is not a rendition of this stream: …". */
+export const notInLadder = (label: string) => `${label} is not a rendition of this stream: leave it out.`;
+
 /** A rung's width or height, by its codec: "An even whole number from 64 to 7680." */
 export const rungSide = (codec: string | undefined, max: number) =>
   `An even whole number from ${CODECS[codecOf(codec)].minSide} to ${max}.`;
@@ -182,6 +213,38 @@ export function headerValueCheck(value: string, name: string, url: string, ctx: 
   return undefined;
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what is looked for.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** A text for people (spec.checkText): at most max characters, none of them a control character. */
+function textCheck(v: unknown, max: number, lines = false): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  if (chars(v) > max) return tooLong(max, chars(v));
+  if (CONTROL.test(lines ? v.replace(/[\r\n]/g, ' ') : v)) return lines ? TEXT.controlLines : TEXT.control;
+  return undefined;
+}
+
+/** The tags' check (spec.checkMetadata), the first fault of the list. */
+function tagsCheck(tags: readonly string[]): string | undefined {
+  if (tags.length > MAX_TAGS) return TEXT.tagsMany;
+  for (const [i, t] of tags.entries()) {
+    if (chars(t) > MAX_TAG) return tagTooLong(t);
+    if (CONTROL.test(t)) return TEXT.control;
+    if (tags.indexOf(t) < i) return tagRepeat(t);
+  }
+  return undefined;
+}
+
+/** A push target's name (spec.checkPushName): it is shown to everyone who sees the status, so it holds no URL. */
+export function pushNameCheck(name: unknown): string | undefined {
+  if (typeof name !== 'string' || name === '') return undefined;
+  if (chars(name) > MAX_PUSH_NAME) return tooLong(MAX_PUSH_NAME, chars(name));
+  if (name.trim() === '') return TEXT.pushNameBlank;
+  if (name === MASK) return TEXT.pushNameMask;
+  if (name.includes('://')) return TEXT.pushNameUrl;
+  return textCheck(name, MAX_PUSH_NAME);
+}
+
 const isWhole = (v: unknown, lo: number, hi: number) =>
   typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 
@@ -202,6 +265,12 @@ export function validate(doc: Stream, ctx: CheckContext, o: { headerRows?: boole
   }
   const t = doc.template ?? '';
   if (t !== '' && !validName(t)) set('template', TEXT.template);
+  const texts = {
+    title: textCheck(doc.title, MAX_TITLE),
+    description: textCheck(doc.description, MAX_DESCRIPTION, true),
+    tags: Array.isArray(doc.tags) ? tagsCheck(doc.tags) : undefined,
+  };
+  for (const [k, text] of Object.entries(texts)) if (text !== undefined) set(k, text);
 
   (doc.inputs ?? []).forEach((inp, i) => {
     const url = typeof inp.url === 'string' ? inp.url : '';
@@ -264,6 +333,8 @@ export function validate(doc: Stream, ctx: CheckContext, o: { headerRows?: boole
       // Two equal URLs that hold xxxxx may be two stored keys on one app (spec.KeepSecrets): the server judges them.
       else if (!u.includes(MASK) && push.slice(0, i).some((q) => q.url === u))
         set(`outputs.push.${i}.url`, TEXT.pushRepeat);
+      const name = pushNameCheck(x.name);
+      if (name !== undefined) set(`outputs.push.${i}.name`, name);
     });
   }
 
@@ -276,6 +347,18 @@ export function validate(doc: Stream, ctx: CheckContext, o: { headerRows?: boole
       if (!isWhole(m, 100, 104857600)) set('dvr.max_size_mb', TEXT.maxSize);
       else if (r === undefined || r === 0) set('dvr.max_size_mb', TEXT.maxSizeNeeds);
     }
+  }
+  recordChecks(doc, ctx, set);
+  const live = doc.live;
+  if (live !== undefined) {
+    const { segment_sec: sec, window_segments: win } = live;
+    const secOk = sec === undefined || isWhole(sec, 0, MAX_SEGMENT_SEC);
+    const winOk = win === undefined || win === 0 || isWhole(win, MIN_WINDOW, MAX_WINDOW);
+    if (!secOk) set('live.segment_sec', TEXT.segment);
+    if (!winOk) set('live.window_segments', TEXT.window);
+    const l = liveOf(live);
+    if (secOk && winOk && l.segment_sec * l.window_segments > MAX_LIVE_SEC)
+      set('live', liveTooLong(l.segment_sec, l.window_segments));
   }
   const th = doc.thumbnail;
   if (th !== undefined) {
@@ -298,6 +381,35 @@ export function validate(doc: Stream, ctx: CheckContext, o: { headerRows?: boole
   }
   transcodeChecks(doc, ctx, set);
   return out;
+}
+
+/**
+ * Which renditions are recorded (spec.DVRRenditions): the block's own
+ * rules, then each label against the ladder the stream would run, own or
+ * inherited, as the server reads the resolved stream.
+ */
+function recordChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: string) => void) {
+  const key = 'dvr.renditions';
+  const own = doc.dvr?.renditions;
+  if (own !== undefined) {
+    const hours = doc.dvr?.retention_hours;
+    if (Array.isArray(own) ? own.length === 0 : own !== 'all' && own !== 'first')
+      set(key, Array.isArray(own) ? TEXT.record : TEXT.recordWord);
+    else if (hours === undefined || hours === 0) set(key, TEXT.recordNeeds);
+    if (Array.isArray(own)) {
+      if (own.length > MAX_RENDITIONS) set(key, TEXT.rungsMany);
+      const twice = own.find((l, i) => own.indexOf(l) < i);
+      if (twice !== undefined) set(key, tagRepeat(twice));
+    }
+  }
+  const dvr = effectiveUnit(doc, ctx, 'dvr');
+  const ladder = effectiveUnit(doc, ctx, 'transcode.renditions');
+  if (!dvr.known || !ladder.known) return;
+  const labels = (dvr.value as Dvr | undefined)?.renditions;
+  const lad = rungs(ladder.value);
+  if (!Array.isArray(labels) || lad.length === 0) return;
+  const lost = labels.find((l) => !lad.some((r) => r.label === l));
+  if (lost !== undefined) set(key, notInLadder(lost));
 }
 
 type Transcode = NonNullable<Stream['transcode']>;
@@ -323,9 +435,11 @@ export function watermarkTextCheck(t: string): string | undefined {
   return undefined;
 }
 
-/** Whether a watermark draws anything: one that sets nothing is off (spec, Watermark{}). */
+/** Whether a watermark draws anything: one that sets nothing is off (spec, Watermark{}); a margin of 0 is set. */
 const draws = (w: unknown): boolean =>
-  w !== null && typeof w === 'object' && Object.values(w).some((v) => v !== undefined && v !== '' && v !== 0);
+  w !== null &&
+  typeof w === 'object' &&
+  Object.entries(w).some(([k, v]) => v !== undefined && v !== '' && (v !== 0 || k.startsWith('margin_')));
 
 const rungs = (v: unknown): Rendition[] => (Array.isArray(v) ? (v as Rendition[]) : []);
 
@@ -366,11 +480,12 @@ function codecChecks(r: Rendition, at: string, set: SetError) {
     if (!FRAMERATE_RE.test(f)) set(`${at}.framerate`, TEXT.framerate);
     else if (framerateFps(f) === null) set(`${at}.framerate`, TEXT.framerateRange);
   }
-  const b = r.b_frames ?? 0;
-  if (!c.bframes) {
-    if (b !== 0) set(`${at}.b_frames`, TEXT.av1Bframes);
-  } else if (!isWhole(b, -1, 3)) set(`${at}.b_frames`, TEXT.bframesRange);
-  else if (b > 0 && codec === 'h264' && r.profile === 'baseline') set(`${at}.b_frames`, TEXT.baselineBframes);
+  // Absent is the default; 0 and -1 are none, which every codec and profile takes.
+  const b = r.b_frames;
+  if (b === undefined) return;
+  if (!isWhole(b, -1, 3)) set(`${at}.b_frames`, c.bframes ? TEXT.bframesRange : TEXT.av1Bframes);
+  else if (b > 0 && !hasBframes(codec, r.profile ?? ''))
+    set(`${at}.b_frames`, c.bframes ? TEXT.baselineBframes : TEXT.av1Bframes);
 }
 
 /** A v2.0.0 rung's checks: a height, x264 or NVENC, and NVENC's presets. */
@@ -406,6 +521,10 @@ function rungChecks(r: Rendition, at: string, v201: boolean, set: SetError) {
   if (r.no_fallback === true && r.encoder !== 'nvenc') set(`${at}.no_fallback`, TEXT.noFallback);
 }
 
+const inRange = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && v >= lo && v <= hi;
+/** An audio gain the server takes: whole tenths of a dB, as near as a double holds one (validGain). */
+const validGain = (v: unknown) => inRange(v, -MAX_GAIN, MAX_GAIN) && Math.abs(v * 10 - Math.round(v * 10)) < 1e-9;
+
 /** A watermark's own checks (spec.Watermark.validate, then picture.Watermark's edit-time ranges). */
 function watermarkChecks(w: Watermark, set: (k: string, t: string) => void) {
   if (!draws(w)) return;
@@ -421,6 +540,12 @@ function watermarkChecks(w: Watermark, set: (k: string, t: string) => void) {
     else if (!FONT_NAME.test(font)) set(`${W}.font`, TEXT.fontName);
   }
   if (!POSITIONS.has(w.position ?? '')) set(`${W}.position`, TEXT.position);
+  for (const k of ['margin_x_pct', 'margin_y_pct'] as const) {
+    const m = w[k];
+    if (m === undefined) continue;
+    if (w.position === 'c') set(`${W}.${k}`, TEXT.marginCentre);
+    else if (!inRange(m, 0, 100)) set(`${W}.${k}`, TEXT.margin);
+  }
   if (text !== '') {
     const t = watermarkTextCheck(text);
     if (t !== undefined) set(`${W}.text`, t);
@@ -454,6 +579,7 @@ function transcodeChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: str
     for (const k of ['bitrate_kbps', 'channels', 'sample_rate'] as const)
       if (a[k] !== undefined && !isWhole(a[k], 0, Number.MAX_SAFE_INTEGER))
         set(`transcode.audio.${k}`, TEXT.zeroOrMore);
+  if (a?.gain_db !== undefined && !validGain(a.gain_db)) set('transcode.audio.gain_db', TEXT.gain);
   if (t?.watermark !== undefined) watermarkChecks(t.watermark, set);
   const v201 = ctx.v201 !== false;
   const interval = t?.video?.keyframe_interval_sec;
@@ -507,7 +633,7 @@ export function knownZone(tz: string): boolean {
 function transcodeWarnings(doc: Stream, ctx: CheckContext, out: Record<string, string>) {
   const t = doc.transcode;
   // An older server takes any x264 preset, and one x264 lacks fails when the stream runs; v2.0.1 refuses it (codecChecks).
-  const x264: readonly string[] = [...SOFTWARE_PRESETS, 'placebo'];
+  const x264: readonly string[] = SOFTWARE_PRESETS;
   rungs(ctx.v201 === false ? t?.renditions : undefined).forEach((r, i) => {
     const enc = r.encoder ?? '';
     const p = r.preset ?? '';
@@ -562,14 +688,101 @@ export function maskCountWarnings(
   return out;
 }
 
+const pushWord = (i: number) => `Push ${i + 1}`;
+const nameThem = 'Give each a name and save, before you move, remove or switch one.';
+
+/**
+ * The targets that show the same URL, since only the start of a key is
+ * shown, and whose names do not tell them apart: their indexes, one group
+ * per URL. One that is alone without a name is told apart by the others'.
+ */
+export function lookAlikes(pushes: readonly { url: string; name?: string }[]): number[][] {
+  const urls = new Set(pushes.map((p) => p.url).filter((u) => u.includes(MASK)));
+  return [...urls]
+    .map((url) => {
+      const same = pushes.flatMap((p, i) => (p.url === url ? [i] : []));
+      const nameOf = (i: number) => pushes[i]?.name ?? '';
+      return same.filter((i) => nameOf(i) === '' || same.some((j) => j !== i && nameOf(j) === nameOf(i)));
+    })
+    .filter((group) => group.length > 1);
+}
+
+/**
+ * The warnings of push targets whose URLs show alike, by row index: what
+ * the server's spec.KeepPushes will do with their masks, told before the
+ * save. A mask takes the stored key of its name; what no name tells apart
+ * takes the keys in order when there are as many, and is refused
+ * otherwise, as is an edit that switches one such target on and another
+ * off. The server judges it: the 422 lands on the same rows.
+ */
+export function pushWarnings(sent: readonly Push[], stored: readonly Push[]): Record<number, string> {
+  const out: Record<number, string> = {};
+  const forms = new Set(sent.map((p) => p.url).filter((u) => typeof u === 'string' && u.includes(MASK)));
+  for (const url of forms) {
+    const at = sent.flatMap((p, i) => (p.url === url ? [i] : []));
+    const values = stored.filter((p) => p.url === url);
+    const nameOf = (p: Push | undefined) => p?.name ?? '';
+    if (values.length < 2) {
+      if (at.length > 1 && values.length === 1)
+        for (const i of at)
+          out[i] =
+            `${pushWord(at.find((j) => j !== i) ?? i)} shows the same URL, and the server holds one key for it: type this one's key again.`;
+      continue;
+    }
+    const once = (list: readonly string[], n: string) => list.filter((x) => x === n).length === 1;
+    const names = at.map((i) => nameOf(sent[i]));
+    const kept = values.map(nameOf);
+    const named = (n: string) => n !== '' && once(names, n) && once(kept, n);
+    const of = new Map<number, number>();
+    for (const i of at) if (named(nameOf(sent[i]))) of.set(i, kept.indexOf(nameOf(sent[i])));
+    const left = at.filter((i) => !of.has(i));
+    const free = values.map((_, n) => n).filter((n) => !named(kept[n] ?? ''));
+    if (left.length > 0 && left.length !== free.length) {
+      for (const i of left)
+        out[i] =
+          `This URL showed ${values.length} times when loaded, so the server can't tell whose key this one keeps, and refuses it: type its key again.`;
+      continue;
+    }
+    left.forEach((i, n) => {
+      of.set(i, free[n] ?? 0);
+    });
+    const turned = (rows: number[], off: boolean) =>
+      rows.filter((i) => {
+        const was = values[of.get(i) ?? 0]?.disabled === true;
+        return was !== (sent[i]?.disabled === true) && was !== off;
+      });
+    const places = [...of.values()].sort((a, b) => a - b);
+    const moved = (i: number) => places[at.indexOf(i)] !== of.get(i);
+    const both = (rows: number[]) => turned(rows, true).length > 0 && turned(rows, false).length > 0;
+    const unsure = both(left) ? left : both(at) && [...turned(at, true), ...turned(at, false)].some(moved) ? at : [];
+    for (const i of unsure)
+      out[i] =
+        "This one and another show the same URL, one is switched on and one off, and the server can't tell which key goes where: save one of the two changes first.";
+    if (unsure.length === 0 && left.length > 1)
+      for (const i of left)
+        out[i] =
+          `${pushWord(left.find((j) => j !== i) ?? i)} shows the same URL. Without names the server gives their stored keys back in order, so one moved past the other takes its key. ${nameThem}`;
+  }
+  return out;
+}
+
 /** What Save shows under "Check these", never blocking: by 422 path. */
 export function warnings(doc: Stream, ctx: CheckContext): Record<string, string> {
   const out: Record<string, string> = {};
   const urls = (doc.inputs ?? []).map((i) => (typeof i.url === 'string' ? i.url : ''));
   const w = maskCountWarnings(urls, storedInputUrls(ctx), { row: (i) => `Input ${i + 1}`, secret: 'secret' });
   for (const [i, text] of Object.entries(w)) out[`inputs.${i}.url`] = text;
-  const pushes = (doc.outputs?.push ?? []).map((p) => (typeof p.url === 'string' ? p.url : ''));
-  const pw = maskCountWarnings(pushes, storedPushUrls(ctx), { row: (i) => `Push ${i + 1}`, secret: 'key' });
+  const push = doc.outputs?.push ?? [];
+  const stored = storedPushes(ctx);
+  // An older server knows no names: it matches the masks in order alone, as an input's.
+  const pw =
+    ctx.v201 === false
+      ? maskCountWarnings(
+          push.map((p) => (typeof p.url === 'string' ? p.url : '')),
+          stored.map((p) => p.url),
+          { row: pushWord, secret: 'key' },
+        )
+      : pushWarnings(push, stored);
   for (const [i, text] of Object.entries(pw)) out[`outputs.push.${i}.url`] = text;
   transcodeWarnings(doc, ctx, out);
   return out;

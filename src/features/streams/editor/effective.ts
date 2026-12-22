@@ -1,3 +1,4 @@
+import type { Push } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
 import { MASK } from '../../../lib/redact';
 import type { Unit } from '../../../lib/x13';
@@ -60,9 +61,9 @@ export function storedPassphrase(ctx: CheckContext): boolean {
   return ctx.resolved?.outputs?.srt_passphrase === MASK;
 }
 
-/** The stored push URLs, in the masked form the API sends them. */
-export function storedPushUrls(ctx: CheckContext): string[] {
-  return ctx.resolved?.outputs?.push?.map((p) => p.url) ?? [];
+/** The stored push targets, their URLs in the masked form the API sends them. */
+export function storedPushes(ctx: CheckContext): readonly Push[] {
+  return ctx.resolved?.outputs?.push ?? [];
 }
 
 /** ASCII lower case: header names are compared with only their ASCII case folded, as the server does. */

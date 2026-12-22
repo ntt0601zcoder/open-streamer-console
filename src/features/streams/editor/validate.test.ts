@@ -198,6 +198,11 @@ describe('warnings', () => {
     expect(validate(doc, ctx(before))).toEqual({});
     expect(warnings(doc, ctx(before))).toEqual({
       'outputs.push.0.url':
+        "This URL showed 2 times when loaded, so the server can't tell whose key this one keeps, and refuses it: type its key again.",
+    });
+    // An older server knows no names, and is warned of as an input is.
+    expect(warnings(doc, { ...ctx(before), v201: false })).toEqual({
+      'outputs.push.0.url':
         "This URL showed 2 times when loaded. If they were different keys, the server can't tell which one this is and refuses it: type this one's key again.",
     });
   });
@@ -416,7 +421,7 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
     expect(validate(lad([enc(o)]), ctx(one)), JSON.stringify(o)).toEqual(
       key === undefined ? {} : { [`${R}.0.${key}`]: text },
     );
-  const X26X = 'ultrafast, superfast, veryfast, faster, fast, medium, slow, slower, veryslow';
+  const X26X = 'ultrafast, superfast, veryfast, faster, fast, medium, slow, slower, veryslow, placebo';
 
   it('codec: h264, h265 and av1', () => {
     for (const codec of ['', 'h264', 'h265', 'av1'] as const) rungErr({ codec });
@@ -438,7 +443,9 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
     rungErr({ preset: 'fast' });
     rungErr({ codec: 'av1', preset: '13' });
     rungErr({ codec: 'h265', encoder: 'nvenc', preset: 'p7' });
-    rungErr({ preset: 'placebo' }, 'preset', `x264 takes these presets: ${X26X}.`);
+    rungErr({ preset: 'placebo' });
+    rungErr({ codec: 'h265', preset: 'placebo' });
+    rungErr({ preset: 'speedy' }, 'preset', `x264 takes these presets: ${X26X}.`);
     rungErr({ codec: 'h265', preset: 'p4' }, 'preset', `x265 takes these presets: ${X26X}.`);
     rungErr(
       { codec: 'av1', preset: 'fast' },
@@ -447,7 +454,7 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
     );
     rungErr({ encoder: 'nvenc', preset: 'p8' }, 'preset', 'NVENC takes these presets: p1, p2, p3, p4, p5, p6, p7.');
     // It is refused, not warned of.
-    expect(warnings(lad([enc({ preset: 'placebo' })]), ctx(one))).toEqual({});
+    expect(warnings(lad([enc({ preset: 'speedy' })]), ctx(one))).toEqual({});
   });
 
   it("profile: the codec's own", () => {
@@ -506,8 +513,8 @@ describe('validate: the ladder, the audio and the watermark (Task 8d)', () => {
       'b_frames',
       'Baseline has no B-frames: choose None or another profile.',
     );
-    rungErr({ codec: 'av1', b_frames: 0 });
-    for (const b_frames of [-1, 2])
+    for (const b_frames of [-1, 0]) rungErr({ codec: 'av1', b_frames });
+    for (const b_frames of [-2, 2])
       rungErr({ codec: 'av1', b_frames }, 'b_frames', 'AV1 takes no B-frames: clear the field.');
   });
 

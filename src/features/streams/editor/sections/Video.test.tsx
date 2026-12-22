@@ -4,7 +4,7 @@ import type { Stream } from '../../../../api/queries';
 import { signOut } from '../../../../api/session';
 import { findReview, openEditor, saveAndConfirm } from '../../../../test/editor';
 import { REBUILD_LINE } from '../review';
-import { KEYFRAME_HINT, VIDEO_PASSES } from './Video';
+import { KEYFRAME_HINT, segmentHint, VIDEO_PASSES } from './Video';
 
 vi.mock('../../../../ui/CodeEditor', () => import('../../../../test/editorMocks').then((m) => m.codeEditor));
 vi.mock('../../../../ui/DiffView', () => import('../../../../test/editorMocks').then((m) => m.diffView));
@@ -39,9 +39,12 @@ describe('the video settings', { timeout: 20_000 }, () => {
       'Top field first',
       'Bottom field first',
     ]);
-    expect(interval()).toHaveAccessibleDescription(`seconds ${KEYFRAME_HINT}`);
+    expect(interval()).toHaveAccessibleDescription(`seconds ${KEYFRAME_HINT} ${segmentHint(0, 2)}`);
     await u.selectOptions(deinterlace(), 'tff');
     await u.type(interval(), '4');
+    expect(interval()).toHaveAccessibleDescription(
+      expect.stringContaining('with a segment length of 2 s, each lasts 4 s.'),
+    );
     const r = await saveAndConfirm(u);
     expect(r).toHaveTextContent('Deinterlace: Off (default) → Top field first');
     expect(r).toHaveTextContent("Key frame every: Follows the source's key frames → 4 s");
@@ -56,7 +59,7 @@ describe('the video settings', { timeout: 20_000 }, () => {
   it('the interval is disabled with a copy rung, with the reason', async () => {
     await openOwn({ renditions: [hd, copy], video: { deinterlace: 'auto' } });
     expect(interval()).toBeDisabled();
-    expect(interval()).toHaveAccessibleDescription(`seconds ${REASON}`);
+    expect(interval()).toHaveAccessibleDescription(`seconds ${REASON} ${segmentHint(0, 2)}`);
     expect(deinterlace()).toBeEnabled();
     expect(deinterlace()).toHaveValue('auto');
   });

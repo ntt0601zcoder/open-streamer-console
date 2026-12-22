@@ -1158,6 +1158,19 @@ a.badge.st-tag:hover {
   --tblr-datagrid-item-width: 11rem;
 }
 
+/* A text people wrote: its line breaks as written. A description takes the whole row. */
+.sc-prose {
+  white-space: pre-line;
+}
+
+.sc-wide {
+  grid-column: 1 / -1;
+}
+
+.sc-wide .sc-prose {
+  max-width: 72ch;
+}
+
 .sc-empty {
   margin: 0;
 }

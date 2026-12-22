@@ -55,10 +55,10 @@ describe('presets', () => {
     ]);
   });
 
-  it('placebo is not offered', () => {
-    expect(SOFTWARE_PRESETS).toHaveLength(9);
+  it('placebo is offered, last: the slowest', () => {
+    expect(SOFTWARE_PRESETS).toHaveLength(10);
     expect(SOFTWARE_PRESETS[0]).toBe('ultrafast');
     expect(SOFTWARE_PRESETS[8]).toBe('veryslow');
-    expect(SOFTWARE_PRESETS).not.toContain('placebo');
+    expect(SOFTWARE_PRESETS[9]).toBe('placebo');
   });
 });

@@ -8,9 +8,7 @@ import type { components, paths } from './schema';
  * older-server rule); the alias says which. Section letters cite the API
  * plan's contract (2026-12-14-v2.0.1-apis.md, A to G), D numbers the
  * rendition amendment's decisions (2026-12-16-v2.0.1-rendition-amendment.md).
- * N numbers are the settings v2.0.1 gained last: their fields are written
- * by hand beside the alias, so they read the same before and after the
- * copy of api/openapi.json that holds them.
+ * N numbers are the settings v2.0.1 gained last.
  */
 
 type S = components['schemas'];
@@ -40,13 +38,12 @@ export type RenditionStat = S['StatusRendition'];
 export type TranscoderStat = Newer<S['StatusTranscoder'], 'bframes_capped'>;
 
 /** N2: the state of a push target, by its name in outputs.push; state is disabled for one that is switched off. */
-export type StatusPush = S['StatusPush'] & { name?: string };
+export type StatusPush = S['StatusPush'];
 
 /** A and B: a stream's state; input_stats and pinned_input are optional. */
-export type Status = Omit<Newer<S['Status'], 'input_stats' | 'pinned_input'>, 'tracks' | 'transcoder' | 'pushes'> & {
+export type Status = Omit<Newer<S['Status'], 'input_stats' | 'pinned_input'>, 'tracks' | 'transcoder'> & {
   tracks: TrackStat[];
   transcoder?: TranscoderStat;
-  pushes?: StatusPush[];
 };
 
 /** A: the state of every stream. */
@@ -73,20 +70,20 @@ export type Deinterlace = NonNullable<TranscodeVideo['deinterlace']>;
 /** D1 to D6: a stream's ladder, with the video block. */
 export type Transcode = S['Transcode'];
 
-/** N2: a push target, with its name for people and its switch. */
-export type Push = S['Push'] & { name?: string; disabled?: boolean };
+/** N2: one push destination, with its name for people and its switch. */
+export type Push = S['Push'];
+
+/** A stream's recording; renditions is v2.0.1's: all, first or labels of the ladder. */
+export type Dvr = S['DVR'];
+
+/** The length and the number of a stream's live HLS and DASH segments (v2.0.1). */
+export type LiveSegments = S['Live'];
 
 /** C, D1 to D6, N1 and N2: a stream's document, with its playback policy; title, description and tags are for people. */
-export type Stream = Omit<S['Stream'], 'outputs'> & {
-  title?: string;
-  description?: string;
-  tags?: string[];
-  outputs?: Omit<S['Outputs'], 'push'> & { push?: Push[] };
-};
+export type Stream = S['Stream'];
 
 /** N1: the configured streams' documents and the runtime streams. */
-export type StreamList = Omit<Streams, 'streams'> & { streams: Stream[] };
-type Streams = paths['/api/v1/streams']['get']['responses'][200]['content']['application/json'];
+export type StreamList = paths['/api/v1/streams']['get']['responses'][200]['content']['application/json'];
 
 /** C: a playback policy; token_secret is write-only, answered as the mask xxxxx when set. */
 export type Policy = S['Policy'];
@@ -125,13 +122,13 @@ export type ActivateResult = S['Activation'];
 export type SwitchReason = 'failover' | 'failback' | 'manual' | 'edit';
 
 /** C and N4: a live session, with the kind of its token and the country of its address (ISO 3166-1 alpha-2). */
-export type Session = S['Session'] & { country?: string };
+export type Session = S['Session'];
 
 /** C: which kind of token admitted a session. */
 export type TokenKind = NonNullable<Session['token_kind']>;
 
 /** C: the live sessions. */
-export type SessionList = Omit<S['SessionList'], 'sessions'> & { sessions: Session[] };
+export type SessionList = S['SessionList'];
 
 /** Whether err is a v2.0.0 server's answer to a route it lacks: a 404 that is not the JSON error document. */
 export function routeMissing(err: unknown): boolean {

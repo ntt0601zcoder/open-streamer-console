@@ -144,11 +144,18 @@ export function presetsFor(codec: Codec, encoder: Exclude<Encoder, ''>): { list:
   return { list: c.softwarePresets, dflt: c.softwareDefault };
 }
 
-/** What a B-frames value of 0 (or none) means for a codec and profile, as the server reads it. */
+/** The B-frames of a rendition that names no number, where its codec and profile have them. */
+const DEFAULT_BFRAMES = 2;
+
+/** Whether a codec has B-frames in this profile: AV1 and H.264 baseline have none. */
+export const hasBframes = (codec: Codec, profile: string): boolean =>
+  CODECS[codec].bframes && !(codec === 'h264' && profile === 'baseline');
+
+/** What no B-frames value means for a codec and profile, as the server reads it; a written 0 is none. */
 export function bframesDefault(codec: Codec, profile: string): string {
   if (!CODECS[codec].bframes) return 'None (AV1 has no B-frames)';
   if (codec === 'h264' && profile === 'baseline') return 'None (baseline has no B-frames)';
-  return 'Encoder default (2)';
+  return `Encoder default (${DEFAULT_BFRAMES})`;
 }
 
 const NTSC: Record<string, number> = { '23.976': 24000 / 1001, '29.97': 30000 / 1001, '59.94': 60000 / 1001 };
@@ -164,13 +171,21 @@ export function framerateFps(s: string): number | null {
 /**
  * D9: the rung with every field equal to its default left out, so a
  * written default is no change (the server's spec.effective): zero and
- * empty values, then the codec's, the encoder's, the profile's and the
- * preset's defaults, and pad when both sides are set.
+ * empty values, then the codec's, the encoder's, the profile's, the
+ * preset's and the B-frames' defaults, and pad when both sides are set.
+ * b_frames 0 and -1 both mean none, which is the default only of a codec
+ * and profile that have no B-frames.
  */
 export function normalRung(r: Rendition): Rendition {
   const out = Object.fromEntries(
-    Object.entries(r).filter(([k, v]) => k === 'label' || (v !== undefined && v !== '' && v !== 0 && v !== false)),
+    Object.entries(r).filter(
+      ([k, v]) =>
+        k === 'label' ||
+        (k === 'b_frames' && v !== undefined) ||
+        (v !== undefined && v !== '' && v !== 0 && v !== false),
+    ),
   ) as Rendition;
+  if (out.b_frames === -1) out.b_frames = 0;
   if (!knownCodec(r.codec)) return out;
   const codec = codecOf(r.codec);
   const spec = CODECS[codec];
@@ -178,6 +193,7 @@ export function normalRung(r: Rendition): Rendition {
   if (out.encoder === spec.software) delete out.encoder;
   if (out.profile === spec.profiles[0]) delete out.profile;
   if (takesEncoder(codec, r.encoder ?? '') && out.preset === presetsFor(codec, encoderOf(r)).dflt) delete out.preset;
+  if (out.b_frames === (hasBframes(codec, r.profile ?? '') ? DEFAULT_BFRAMES : 0)) delete out.b_frames;
   if (out.resize_mode === 'pad' && out.width !== undefined && out.height !== undefined) delete out.resize_mode;
   return out;
 }

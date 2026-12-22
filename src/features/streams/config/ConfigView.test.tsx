@@ -17,6 +17,9 @@ afterEach(() => signOut('user'));
 /** A stream that sets every field, so that every section shows each of its paths. */
 const FULL: Stream = {
   name: 'cam1',
+  title: 'Front gate',
+  description: 'Line one\nLine two',
+  tags: ['outdoor'],
   template: 'cams',
   disabled: false,
   inputs: [
@@ -34,7 +37,7 @@ const FULL: Stream = {
     srt: true,
     play_auth: true,
     srt_passphrase: 'xxxxx',
-    push: [{ url: 'rtmp://yt.example/live/xxxxx' }],
+    push: [{ url: 'rtmp://yt.example/live/xxxxx', name: 'yt' }],
   },
   transcode: {
     renditions: [
@@ -56,19 +59,22 @@ const FULL: Stream = {
         no_fallback: false,
       },
     ],
-    audio: { copy: false, bitrate_kbps: 96, channels: 2, sample_rate: 44100 },
+    audio: { copy: false, bitrate_kbps: 96, channels: 2, sample_rate: 44100, gain_db: 3 },
     video: { deinterlace: 'auto' },
     watermark: {
       text: 'Cam',
       image: 'logo',
       font: 'font1',
       position: 'br',
+      margin_x_pct: 2.5,
+      margin_y_pct: 0,
       opacity_pct: 80,
       size_pct: 10,
       time_zone: 'Asia/Ho_Chi_Minh',
     },
   },
-  dvr: { retention_hours: 24, max_size_mb: 1000 },
+  dvr: { retention_hours: 24, max_size_mb: 1000, renditions: 'first' },
+  live: { segment_sec: 4, window_segments: 12 },
   thumbnail: { interval_sec: 10, height: 240, quality: 70 },
   playback_policy: 'geo',
 };
@@ -246,6 +252,19 @@ describe('ConfigView', () => {
     ).toBeInTheDocument();
     expect(card.querySelector('.src-mark')).toBeNull();
     expect(card.querySelector('.datagrid')).toBeNull();
+    // Nor does it have the live segments, or a title to show.
+    expect(screen.queryByRole('region', { name: 'Live segments' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'General' })).not.toHaveTextContent('Title');
+  });
+
+  it('a description keeps its line breaks, takes the whole row, and reads in its own direction', async () => {
+    await signInAs('viewer');
+    renderUi(<ConfigView name="cam1" raw={RAW} resolved={FULL} live={LIVE} runtime={false} />);
+    const item = document.querySelector('[data-path="description"]');
+    expect(item).toHaveClass('sc-wide');
+    const text = item?.querySelector('.sc-prose');
+    expect(text?.textContent).toBe('Line one\nLine two');
+    expect(text).toHaveAttribute('dir', 'auto');
   });
 
   it('a runtime stream marks every unit inherited', async () => {

@@ -1,6 +1,7 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import {
   expect,
+  fillSettings,
   firstMount,
   go,
   inputSwitches,
@@ -110,6 +111,13 @@ const PAGES: {
     name: 'the editor',
     path: () => `/streams/${streams.edit()}/edit`,
     ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
+  },
+  {
+    name: 'the editor, the settings of v2.0.1 filled in',
+    path: () => `/streams/${streams.edit()}/edit`,
+    open: fillSettings,
+    ready: (p) => p.getByRole('list', { name: 'Tags as they are saved' }),
+    v201: true,
   },
   {
     name: 'new stream',

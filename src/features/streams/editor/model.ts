@@ -11,6 +11,7 @@ import {
   dropRow,
   fromDoc,
   keyed,
+  type PushRow,
   prepare,
   type RowMap,
   rowChecks,
@@ -153,6 +154,9 @@ export function keyLine(key: string, text: string, d: Draft): string {
 }
 
 const units = (d: SectionId) => SECTIONS.find((s) => s.id === d)?.units ?? [];
+
+/** The texts for people, which are the stream's own like its name. */
+const TEXTS = ['title', 'description', 'tags'] as const;
 
 /** The fields of the outputs unit each of its three cards shows. */
 const OUTPUT_PART: Partial<Record<SectionId, readonly string[]>> = {
@@ -536,7 +540,8 @@ function useModel(
         if (
           draft.name !== baseDraft.name ||
           draft.template !== baseDraft.template ||
-          draft.disabled !== baseDraft.disabled
+          draft.disabled !== baseDraft.disabled ||
+          TEXTS.some((k) => settle(draft, base)[k] !== settle(baseDraft, base)[k])
         )
           out.add('general');
         continue;
@@ -550,7 +555,7 @@ function useModel(
             | undefined;
           return JSON.stringify(
             (OUTPUT_PART[s.id] ?? []).map((k) =>
-              k === 'push' ? ((o?.push as { url: string }[] | undefined) ?? []).map((p) => p.url) : o?.[k],
+              k === 'push' ? ((o?.push as PushRow[] | undefined) ?? []).map((p) => [p.url, p.name, p.off]) : o?.[k],
             ),
           );
         };

@@ -1,5 +1,5 @@
 import { Icon } from '../../../ui/icons';
-import { SECTIONS, type SectionId, sectionOf } from '../config/sections';
+import { type SectionId, sectionOf, sectionsFor } from '../config/sections';
 import type { EditorModel } from './model';
 
 export type NavId = SectionId | 'advanced';
@@ -36,7 +36,7 @@ export function SectionNav({
   const counts = errorCounts(model);
   const json = model.surface === 'json';
   const items: { id: NavId; title: string }[] = [
-    ...SECTIONS.map((s) => ({ id: s.id as NavId, title: s.title })),
+    ...sectionsFor(model.ctx.v201 !== false).map((s) => ({ id: s.id as NavId, title: s.title })),
     { id: 'advanced', title: 'Advanced (JSON)' },
   ];
   return (
