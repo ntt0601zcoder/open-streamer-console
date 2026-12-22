@@ -10,7 +10,7 @@ import { codecText } from './codecText';
  * statistics and no switch control (the older-server rule).
  */
 
-/** How long a new generation is measuring: rates are 0 before two samples and fps is not known yet. */
+/** How long a new generation is measuring, from its first sight: rates are 0 before two samples and fps is not known yet. */
 export const MEASURE_MS = 10_000;
 
 /** Whether st carries input_stats (a v2.0.1 server's status). */
@@ -39,10 +39,46 @@ export function ingestKbps(st: Status): number | null {
   return activeStat(st)?.bitrate_kbps ?? null;
 }
 
-/** Whether st's generation is in its first MEASURE_MS at at (the read's time), or between generations. */
-export function measuring(st: Status, at: number): boolean {
+/**
+ * How far apart the server's clock and the browser's may be for a stream's
+ * first read to tell an old generation from a new one.
+ */
+const CLOCK_SLACK_MS = 600_000;
+
+/**
+ * A stream's generation as this console first saw it: its since, only to
+ * tell it from the next (null: none ran), and the read's time by the
+ * browser's clock, from which it measures; -Infinity for one long up then.
+ */
+export interface SeenGeneration {
+  since: string | null;
+  at: number;
+}
+
+/**
+ * seen after one more read of st, made at time at (a query's
+ * dataUpdatedAt); the same object while the generation is the same. since
+ * is the server's clock and at the browser's, so the two are compared only
+ * on the stream's first read, and only to tell a generation at least
+ * CLOCK_SLACK_MS old, whose 0 is a fact at once.
+ */
+export function noteGeneration(seen: SeenGeneration | undefined, st: Status, at: number): SeenGeneration {
+  const { since } = st;
+  if (seen !== undefined && seen.since === since) return seen;
+  const old = seen === undefined && since !== null && at - Date.parse(since) >= CLOCK_SLACK_MS;
+  return { since, at: old ? Number.NEGATIVE_INFINITY : at };
+}
+
+/**
+ * Whether st, read at time at, is in its generation's first MEASURE_MS, or
+ * between generations. seen is what the console noted of the stream
+ * (health.ts keeps it); a status of another generation, or with none
+ * noted, counts as the stream's first read.
+ */
+export function measuring(st: Status, at: number, seen: SeenGeneration | undefined): boolean {
   if (st.since === null) return true;
-  return !(at - Date.parse(st.since) >= MEASURE_MS);
+  const g = seen?.since === st.since ? seen : noteGeneration(undefined, st, at);
+  return at - g.at < MEASURE_MS;
 }
 
 /** A rate in kbit/s as formatBitrate writes it: "900 kbit/s", "4.5 Mbit/s". */

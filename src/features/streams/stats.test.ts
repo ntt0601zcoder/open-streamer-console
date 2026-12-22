@@ -12,6 +12,7 @@ import {
   lossText,
   MEASURE_MS,
   measuring,
+  noteGeneration,
   qualityOf,
   renditionLine,
   trackLine,
@@ -37,11 +38,61 @@ describe('stats', () => {
 
   it('a new generation says Measuring…, not an amber dash', () => {
     const st = statsStatus('a');
-    const since = Date.parse(st.since ?? '');
+    const t0 = Date.parse(st.since ?? '');
+    const seen = noteGeneration(undefined, st, t0);
     expect(MEASURE_MS).toBe(10_000);
-    expect(measuring(st, since + 9_999)).toBe(true);
-    expect(measuring(st, since + 10_000)).toBe(false);
-    expect(measuring(statsStatus('a', { since: null }), since + 60_000)).toBe(true);
+    expect(measuring(st, t0 + 9_999, seen)).toBe(true);
+    expect(measuring(st, t0 + 10_000, seen)).toBe(false);
+    // Between generations.
+    expect(measuring(statsStatus('a', { since: null }), t0 + 60_000, seen)).toBe(true);
+  });
+
+  describe('the measuring window is the browser clock alone, whatever the server clock says', () => {
+    const MIN = 60_000;
+    const T0 = Date.parse('2026-12-07T08:00:00Z');
+    /** A status whose generation started at the server time ms after T0; the browser's clock is at T0 then. */
+    const gen = (ms: number) => statsStatus('a', { since: new Date(T0 + ms).toISOString() });
+
+    it.each([
+      ['2 min behind the server', 2 * MIN],
+      ['in step', 0],
+      ['2 min ahead of it', -2 * MIN],
+      ['a day behind it', 1440 * MIN],
+    ])('a browser %s measures a new generation for 10 s', (_what, skew) => {
+      const st = gen(skew);
+      const seen = noteGeneration(undefined, st, T0);
+      expect(measuring(st, T0, seen)).toBe(true);
+      expect(measuring(st, T0 + 9_999, seen)).toBe(true);
+      expect(measuring(st, T0 + 10_000, seen)).toBe(false);
+      // A read again changes nothing: the window runs from the first sight.
+      expect(noteGeneration(seen, st, T0 + 5_000)).toBe(seen);
+    });
+
+    it('a stream long up when first read is not measuring', () => {
+      const st = gen(-10 * MIN);
+      expect(measuring(st, T0, noteGeneration(undefined, st, T0))).toBe(false);
+      const later = gen(-10 * MIN + 1);
+      expect(measuring(later, T0, noteGeneration(undefined, later, T0))).toBe(true);
+    });
+
+    it('a generation seen to begin is new, even to a browser an hour ahead', () => {
+      const old = gen(-600 * MIN);
+      const next = gen(-60 * MIN);
+      const seen = noteGeneration(noteGeneration(undefined, old, T0), next, T0 + 5_000);
+      expect(measuring(next, T0 + 5_000, seen)).toBe(true);
+      expect(measuring(next, T0 + 15_000, seen)).toBe(false);
+      // The same after a read between two generations, as a stream just enabled gives.
+      const none = statsStatus('a', { since: null });
+      const enabled = noteGeneration(noteGeneration(undefined, none, T0), next, T0 + 5_000);
+      expect(measuring(next, T0 + 5_000, enabled)).toBe(true);
+    });
+
+    it('a status of another generation than the one noted is judged as first read', () => {
+      const seen = noteGeneration(undefined, gen(0), T0);
+      expect(measuring(gen(-600 * MIN), T0 + 1_000, seen)).toBe(false);
+      expect(measuring(gen(-MIN), T0 + 1_000, seen)).toBe(true);
+      expect(measuring(gen(-600 * MIN), T0, undefined)).toBe(false);
+    });
   });
 
   it('formatKbps writes a rate as formatBitrate does', () => {

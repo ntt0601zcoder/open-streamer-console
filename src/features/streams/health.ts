@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { Status } from '../../api/queries';
 import { useSession } from '../../api/queries';
 import { redactText } from '../../lib/redact';
+import { noteGeneration, type SeenGeneration } from './stats';
 
 /**
  * A stream's health as the console reads it from the v2.0.0 Status alone
@@ -46,12 +47,14 @@ export function partOf(lastError: string): { part: string | null; text: string }
 /**
  * What the console has seen of a stream's inputs failing: inputs is
  * status.inputs joined by \n (redacted URLs); at is the time of the latest
- * read noted (a query's dataUpdatedAt), when the caller gave one.
+ * read noted (a query's dataUpdatedAt), when the caller gave one, and
+ * generation is then when it first saw the running one (stats.ts).
  */
 export interface InputMemo {
   inputs: string;
   failed: readonly number[];
   at?: number;
+  generation?: SeenGeneration;
 }
 
 /**
@@ -77,6 +80,8 @@ export function noteStatus(memo: InputMemo | undefined, s: Status, at?: number):
   if (n !== null && n < s.inputs.length && n !== s.active_input && !next.failed.includes(n))
     next = { inputs, failed: [...next.failed, n] };
   if (when !== undefined && next.at !== when) next = { ...next, at: when };
+  const generation = at === undefined ? memo?.generation : noteGeneration(memo?.generation, s, at);
+  if (generation !== undefined && next.generation !== generation) next = { ...next, generation };
   return memo !== undefined && sameMemo(memo, next) ? memo : next;
 }
 
@@ -84,6 +89,7 @@ function sameMemo(a: InputMemo, b: InputMemo): boolean {
   return (
     a.inputs === b.inputs &&
     a.at === b.at &&
+    a.generation === b.generation &&
     a.failed.length === b.failed.length &&
     a.failed.every((v, i) => v === b.failed[i])
   );

@@ -109,6 +109,22 @@ describe('noteStatus', () => {
   });
 });
 
+describe("noteStatus notes when this console first saw the stream's generation", () => {
+  const A = '2026-12-07T08:00:00Z';
+  const B = '2026-12-07T08:00:20Z';
+
+  it('kept over later reads and other inputs, and noted again for the next generation', () => {
+    const one = noteStatus(undefined, st({ since: A }), 1_000);
+    expect(one.generation).toEqual({ since: A, at: 1_000 });
+    const two = noteStatus(one, st({ since: A, inputs: ['srt://c.example:9000'] }), 6_000);
+    expect(two.generation).toEqual({ since: A, at: 1_000 });
+    const three = noteStatus(two, st({ since: B }), 21_000);
+    expect(three.generation).toEqual({ since: B, at: 21_000 });
+    // A cached read from before does not bring the old one back.
+    expect(noteStatus(three, st({ since: A }), 6_000)).toBe(three);
+  });
+});
+
 describe('healthOf', () => {
   it('one input, no_input, last_error "input 0: …": Exhausted', () => {
     const s = st({ state: 'no_input', active_input: -1, last_error: 'input 0: refused', last_error_at: AT });

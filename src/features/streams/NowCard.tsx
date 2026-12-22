@@ -13,7 +13,7 @@ import { InputSwitchMenu } from './InputSwitchMenu';
 import { LastError } from './LastError';
 import { MediaSummary } from './MediaSummary';
 import { OUTPUT_LABEL, viewersOf } from './rows';
-import { formatKbps, hasStats, ingestKbps, measuring } from './stats';
+import { formatKbps, hasStats, ingestKbps } from './stats';
 import { Thumbnail } from './Thumbnail';
 
 const STALE = 'The last status read failed: the line stops at the last good read.';
@@ -52,11 +52,11 @@ const NO_MEDIA = 'No media from the active input';
  * active input delivers nothing (its words for a screen reader too); and
  * for a stream not running, no input in use or no media, in grey.
  */
-function IngestFigure({ status, at }: { status: Status; at: number }) {
+function IngestFigure({ status, measuring }: { status: Status; measuring: boolean }) {
   const kbps = ingestKbps(status);
   if (kbps !== null && kbps > 0) return <div className="now-figure">{formatKbps(kbps)}</div>;
   const live = status.state === 'running' || status.state === 'starting';
-  if (live && measuring(status, at)) return <div className="text-secondary now-ingest-note">Measuring…</div>;
+  if (live && measuring) return <div className="text-secondary now-ingest-note">Measuring…</div>;
   if (status.state === 'running')
     return (
       <div className="now-figure now-ingest--none">
@@ -96,6 +96,7 @@ export function NowCard({
   statusAt,
   statusFailed,
   failed,
+  measuring = false,
   resolved,
 }: {
   name: string;
@@ -104,6 +105,8 @@ export function NowCard({
   statusFailed: boolean;
   /** The inputs seen failing (health.ts). */
   failed: readonly number[];
+  /** Its generation is still measuring at this read (stats.ts), so a rate of 0 is not a fact yet. */
+  measuring?: boolean;
   resolved: Stream;
 }): JSX.Element {
   const interval = resolved.thumbnail?.interval_sec ?? 0;
@@ -172,7 +175,7 @@ export function NowCard({
         {stats && (
           <div className="now-viewers now-ingest">
             <Item title="Ingest">
-              <IngestFigure status={status} at={statusAt} />
+              <IngestFigure status={status} measuring={measuring} />
             </Item>
             {ingest.length >= 2 && (
               <Spark
@@ -195,7 +198,7 @@ export function NowCard({
         </Item>
         {stats ? (
           <div className="media-wrap">
-            <MediaSummary status={status} measuring={measuring(status, statusAt)} />
+            <MediaSummary status={status} measuring={measuring} />
           </div>
         ) : (
           <Item title="Tracks">
