@@ -535,8 +535,8 @@ it (below it on a narrow screen).
   the live edge (6 s with segments of 2 s, 30 s with 10 s). **Go live** shows
   when the picture has fallen more than one segment further than that, and at
   least 10 s behind, and takes it back to where the player keeps itself.
-  While hls.js picks the quality of a master
-  playlist by itself, the bar says which (`Auto · 720p`).
+  While hls.js picks the quality of a master playlist by itself, the bar says
+  which (`Auto · 720p`).
 - **Connecting and reconnecting.** The player says **Connecting…** until the
   picture plays. When the stream is lost (a network error, a missing
   playlist) it says **Reconnecting…** with the reason, and tries again after

@@ -727,16 +727,26 @@ export async function serveSwitchable(page: Page, now: () => SwitchState = () =>
   );
 }
 
+/**
+ * A tag at the server's limit of 32 characters, in the widest glyphs there
+ * are, and of no other stream on the server: a filter by it finds the served
+ * stream alone.
+ */
+export const WIDE_TAG = '放送局の生中継・スポーツ東京第一スタジオ朝の番組情報特別編成枠'.padEnd(32, '局');
+/** The list or the grid filtered by WIDE_TAG. */
+export const wideTagPath = (view: 'list' | 'grid') => `/streams?${new URLSearchParams({ view, tag: WIDE_TAG })}`;
+
 /** A title, a description, tags and push destinations at the server's limits, in Vietnamese. */
 export const LABELS = {
   title: 'Kênh truyền hình trực tiếp Bóng Đá Việt Nam: vòng loại cúp quốc gia, sân Mỹ Đình, '.padEnd(128, 'ê'),
   description: `Nguồn chính từ xe màu ở sân.\n${'Dòng dài '.repeat(40)}\n${'khôngngắt'.repeat(20)}\n\nBáo ca trực khi mất hình.`,
   tags: [
+    WIDE_TAG,
     'thể thao',
-    'trực tiếp',
+    'W'.repeat(32),
     'HD',
     'a-tag-of-thirty-two-characters-xx',
-    ...Array.from({ length: 12 }, (_, i) => `khu ${i + 1}`),
+    ...Array.from({ length: 11 }, (_, i) => `khu ${i + 1}`),
   ],
   push: [
     {
@@ -749,8 +759,9 @@ export const LABELS = {
 
 /**
  * Answers the reads of name's list entry, page and sessions with the
- * server's own answers and LABELS on them, and with a country on every
- * other session: what server v2.0.1 gives a stream whose operator filled
+ * server's own answers and LABELS on them, with a country on every other
+ * session, and with one more session, of the country with the longest name:
+ * what server v2.0.1 gives a stream whose operator filled
  * everything in, for its layout and names on any server. Nothing is written.
  */
 export async function serveLabels(page: Page, name: string): Promise<void> {
@@ -777,7 +788,26 @@ export async function serveLabels(page: Page, name: string): Promise<void> {
     [`${own}/resolved`]: (d) => pushing({ ...d, ...labels }),
     '/api/v1/sessions': (d) => ({
       ...d,
-      sessions: (d.sessions as Doc[]).map((s, i) => (i % 2 === 0 ? { ...s, country: 'VN' } : s)),
+      sessions: [
+        ...(d.sessions as Doc[]).map((s, i) => (i % 2 === 0 ? { ...s, country: 'VN' } : s)),
+        {
+          id: '0'.repeat(32),
+          direction: 'play',
+          stream: name,
+          served: name,
+          output: 'hls',
+          remote: '192.0.2.1',
+          country: 'GS',
+          secure: false,
+          inferred: true,
+          timeshift: false,
+          authorized: false,
+          started_at: new Date(Date.now() - 60_000).toISOString(),
+          last_seen_at: new Date().toISOString(),
+          bytes: 1_000_000,
+        },
+      ],
+      total: (d.total as number) + 1,
     }),
   };
   await page.route(

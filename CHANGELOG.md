@@ -215,10 +215,11 @@ follow `vMAJOR.MINOR.PATCH`.
   and the external protocols), with the URL playing now and Copy below the
   player and every play URL folded under it. Live tabs have a **Live**
   badge and no seek bar, with **Go live** when the picture has fallen
-  behind where the player keeps itself, whatever the length of the segments. A protected stream mints its 15-minute token only when an editor
-  clicks **Play preview (mints a 15-min token)**, and reuses it for every
-  protocol and DVR seek in the same visit; a viewer is told it needs a
-  play token.
+  behind where the player keeps itself, whatever the length of the
+  segments. A protected stream mints its 15-minute token only when an
+  editor clicks **Play preview (mints a 15-min token)**, and reuses it for
+  every protocol and DVR seek in the same visit; a viewer is told it needs
+  a play token.
 - **The stream page** shows the stream's whole configuration as read-only
   cards, each unit marked as its own or inherited, with the live state
   beside it and the player and a Now card at the top. Editing moves to its

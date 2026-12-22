@@ -20,6 +20,8 @@ import {
   soleCard,
   streams,
   test,
+  WIDE_TAG,
+  wideTagPath,
 } from './fixtures';
 
 /**
@@ -226,16 +228,16 @@ const PAGES: {
   {
     // A title, sixteen tags and the tag filter's panel (server v2.0.1).
     name: 'the stream list with titles and tags, the tag filter open',
-    path: () => `/streams?tag=HD`,
+    path: () => wideTagPath('list'),
     before: (p) => serveLabels(p, streams.open()),
     open: (p) => p.getByRole('button', { name: 'Tags: 1' }).click(),
-    ready: (p) => p.getByRole('checkbox', { name: /^thể thao/ }),
+    ready: (p) => p.getByRole('checkbox', { name: WIDE_TAG }),
   },
   {
     name: 'the stream grid with titles and tags',
-    path: () => '/streams?view=grid&tag=HD',
+    path: () => wideTagPath('grid'),
     before: (p) => serveLabels(p, streams.open()),
-    ready: (p) => p.locator('.stream-card .st-tags'),
+    ready: (p) => p.locator(`.stream-card[data-name="${streams.open()}"] .st-tags`),
   },
   {
     // The title, the description, the tags, the push destinations' switches and the sessions' countries.

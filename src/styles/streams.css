@@ -91,17 +91,22 @@
 }
 
 /* A stream with a title (server v2.0.1): its name beside it, quieter and in mono, as the
-   identifier. A long title breaks anywhere, and the name never splits from its own letters. */
+   identifier. A long title breaks anywhere; the name is one word, which goes to the next line
+   whole and breaks only where it is longer than the line. */
 .st-title-name {
+  display: inline-block;
+  max-width: 100%;
   color: var(--tblr-secondary-color);
   font-size: 0.8125em;
   font-weight: var(--tblr-font-weight-normal);
 }
 
-/* The tags: quiet chips in a row, each as long as its words allow. */
+/* The tags: quiet chips in a row, each as long as its words allow. One wider than the row (wide
+   glyphs) ends in an ellipsis, so each box down to its text may be narrower than it. */
 .st-tags {
   display: flex;
   flex-wrap: wrap;
+  min-width: 0;
   gap: 0.25rem;
   margin: 0;
   padding: 0;
@@ -115,16 +120,19 @@
 
 .st-tags > li {
   display: inline-flex;
+  min-width: 0;
   max-width: 100%;
 }
 
 .badge.st-tag {
+  min-width: 0;
   max-width: 100%;
   background: var(--tblr-bg-surface-tertiary);
   border-color: transparent;
 }
 
 .st-tag bdi {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -695,6 +703,7 @@ a.badge.st-tag:hover {
 
 .stream-card-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 0.375rem;
   padding: 0.75rem 1rem;
@@ -795,6 +804,16 @@ a.badge.st-tag:hover {
 .page-pretitle .font-monospace {
   text-transform: none;
   letter-spacing: 0;
+}
+
+/* Tabler's page header is a column that wraps, so its row grew with its longest word (a tag, which
+   never wraps). In one line the row is as wide as the page, and what it holds may be narrower. */
+.sd .page-header {
+  flex-wrap: nowrap;
+}
+
+.sd .page-header .row > .col {
+  min-width: 0;
 }
 
 .page-title.sd-name {

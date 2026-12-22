@@ -69,6 +69,27 @@ test('a title and tags on the list, found by either, and by the tag in the addre
   await expect(rows).toHaveCount(1);
 });
 
+test('the name beside a title is one word: it goes to the next line whole', async ({ page, otherEditor }) => {
+  await make(otherEditor, { title: 'Kênh Bóng Đá Việt Nam trực tiếp' });
+  /** The lines that the name beside the title takes in holder. */
+  const lines = async (path: string, holder: string) => {
+    await go(page, path);
+    const shown = page.locator(`${holder} .st-title-name`);
+    await expect(shown).toHaveText(name, { timeout: 20_000 });
+    return shown.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+  };
+  for (const width of [375, 1200, 1440, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await lines('/streams?view=list', `tr[data-name="${name}"]`), `${width} px, the list`).toBe(1);
+    expect(await lines('/streams?view=grid', `.stream-card[data-name="${name}"]`), `${width} px, the grid`).toBe(1);
+    expect(await lines(`/streams/${name}`, 'h1'), `${width} px, the page`).toBe(1);
+  }
+});
+
 test('a push destination is switched off and on, and keeps its key', async ({ page, otherEditor, noleak }) => {
   const key = `osc-key-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   noleak.addSentinel(key);

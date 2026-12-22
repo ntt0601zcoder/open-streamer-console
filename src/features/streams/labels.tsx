@@ -82,7 +82,7 @@ export function TagChips({
               <bdi>{t}</bdi>
             </Link>
           ) : (
-            <span className="badge os-chip st-tag">
+            <span className="badge os-chip st-tag" title={t}>
               <bdi>{t}</bdi>
             </span>
           )}

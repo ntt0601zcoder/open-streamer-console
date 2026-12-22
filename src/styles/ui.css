@@ -823,14 +823,17 @@ fieldset {
 
 .toolbar-field {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
   font-weight: var(--tblr-font-weight-medium);
 }
 
+/* A select is as wide as its longest option: one longer than the screen is cut by the control. */
 .toolbar-field .input {
   width: auto;
+  min-width: 0;
 }
 
 .toolbar-count {
