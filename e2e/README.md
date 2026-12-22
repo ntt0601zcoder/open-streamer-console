@@ -133,7 +133,7 @@ mount name of the harness is assumed), and find config lines by their text.
 | `OSC_E2E_SWITCH_STREAM`                                                                                                   | with `OSC_E2E_V201`: open, `hls` on, exactly two inputs that both deliver H.264 and AAC; `input-switch.spec` alone switches it, and adds and removes a third input                                                                                                                               |
 | `OSC_E2E_POLICY_STREAM`, `OSC_E2E_DENY_POLICY`                                                                            | with `OSC_E2E_V201`: an open stream and its playback policy, which holds exactly the two rules `deny_ips: ["127.0.0.0/8", "::1/128"]` (the browser plays from loopback, and `policies.spec` checks the list); read by `policies.spec` alone, and no other stream or template names the policy    |
 | `OSC_E2E_REQTOKEN_STREAM`, `OSC_E2E_REQUIRE_POLICY`                                                                       | with `OSC_E2E_V201`: a stream without `play_auth` and its playback policy, which requires a token and has no secret of its own; `policies.spec` alone plays it                                                                                                                                   |
-| `OSC_E2E_LADDER_STREAM`                                                                                                   | with a transcoder: a 4:3 source in the renditions `720p` (2500 kbit/s) and `360p`, both H.264 and written `codec: h264`, `hls` and `httpts` on; read only, `renditions.spec` edits a copy; its checks skip without it                                                                            |
+| `OSC_E2E_LADDER_STREAM`                                                                                                   | with a transcoder: a 4:3 source in the renditions `720p` (2500 kbit/s) and `360p`, both H.264 and written `codec: h264`, `hls` and `httpts` on; read only, `renditions.spec` and `stream-settings.spec` edit copies; its checks skip without it                                                  |
 | `OSC_E2E_HEVC_STREAM`                                                                                                     | with a transcoder: the renditions `540p` in H.265 first, then `360p` in H.264, `hls`, `dash` and `httpts` on; its checks skip without it                                                                                                                                                         |
 | `OSC_E2E_SENTINELS`                                                                                                       | a comma list of every password, the token secret, the header value and the passphrase                                                                                                                                                                                                            |
 
@@ -188,6 +188,11 @@ What the server must hold, besides the variables:
   test. Its B-frame cap test encodes H.265 with NVENC and skips when no cap
   is counted: without a GPU, or on one that encodes the B-frames asked. It
   is tagged `@gpu`, so CI leaves it out.
+- **The settings of v2.0.1** (`stream-settings.spec`) runs a stream of its own
+  for each test (`osc-ed-…`): the texts for people, the live segments, and two
+  push destinations whose keys show alike, where the server's refusal and the
+  names are checked. Its ladder test runs a copy of the ladder stream. The
+  pushes go to `127.0.0.1:9`, where nothing listens.
 - **A test that needs a ladder stream** carries the tag `LADDER` (`@ladder`),
   which makes it skip without a transcoder and run in CI's `e2e-ladder` job.
   Without the tag it fails in the `e2e` job, which has no ladder stream.

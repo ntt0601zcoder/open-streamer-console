@@ -169,6 +169,35 @@ export async function soleCard(page: Page, name: string): Promise<Locator> {
   return page.locator(`.stream-card[data-name="${name}"]`);
 }
 
+/**
+ * Fills the editor's settings of server v2.0.1 with the longest texts they
+ * take, for the axe and the responsive pages: the title, the description
+ * and the tags, a push's name and switch, the renditions recorded and the
+ * watermark's margins. Nothing is saved.
+ */
+export async function fillSettings(page: Page): Promise<void> {
+  const box = (name: string) => page.getByRole('textbox', { name, exact: true });
+  await box('Title').fill('W'.repeat(128));
+  await box('Description').fill(`${'W'.repeat(400)}\nCổng trước`);
+  await box('Tags').fill(['W'.repeat(32), 'ngoài trời', 'HD'].join(', '));
+  await page.getByRole('button', { name: 'Add push destination' }).click();
+  await page
+    .getByRole('textbox', { name: /^Push \d+ name$/ })
+    .last()
+    .fill('W'.repeat(64));
+  await page
+    .getByRole('checkbox', { name: /^Push \d+ is on$/ })
+    .last()
+    .uncheck();
+  await page.getByRole('button', { name: 'Add rendition' }).click();
+  await box('Label').last().fill('w'.repeat(63));
+  await box('Keep for (hours)').fill('24');
+  await page.getByRole('radiogroup', { name: 'Renditions recorded' }).getByRole('radio', { name: 'Choose' }).click();
+  await page.getByRole('radiogroup', { name: 'Watermark' }).getByRole('radio', { name: 'Text' }).click();
+  await expect(box('Margin from the side (%)')).toBeVisible();
+  await box('Segments listed').fill('60');
+}
+
 /** Clicks the user menu's item, with the user menu (top right, "User menu: {user}, {role}") opened first. */
 export async function menu(page: Page, item: 'Settings' | 'Switch server' | 'Sign out'): Promise<void> {
   await page.getByRole('button', { name: /^User menu/ }).click();

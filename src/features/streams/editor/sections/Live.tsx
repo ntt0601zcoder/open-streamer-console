@@ -76,7 +76,7 @@ export function LiveSection({ model }: { model: EditorModel }) {
           <GroupError text={errAt(model, 'live')} />
           {l !== null && (
             <p className="editor-live m-0" data-live-playlist>
-              {`Playlist: ${playlistText(l, keyframeEvery(t))}.`}
+              {`A playlist lists ${playlistText(l, keyframeEvery(t)).replace('About', 'about')}.`}
               {l.segment_sec * l.window_segments > MAX_LIVE_SEC &&
                 ` The two values together may make at most ${MAX_LIVE_SEC} s.`}
             </p>

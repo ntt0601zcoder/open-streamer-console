@@ -73,10 +73,10 @@ describe('the settings of server v2.0.1', { timeout: 30_000 }, () => {
       outputs: { hls: true },
     });
     const line = () => card('Live segments').querySelector('[data-live-playlist]')?.textContent;
-    expect(line()).toBe('Playlist: About 18 s: key frames come every 3 s, so a segment lasts 3 s.');
+    expect(line()).toBe('A playlist lists about 18 s: key frames come every 3 s, so a segment lasts 3 s.');
     await u.type(box('Segment length (s)'), '6');
     await u.type(box('Segments listed'), '10');
-    expect(line()).toBe('Playlist: About 60 s.');
+    expect(line()).toBe('A playlist lists about 60 s.');
     expect(box('Key frame every')).toHaveAccessibleDescription(
       expect.stringContaining('with a segment length of 6 s, each lasts 6 s.'),
     );

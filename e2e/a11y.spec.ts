@@ -4,6 +4,7 @@ import {
   consoleUrl,
   creds,
   expect,
+  fillSettings,
   go,
   inputSwitches,
   maybe,
@@ -278,6 +279,13 @@ const PAGES: {
       await p.getByRole('combobox', { name: 'Playback policy' }).selectOption(need('OSC_E2E_REQUIRE_POLICY'));
     },
     ready: (p) => p.getByRole('link', { name: `Open policy ${need('OSC_E2E_REQUIRE_POLICY')}` }),
+    v201: true,
+  },
+  {
+    name: 'the stream editor, the settings of v2.0.1 filled in',
+    path: () => `/streams/${streams.edit()}/edit`,
+    open: fillSettings,
+    ready: (p) => p.getByRole('list', { name: 'Tags as they are saved' }),
     v201: true,
   },
   {

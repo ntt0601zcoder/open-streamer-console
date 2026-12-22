@@ -36,7 +36,7 @@ function Texts({ model }: { model: EditorModel }) {
         error={errAt(model, 'title')}
         ekey="title"
         dir="auto"
-        className="editor-url"
+        className="editor-text"
         value={title}
         onChange={(v) => model.change('title', { ...d, title: v })}
       />
@@ -55,7 +55,7 @@ function Texts({ model }: { model: EditorModel }) {
           error={errAt(model, 'tags')}
           ekey="tags"
           dir="auto"
-          className="editor-url"
+          className="editor-text"
           value={tags}
           onChange={(v) => model.change('tags', { ...d, tags: v })}
         />

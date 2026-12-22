@@ -77,6 +77,22 @@ follow `vMAJOR.MINOR.PATCH`.
   rules and a link to it. The review says that a change applies at once,
   and warns when a save leaves, or may leave, the stream without the
   policy it had.
+- **More of a stream's settings** (Open Streamer v2.0.1), in the editor, the
+  review and the stream page:
+  - a title, a description and tags, in any script, which touch nothing
+    that runs;
+  - the live segments of HLS and DASH, their length and how many a
+    playlist lists, with the seconds that makes and what the key frame
+    interval does to them;
+  - which renditions a recording keeps: all, the first, or those chosen
+    from the ladder;
+  - the audio's gain in dB, and the watermark's margins in percent;
+  - a push destination's name and switch: one switched off keeps its URL
+    and its key. Two whose URLs look the same are told to take names, so
+    that each keeps its own key.
+- **B-frames: None** writes `0`, which a v2.0.1 server reads as none and no
+  longer as the default; the default is the field left alone. The encoder
+  preset `placebo` is in the list.
 - **Playback policies in playback** (Open Streamer v2.0.1). A stream whose
   policy requires a token previews as a protected one does, on the page and
   on the DVR page: an editor mints with Play preview, a viewer is told what
