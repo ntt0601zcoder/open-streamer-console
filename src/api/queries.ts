@@ -123,10 +123,15 @@ export function useLiveInterval(live: boolean): number | false {
   return live ? liveInterval(state) : false;
 }
 
-/** useApi's options: a live read, or a fixed refetchInterval (which wins over live); enabled false holds the read. */
+/**
+ * useApi's options: a live read, or a fixed refetchInterval (which wins
+ * over live); enabled false holds the read; failed is told what a request
+ * failed with and the session it was made in, before the read shows it.
+ */
 interface ApiOptions extends ReadOptions {
   refetchInterval?: number | false;
   enabled?: boolean;
+  failed?(err: unknown, s: Session): void;
 }
 
 function useApi<T>(tail: QueryKeyTail, path: string, o: ApiOptions = {}): UseQueryResult<T> {
@@ -134,7 +139,14 @@ function useApi<T>(tail: QueryKeyTail, path: string, o: ApiOptions = {}): UseQue
   const live = useLiveInterval(o.live === true);
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
-    queryFn: async ({ signal }) => (await api<T>(path, { signal })).data,
+    queryFn: async ({ signal }) => {
+      try {
+        return (await api<T>(path, { signal })).data;
+      } catch (err) {
+        if (s !== null) o.failed?.(err, s);
+        throw err;
+      }
+    },
     enabled: s !== null && o.enabled !== false,
     refetchInterval: o.refetchInterval ?? live,
     refetchIntervalInBackground: false,
@@ -207,12 +219,8 @@ export const useMetricsText = (o?: { refetchInterval?: number | false }) => useA
  * another read brings. A route the server lacks is noted in lacksPolicies,
  * whoever reads it first, so useV201 knows it from its first mount.
  */
-export function usePolicies(o?: ReadOptions & { enabled?: boolean }): UseQueryResult<PolicyList> {
-  const s = useSession();
-  const r = useApi<PolicyList>(['policies'], '/api/v1/policies', o);
-  if (s !== null && routeMissing(r.error)) lacksPolicies.add(memoKey(s));
-  return r;
-}
+export const usePolicies = (o?: ReadOptions & { enabled?: boolean }) =>
+  useApi<PolicyList>(['policies'], '/api/v1/policies', { ...o, failed: noteLacking });
 export const usePolicy = (code: string) =>
   useVersioned<Policy>(['policy', code], `/api/v1/policies/${seg(code)}`, { enabled: code !== '' });
 export const usePolicyStatus = (code: string, o?: ReadOptions) =>
@@ -256,33 +264,50 @@ export function usePolicyUsers(codes: readonly string[]): PolicyUsers[] | null {
 }
 
 /**
- * The sessions (keyOf's server URL and user) whose server answered the
- * policies read as a route it lacks. A failed read holds an error and no
- * data, so TanStack reads it again on every mount and window focus and
- * clears the error meanwhile; this memo keeps the answer for the session
- * instead, and sign-out forgets it.
+ * The sessions (memoKey: server URL, user and server version) whose server
+ * answered the policies read as a route it lacks. A failed read holds an
+ * error and no data, so TanStack reads it again on every mount and window
+ * focus and clears the error meanwhile; this memo keeps the answer
+ * instead. It is noted when the request fails, with the session that made
+ * it, so a server upgraded in place (refreshSession brings its new version)
+ * is asked again, and the old version's error, still in the cache then,
+ * says nothing of the new one. Sign-out forgets it.
  */
 const lacksPolicies = new Set<string>();
+const lackListeners = new Set<() => void>();
 
 onSession((s) => {
   if (s === null) lacksPolicies.clear();
 });
 
-const memoKey = (s: Session) => JSON.stringify(keyOf(s, []));
+const memoKey = (s: Session) => JSON.stringify([...keyOf(s, []), s.version]);
+
+function noteLacking(err: unknown, s: Session): void {
+  if (!routeMissing(err)) return;
+  lacksPolicies.add(memoKey(s));
+  for (const l of lackListeners) l();
+}
+
+function onLacking(cb: () => void): () => void {
+  lackListeners.add(cb);
+  return () => {
+    lackListeners.delete(cb);
+  };
+}
 
 /**
  * Whether the server has v2.0.1's fields (the older-server rule): true when
  * st carries pinned_input, or when the policies read did not answer as a
  * route the server lacks; true while that read is pending. It shares the
  * Policies page's cached read, so callers add no request, and once the
- * server has answered routeMissing the answer holds for the session (no
- * read again on a remount or a window focus). The pinned_input test is
- * canSwitch's (features/streams/stats.ts), written here so src/api imports
- * nothing from src/features.
+ * server has answered routeMissing the answer holds for the session and
+ * the server's version (no read again on a remount or a window focus). The
+ * pinned_input test is canSwitch's (features/streams/stats.ts), written
+ * here so src/api imports nothing from src/features.
  */
 export function useV201(st?: Status): boolean {
   const s = useSession();
-  const known = s !== null && lacksPolicies.has(memoKey(s));
-  const missing = routeMissing(usePolicies({ enabled: !known }).error);
-  return typeof st?.pinned_input === 'number' || !(known || missing);
+  const lacks = useSyncExternalStore(onLacking, () => s !== null && lacksPolicies.has(memoKey(s)));
+  usePolicies({ enabled: !lacks });
+  return typeof st?.pinned_input === 'number' || !lacks;
 }

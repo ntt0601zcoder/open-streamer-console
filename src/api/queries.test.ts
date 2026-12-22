@@ -2,7 +2,7 @@ import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { hangUntilAborted, json, mockFetch, SERVER, signInForTest } from '../test/http';
+import { hangUntilAborted, json, ME, mockFetch, SERVER, signInForTest } from '../test/http';
 import { status } from '../test/streams';
 import { statsStatus } from '../test/v201';
 import { ApiError } from './client';
@@ -30,7 +30,7 @@ import {
   useVodMounts,
   useWebhooks,
 } from './queries';
-import { signOut } from './session';
+import { refreshSession, signOut } from './session';
 
 const wrapper = ({ children }: { children: ReactNode }) =>
   createElement(QueryClientProvider, { client: queryClient }, children);
@@ -288,6 +288,47 @@ describe('queries', () => {
       await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
       expect(result.current.v).toBe(true);
       expect(calls).toHaveLength(1);
+    });
+
+    it('an upgraded server is asked again: the answer holds for the version that gave it', async () => {
+      await signInForTest();
+      let version = '2.0.0';
+      const { calls } = mockFetch((url) => {
+        if (url.endsWith('/me')) return json(200, { ...ME, version });
+        return version === '2.0.0' ? plain404() : json(200, { policies: [] });
+      });
+      const seen: boolean[] = [];
+      const { result } = renderHook(
+        () => {
+          const v = useV201();
+          seen.push(v);
+          return v;
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toBe(false));
+      // The same server, read again at the same version: still the older one, and not asked again.
+      await act(async () => {
+        await refreshSession();
+      });
+      expect(result.current).toBe(false);
+      expect(calls.filter((c) => c.url.endsWith('/policies'))).toHaveLength(1);
+      version = '2.0.1';
+      seen.length = 0;
+      await act(async () => {
+        await refreshSession();
+      });
+      await waitFor(() => expect(queryClient.getQueryState([SERVER.url, 'alice', 'policies'])?.status).toBe('success'));
+      expect(result.current).toBe(true);
+      // The old version's 404 is not taken for the new one's answer, even for a render.
+      expect(seen).not.toContain(false);
+      // And back: a server put back to v2.0.0 is known by its first answer.
+      version = '2.0.0';
+      await act(async () => {
+        await refreshSession();
+        await invalidate(['policies']);
+      });
+      await waitFor(() => expect(result.current).toBe(false));
     });
 
     it('two callers make one request', async () => {
