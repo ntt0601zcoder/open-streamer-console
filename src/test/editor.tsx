@@ -98,6 +98,7 @@ export function testModel(o: Partial<EditorModel> = {}): EditorModel {
     undoReset: noop,
     edited: new Set(),
     unknown: [],
+    unknownInherited: [],
     ...o,
   };
   return m;

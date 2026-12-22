@@ -3,9 +3,11 @@ import type { Stream } from '../../../api/queries';
 import { UNITS } from '../../../lib/x13';
 import { docOf, type Schemas, schemas, schemasIn, VARIANTS } from '../../../test/schemaDocs';
 import { unitValue } from '../inherit';
-import { type Draft, fromDoc, sameDraft, setUnitDraft, toDoc, unitOf, withNewIds } from './draft';
+import { type Draft, fromDoc, prepare, sameDraft, setUnitDraft, toDoc, unitOf, withNewIds } from './draft';
+import type { CheckContext } from './effective';
 import { formGaps, specPath, unknownIn } from './fields';
 import { changeLines, effectsOf, knownUrls } from './review';
+import { copyCarries, TEXT, validate } from './validate';
 
 /**
  * The form builds the PUT body from its fields, so a key it does not know
@@ -43,6 +45,22 @@ function newer(): Schemas {
   return all;
 }
 
+/** The new key of newer() in every object a stream's document holds. */
+const EVERY_OBJECT = [
+  'dvr.zz_new',
+  'inputs[].zz_new',
+  'live.zz_new',
+  'outputs.push[].zz_new',
+  'outputs.zz_new',
+  'thumbnail.zz_new',
+  'transcode.audio.zz_new',
+  'transcode.renditions[].zz_new',
+  'transcode.video.zz_new',
+  'transcode.watermark.zz_new',
+  'transcode.zz_new',
+  'zz_new',
+];
+
 describe('a document goes through the form unchanged', () => {
   it.each(numbers)("every key of the server's Stream schema, unedited (%i)", (n) => {
     const doc = streamDoc(schemas(), n);
@@ -65,20 +83,7 @@ describe('a key the form does not know is kept', () => {
     const d = streamDoc(newer(), n);
     expect(toDoc(fromDoc(d), d)).toEqual(d);
     const paths = [...new Set(unknownIn(d).map((u) => specPath(u.path)))].sort();
-    expect(paths).toEqual([
-      'dvr.zz_new',
-      'inputs[].zz_new',
-      'live.zz_new',
-      'outputs.push[].zz_new',
-      'outputs.zz_new',
-      'thumbnail.zz_new',
-      'transcode.audio.zz_new',
-      'transcode.renditions[].zz_new',
-      'transcode.video.zz_new',
-      'transcode.watermark.zz_new',
-      'transcode.zz_new',
-      'zz_new',
-    ]);
+    expect(paths).toEqual(EVERY_OBJECT);
   });
 
   it("with the template's unit, when the stream writes it", () => {
@@ -104,6 +109,77 @@ describe('a key the form does not know is kept', () => {
     const at = (id: number) => ({ name: 'a', live: { zz: { id } } }) as unknown as Stream;
     expect(sameDraft(fromDoc(at(1)), fromDoc(at(1)), at(1))).toBe(true);
     expect(sameDraft(fromDoc(at(1)), fromDoc(at(2)), at(1))).toBe(false);
+  });
+});
+
+/** doc with a key the form does not know in every object and row of it, but in the headers, which are names. */
+function withNew(v: unknown, key = ''): unknown {
+  if (Array.isArray(v)) return v.map((x) => withNew(x));
+  if (v === null || typeof v !== 'object' || key === 'headers') return v;
+  return { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withNew(x, k)])), zz_new: { on: true } };
+}
+
+describe('the checks at Save pass over a key the form does not know', () => {
+  const c = (base: Stream, resolved = base): CheckContext => ({ isNew: false, base, resolved, v201: true });
+  /** Save's checks of doc, saved over itself: the form's, then the JSON's. */
+  const errors = (doc: Stream, ctx = c(doc)) => [prepare(fromDoc(doc), ctx).errors, validate(doc, ctx)];
+  const hd = { label: 'hd', height: 720, bitrate_kbps: 2500 };
+  const src = { label: 'src', copy: true };
+  const push = [{ url: 'rtmp://h/a', name: 'a' }];
+  const full = {
+    name: 'a',
+    inputs: [{ url: 'http://h/1', headers: { 'X-A': 'b' } }, { url: 'srt://h:1' }],
+    outputs: { hls: true, push },
+    transcode: { renditions: [hd], audio: {}, watermark: { image: 'logo.png' }, video: { deinterlace: 'auto' } },
+    dvr: { retention_hours: 2, renditions: 'all' },
+    live: { segment_sec: 4 },
+    thumbnail: { interval_sec: 10 },
+  } as Stream;
+  // The blocks that a rule takes only while they set nothing, or nothing else.
+  const copied = { ...full, transcode: { renditions: [hd, src], audio: { copy: true }, watermark: {}, video: {} } };
+  const passed = { ...full, transcode: { renditions: [], audio: { copy: true }, watermark: {}, video: {} } };
+
+  it.each([
+    ['encoded', full],
+    ['with a copy rendition and an empty watermark', copied],
+    ['with no ladder', passed],
+  ])('a valid document stays valid with one in every object: %s', (_, doc) => {
+    expect(errors(doc as Stream)).toEqual([{}, {}]);
+    const more = withNew(doc) as Stream;
+    if (doc === full) expect([...new Set(unknownIn(more).map((u) => specPath(u.path)))].sort()).toEqual(EVERY_OBJECT);
+    expect(errors(more)).toEqual([{}, {}]);
+    // The same, when the template gives it all.
+    const raw = { name: 'a', template: 't', zz_new: 1 } as Stream;
+    expect(errors(raw, c(raw, { ...more, ...raw }))).toEqual([{}, {}]);
+  });
+
+  it.each(numbers)('a fault is the same with it and without (%i)', (n) => {
+    const old = streamDoc(schemas(), n);
+    const found = validate(old, c(old));
+    expect(Object.keys(found)).not.toEqual([]);
+    const doc = streamDoc(newer(), n);
+    expect(validate(doc, c(doc))).toEqual(found);
+  });
+
+  it('a key named like a member of every object is one too', () => {
+    const doc = { ...passed, transcode: { ...passed.transcode, video: { constructor: 1 } } } as unknown as Stream;
+    expect(errors(doc)).toEqual([{}, {}]);
+  });
+
+  it('a watermark that sets no image and no text may draw what a newer server knows', () => {
+    const wm = (w: object) => ({ ...full, transcode: { renditions: [hd], watermark: w } }) as unknown as Stream;
+    const neither = { 'transcode.watermark': TEXT.wmNeither };
+    expect(errors(wm({ position: 'br' }))).toEqual([neither, neither]);
+    const drawn = { position: 'br', zz_video: 'a.mp4' };
+    expect(errors(wm(drawn))).toEqual([{}, {}]);
+    // It still needs a ladder that can carry it.
+    const doc = { ...full, transcode: { renditions: [src], watermark: drawn } } as unknown as Stream;
+    expect(validate(doc, c(doc))).toEqual({ 'transcode.watermark': copyCarries('src') });
+  });
+
+  it('a copy rendition is still refused beside a setting that is known', () => {
+    const doc = { ...full, transcode: { renditions: [{ ...src, height: 720, zz: 1 }] } } as unknown as Stream;
+    expect(validate(doc, c(doc))).toEqual({ 'transcode.renditions.0': TEXT.copyOnly });
   });
 });
 

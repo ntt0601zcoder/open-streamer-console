@@ -408,6 +408,22 @@ export function unknownKeys(v: unknown, path: ObjectPath): Record<string, unknow
   return own.length === 0 ? undefined : Object.fromEntries(own);
 }
 
+/** doc without the keys that the form does not know, in every object and row of it: what the checks judge. */
+export function knownOnly(doc: Stream): Stream {
+  const known = (v: unknown, shape: Shape): unknown =>
+    isObj(v)
+      ? Object.fromEntries(
+          Object.entries(v).flatMap(([k, x]) => {
+            const s = Object.hasOwn(shape, k) ? shape[k] : undefined;
+            if (s === undefined) return [];
+            if (Array.isArray(s)) return [[k, Array.isArray(x) ? x.map((row) => known(row, s[0])) : x]];
+            return [[k, typeof s === 'object' ? known(x, s) : x]];
+          }),
+        )
+      : v;
+  return known(doc, SHAPE) as Stream;
+}
+
 /** A draft key or an index path with its rows as [] (inputs.@r3.url and inputs.2.url are inputs[].url). */
 export const specPath = (key: string) =>
   key.replace(/^(inputs|outputs\.push|transcode\.renditions)\.(?:@[^.]+|\d+)/, '$1[]').replace(/\.@[^.]+/g, '[]');

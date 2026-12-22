@@ -442,9 +442,14 @@ describe('the editor model', { timeout: 20_000 }, () => {
     } as unknown as Stream;
     const { srv, u } = await openEditor({ raw, resolved });
     const note = () => screen.getByText(/^This stream has settings that this console does not know: /);
-    // The record's own, then the template's.
+    const given = () =>
+      screen.queryByText(/^The template gives this stream a setting that this console does not know: /);
+    // The record's own, then the template's, which no save sends while the stream inherits it.
     expect(note()).toHaveTextContent(
-      'does not know: inputs[].zz_retry, zz_mode, dvr.zz_tier. The form keeps them as they are, and a save sends them back.',
+      'does not know: inputs[].zz_retry, zz_mode. The form keeps them as they are, and a save sends them back.',
+    );
+    expect(given()).toHaveTextContent(
+      'does not know: dvr.zz_tier. It stays in the template, and is copied here if you edit the block it is in.',
     );
     await u.click(screen.getByRole('button', { name: 'Edit them as JSON' }));
     expect(jsonBox().value).toContain('"zz_retry"');
@@ -455,6 +460,9 @@ describe('the editor model', { timeout: 20_000 }, () => {
 
     await u.type(screen.getByRole('textbox', { name: 'Start limit (s)' }), '9');
     await u.type(screen.getByRole('textbox', { name: 'Size cap (MB)' }), '500');
+    // Its unit is written here now, and the key with it.
+    expect(note()).toHaveTextContent('does not know: inputs[].zz_retry, dvr.zz_tier, zz_mode.');
+    expect(given()).toBeNull();
     await saveAndConfirm(u);
     await waitFor(() => expect(srv.puts).toHaveLength(1));
     expect(srv.puts[0]?.body).toEqual({
@@ -495,6 +503,68 @@ describe('the editor model', { timeout: 20_000 }, () => {
     expect(r).toHaveTextContent('zz: changed');
     expect(r).toHaveTextContent('transcode.zz: removed');
     expect(r).toHaveTextContent('The server decides what this does: this console does not know zz, transcode.zz.');
+  });
+
+  it("the template's unknown keys: named while it gives them, not once the stream writes their unit without them, nor under another template", async () => {
+    const resolved = {
+      ...RESOLVED,
+      dvr: { retention_hours: 24, zz_tier: 'cold' },
+      transcode: { renditions: [{ label: 'hd', height: 720, bitrate_kbps: 1, zz: 1 }] },
+    } as unknown as Stream;
+    const { u } = await openEditor({ resolved });
+    const given = () => screen.queryByText(/^The template gives this stream /);
+    expect(given()).toHaveTextContent(
+      'The template gives this stream settings that this console does not know: dvr.zz_tier, transcode.renditions[].zz. They stay in the template, and are copied here if you edit the block they are in.',
+    );
+    // The stream holds none of them, so its JSON shows none.
+    expect(screen.queryByText(/^This stream has /)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit (it|them) as JSON$/ })).toBeNull();
+    const write = async (doc: Stream) => {
+      await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+      typeJson(doc);
+      await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    };
+    await write({ ...RAW, dvr: { retention_hours: 24 } });
+    expect(given()).toHaveTextContent('does not know: transcode.renditions[].zz. It stays');
+    await write({ ...RAW, dvr: { retention_hours: 24 }, transcode: { renditions: [] } });
+    expect(given()).toBeNull();
+    await write(RAW);
+    expect(given()).not.toBeNull();
+    await u.type(screen.getByRole('combobox', { name: 'Template' }), '2');
+    expect(given()).toBeNull();
+  });
+
+  it('a stored unknown key taken out of the outputs, or of a push, marks the card that shows them', async () => {
+    const url = 'rtmp://h/a';
+    const raw = { ...OWN, outputs: { hls: true, zz: 1, push: [{ url, zz: 1 }] } } as unknown as Stream;
+    const { u } = await openEditor({ raw, resolved: raw });
+    const write = async (outputs: object) => {
+      await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+      typeJson({ ...OWN, outputs } as unknown as Stream);
+      await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    };
+    await write({ hls: true, push: [{ url, zz: 1 }] });
+    expect(status()).toHaveTextContent(/^Unsaved changes in Outputs$/);
+    await write({ hls: true, zz: 1, push: [{ url }] });
+    expect(status()).toHaveTextContent(/^Unsaved changes in Push destinations$/);
+  });
+
+  it('a save goes through beside unknown keys in a copy rendition and in a watermark that is off, from the form and from the JSON', async () => {
+    const raw = {
+      ...OWN,
+      transcode: { renditions: [{ label: 'src', copy: true, zz: 1 }], watermark: { zz: 1 } },
+    } as unknown as Stream;
+    const { srv, u } = await openEditor({ raw, resolved: raw });
+    await u.type(lang(), 'vi');
+    await saveAndConfirm(u);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body).toEqual({ ...raw, audio_language: 'vi' });
+    await waitFor(() => expect(status()).toHaveTextContent('No unsaved changes'));
+    await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+    typeJson({ ...raw, audio_language: 'en' });
+    await saveAndConfirm(u);
+    await waitFor(() => expect(srv.puts).toHaveLength(2));
+    expect(srv.puts[1]?.body).toEqual({ ...raw, audio_language: 'en' });
   });
 
   it("Back to the form refuses a rung's v2.0.1 fields on an older server, naming them", async () => {

@@ -495,6 +495,8 @@ describe('the review', () => {
       'Push 3 moved to 2',
       'Push 1 moved to 3',
     ]);
+    // Another of the same URL gone: those of one name, or none, still pair in order.
+    expect(lines(push(on, off, b), push(off, on))).toEqual([expect.stringMatching(/^Push 3 .*removed/), ...swapped]);
     // Nothing turns when one is on, one is off, and another push is named.
     expect(effects(push(on, off, other), push(on, off, { ...other, name: 'b' }))[1]).toBe(PUSH_KEPT_LINE);
   });

@@ -206,5 +206,9 @@ const VIDEO_OFF: Record<string, readonly unknown[]> = {
 
 /** Whether v is a video block with every field at its default, {} included. */
 export function videoOff(v: unknown): boolean {
-  return v !== null && typeof v === 'object' && Object.entries(v).every(([k, x]) => VIDEO_OFF[k]?.includes(x) === true);
+  return (
+    v !== null &&
+    typeof v === 'object' &&
+    Object.entries(v).every(([k, x]) => Object.hasOwn(VIDEO_OFF, k) && VIDEO_OFF[k]?.includes(x) === true)
+  );
 }

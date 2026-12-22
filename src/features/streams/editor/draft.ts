@@ -19,7 +19,9 @@ import { headerNameCheck, headerValueCheck, rungSide, TEXT, validate, warnings }
  * A key that the form does not know, which a server newer than this
  * console added, is held beside the fields of its own object or row
  * (Unknown), and toDoc writes it back as it came: it moves with its row,
- * is seeded with an inherited unit, and goes only with what holds it.
+ * is seeded with an inherited unit, and goes with what holds it. It goes
+ * too where a control clears all that its object sets: Copy of a rendition
+ * or of the audio, which sets nothing else, and a watermark turned Off.
  */
 
 /** 'r1', 'r2', … from a module counter: never sent, never stored. */

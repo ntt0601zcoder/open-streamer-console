@@ -113,8 +113,10 @@ export interface EditorModel {
   undoReset(unit: Unit): void;
   /** The sections whose values differ from the base. */
   edited: ReadonlySet<SectionId>;
-  /** The keys the stream holds, or its template gives it, that the form does not know, rows as []: it keeps them. */
+  /** The stream's own keys that the form does not know, rows as []: a save sends them back. */
   unknown: readonly string[];
+  /** Those that only its template gives it: they stay there until the draft writes their unit. */
+  unknownInherited: readonly string[];
   editor?: StreamEditor;
 }
 
@@ -585,7 +587,7 @@ function useModel(
     const written = (p: string) =>
       UNITS.some((u) => writes(doc, u) && (p.startsWith(`${u}.`) || p.startsWith(`${u}[]`)));
     const given = tplChanged ? [] : paths(resolved).filter((p) => !own.has(p) && !written(p));
-    return [...new Set([...paths(doc), ...given])];
+    return { own: [...new Set(paths(doc))], inherited: [...new Set(given)] };
   }, [doc, base, resolved, tplChanged]);
 
   return {
@@ -633,7 +635,8 @@ function useModel(
     resetUnit,
     undoReset,
     edited,
-    unknown,
+    unknown: unknown.own,
+    unknownInherited: unknown.inherited,
     ...(host.editor === undefined ? {} : { editor: host.editor }),
   };
 }

@@ -23,7 +23,16 @@ import {
   videoOff,
 } from './codecs';
 import { asciiLower, type CheckContext, effectiveUnit, storedHeader, storedInputUrls, storedPushes } from './effective';
-import { MAX_HEADERS, MAX_INPUTS, MAX_PIDS, MAX_PUSHES, MAX_RENDITIONS, MAX_TIMEOUT_SEC } from './fields';
+import {
+  knownOnly,
+  MAX_HEADERS,
+  MAX_INPUTS,
+  MAX_PIDS,
+  MAX_PUSHES,
+  MAX_RENDITIONS,
+  MAX_TIMEOUT_SEC,
+  unknownKeys,
+} from './fields';
 import { SOFTWARE_PRESETS } from './presets';
 import { carriageLines, isAv1, refusingOutputs } from './review';
 
@@ -252,8 +261,15 @@ const isWhole = (v: unknown, lo: number, hi: number) =>
  * The client's checks of doc, by 422 path. headerRows false leaves each
  * header's own checks out: the form runs them on its rows (headerRowChecks),
  * where they land on the row's name or value.
+ *
+ * A key that the form does not know breaks no rule here, for no rule here
+ * knows it: sent is judged without such keys, its own and the template's,
+ * and the server judges them. So a copy rendition, or a block that is off,
+ * is still one with a newer server's key in it.
  */
-export function validate(doc: Stream, ctx: CheckContext, o: { headerRows?: boolean } = {}): Record<string, string> {
+export function validate(sent: Stream, given: CheckContext, o: { headerRows?: boolean } = {}): Record<string, string> {
+  const doc = knownOnly(sent);
+  const ctx = given.resolved === undefined ? given : { ...given, resolved: knownOnly(given.resolved) };
   const out: Record<string, string> = {};
   const set = (k: string, t: string) => {
     if (out[k] === undefined) out[k] = t;
@@ -379,7 +395,7 @@ export function validate(doc: Stream, ctx: CheckContext, o: { headerRows?: boole
     if (layout.length > 0 && !layout.includes('audio'))
       set(doc.audio_language !== undefined ? 'audio_language' : 'layout', TEXT.noAudio);
   }
-  transcodeChecks(doc, ctx, set);
+  transcodeChecks(doc, ctx, set, unknownKeys(sent.transcode?.watermark, 'transcode.watermark') !== undefined);
   return out;
 }
 
@@ -525,14 +541,18 @@ const inRange = (v: unknown, lo: number, hi: number): v is number => typeof v ==
 /** An audio gain the server takes: whole tenths of a dB, as near as a double holds one (validGain). */
 const validGain = (v: unknown) => inRange(v, -MAX_GAIN, MAX_GAIN) && Math.abs(v * 10 - Math.round(v * 10)) < 1e-9;
 
-/** A watermark's own checks (spec.Watermark.validate, then picture.Watermark's edit-time ranges). */
-function watermarkChecks(w: Watermark, set: (k: string, t: string) => void) {
+/**
+ * A watermark's own checks (spec.Watermark.validate, then picture.Watermark's
+ * edit-time ranges). more: it has a key that the form does not know, which
+ * may be what it draws, so it is not said to lack an image or a text.
+ */
+function watermarkChecks(w: Watermark, set: SetError, more: boolean) {
   if (!draws(w)) return;
   const W = 'transcode.watermark';
   const text = w.text ?? '';
   const image = w.image ?? '';
   if (text !== '' && image !== '') set(W, TEXT.wmBoth);
-  else if (text === '' && image === '') set(W, TEXT.wmNeither);
+  else if (text === '' && image === '' && !more) set(W, TEXT.wmNeither);
   if (image !== '' && !IMAGE_NAME.test(image)) set(`${W}.image`, TEXT.wmImageName);
   const font = w.font ?? '';
   if (font !== '') {
@@ -562,9 +582,9 @@ function watermarkChecks(w: Watermark, set: (k: string, t: string) => void) {
  * The transcoder's checks: each unit's own (the ladder, the audio, the
  * watermark, the video settings), then the rules across them on the effective units (own or
  * inherited, as spec.Validate reads the resolved stream), each skipped
- * when a unit it involves is unknown.
+ * when a unit it involves is unknown. moreInWatermark is watermarkChecks' more.
  */
-function transcodeChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: string) => void) {
+function transcodeChecks(doc: Stream, ctx: CheckContext, set: SetError, moreInWatermark: boolean) {
   const t = doc.transcode;
   const R = 'transcode.renditions';
   const own = rungs(t?.renditions);
@@ -580,7 +600,7 @@ function transcodeChecks(doc: Stream, ctx: CheckContext, set: (k: string, t: str
       if (a[k] !== undefined && !isWhole(a[k], 0, Number.MAX_SAFE_INTEGER))
         set(`transcode.audio.${k}`, TEXT.zeroOrMore);
   if (a?.gain_db !== undefined && !validGain(a.gain_db)) set('transcode.audio.gain_db', TEXT.gain);
-  if (t?.watermark !== undefined) watermarkChecks(t.watermark, set);
+  if (t?.watermark !== undefined) watermarkChecks(t.watermark, set, moreInWatermark);
   const v201 = ctx.v201 !== false;
   const interval = t?.video?.keyframe_interval_sec;
   if (v201 && interval !== undefined && !isWhole(interval, 0, MAX_KEYFRAME_SEC)) set(KEYFRAME, TEXT.keyframe);
