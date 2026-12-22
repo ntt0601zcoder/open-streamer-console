@@ -857,9 +857,11 @@ a.badge.st-tag:hover {
   -webkit-line-clamp: 4;
 }
 
+/* Tabler's button link is its bare primary, under 4.5:1 on the page; the link colour is AA. */
 .sd-description .btn {
   min-height: 1.5rem;
   padding-inline: 0;
+  color: var(--tblr-link-color);
 }
 
 .page-header .st-tags {

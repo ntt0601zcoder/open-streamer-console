@@ -107,13 +107,6 @@ const PAGES: {
     ready: (p) => p.getByRole('list', { name: 'Push targets' }).getByRole('checkbox').first(),
   },
   {
-    name: 'the question that restarts a stream',
-    path: () => `/streams/${streams.open()}`,
-    before: (p) => serveLabels(p, streams.open()),
-    open: (p) => p.getByRole('button', { name: 'Restart', exact: true }).click(),
-    ready: (p) => p.getByRole('dialog', { name: `Restart ${streams.open()}?` }),
-  },
-  {
     name: 'the editor',
     path: () => `/streams/${streams.edit()}/edit`,
     ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
@@ -392,7 +385,14 @@ for (const size of WIDTHS) {
 }
 
 /** The dialogs a phone opens: each fits the screen, and nothing in it scrolls sideways but a diff or a table. */
-const DIALOGS: { name: string; path: () => string; open: (p: Page) => Promise<void>; dialog: string | RegExp }[] = [
+const DIALOGS: {
+  name: string;
+  path: () => string;
+  /** Routes set up before the page is opened. */
+  before?: (p: Page) => Promise<void>;
+  open: (p: Page) => Promise<void>;
+  dialog: string | RegExp;
+}[] = [
   {
     name: 'Settings',
     path: () => '/',
@@ -426,6 +426,21 @@ const DIALOGS: { name: string; path: () => string; open: (p: Page) => Promise<vo
     },
     dialog: 'Review the save',
   },
+  {
+    name: 'the question that restarts a stream',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Restart', exact: true }).click(),
+    dialog: /^Restart /,
+  },
+  {
+    // A target whose name and URL are long.
+    name: 'the question that switches a push target off',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('list', { name: 'Push targets' }).getByRole('checkbox').first().click(),
+    dialog: /^Switch off /,
+  },
 ];
 
 test.describe('375 px dialogs', () => {
@@ -433,6 +448,7 @@ test.describe('375 px dialogs', () => {
 
   for (const d of DIALOGS) {
     test(`${d.name} fits the screen`, async ({ page }) => {
+      await d.before?.(page);
       await go(page, d.path());
       await d.open(page);
       const dialog = page.getByRole('dialog', { name: d.dialog });
