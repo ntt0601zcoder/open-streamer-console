@@ -237,13 +237,16 @@ describe('Player', () => {
     expect(h.destroyed).toBe(true);
   });
 
-  it('dash.js with LOG_LEVEL_NONE', async () => {
+  it('dash.js with LOG_LEVEL_NONE, and nothing kept in localStorage', async () => {
     withMse(true);
     const url = 'http://h:8080/live/cam1/cmaf/index.mpd';
     const { unmount } = render(<Player src={{ type: 'dash', url }} needsToken={false} label="Preview of cam1" />);
     await waitFor(() => expect(fakes.state.dash).toHaveLength(1));
     const d = fakes.state.dash[0] as FakeDash;
-    expect(d.settings[0]).toEqual({ debug: { logLevel: 0 } });
+    expect(d.settings[0]).toEqual({
+      debug: { logLevel: 0 },
+      streaming: { lastBitrateCachingInfo: { enabled: false }, lastMediaSettingsCachingInfo: { enabled: false } },
+    });
     expect(d.url).toBe(url);
     unmount();
     expect(d.destroyed).toBe(true);
