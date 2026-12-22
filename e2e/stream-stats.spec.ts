@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, go, maybe, need, streams, test } from './fixtures';
+import { expect, go, LADDER, maybe, need, streams, test } from './fixtures';
 
 /**
  * Live statistics of a v2.0.1 server (contract A), end to end: the stream
@@ -59,10 +59,8 @@ test("the list's Input cell and the grid card show the rate and FHD/HD/SD", asyn
   await expect(card.locator('.os-chip').filter({ hasText: quality })).toHaveCount(1);
 });
 
-test('a ladder stream lists its renditions with measured and target rates', async ({ page }) => {
+test('a ladder stream lists its renditions with measured and target rates', { tag: LADDER }, async ({ page }) => {
   const name = streams.ladder();
-  test.skip(name === undefined, 'needs a transcoder (OSV2_TRANSCODER)');
-  if (name === undefined) return;
   const now = await nowCard(page, name);
   await expect(now.getByText('running', { exact: true })).toBeVisible({ timeout: 60_000 });
 

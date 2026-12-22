@@ -217,4 +217,22 @@ describe('ci.yml', () => {
   it('is no longer described as called on a tag', () => {
     expect(ci).not.toMatch(/on a tag/);
   });
+  it('pins every action by commit, at the pins the release workflows use and setup-node', () => {
+    const pins = [...PINS, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0'];
+    const uses = [...ci.matchAll(/uses:(.*)$/gm)].map((m) => m[1].trim());
+    expect(uses.length).toBeGreaterThan(0);
+    for (const u of uses) expect(pins).toContain(u);
+  });
+  it('runs the ladder specs with a transcoder, where a skip fails', () => {
+    const j = job(ci, 'e2e-ladder');
+    expect(j).toContain('needs: [verify, transcoder]');
+    expect(j).toContain('OSC_E2E_TRANSCODER_BIN: .e2e-bin/ostranscoder-amd64/ostranscoder\n');
+    expect(j).toContain('OSC_E2E_NO_SKIP: "1"\n');
+    expect(j).toContain('run: npx playwright test --project=main --grep @ladder --grep-invert @gpu');
+    // The server is the commit whose transcoder was built, though main may move between the jobs.
+    expect(job(ci, 'transcoder')).toContain('commit: ${{ steps.server.outputs.commit }}');
+    expect(j).toContain('ref: ${{ needs.transcoder.outputs.commit }}');
+    expect(ifs(j)).toEqual([]);
+    expect(ci).not.toContain('continue-on-error');
+  });
 });
