@@ -695,7 +695,7 @@ export async function serveSwitchable(page: Page, now: () => SwitchState = () =>
   );
 }
 
-/** A title, a description, tags and push targets at the server's limits, in Vietnamese. */
+/** A title, a description, tags and push destinations at the server's limits, in Vietnamese. */
 export const LABELS = {
   title: 'Kênh truyền hình trực tiếp Bóng Đá Việt Nam: vòng loại cúp quốc gia, sân Mỹ Đình, '.padEnd(128, 'ê'),
   description: `Nguồn chính từ xe màu ở sân.\n${'Dòng dài '.repeat(40)}\n${'khôngngắt'.repeat(20)}\n\nBáo ca trực khi mất hình.`,

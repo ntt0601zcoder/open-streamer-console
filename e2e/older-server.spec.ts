@@ -61,7 +61,7 @@ test('a stream page has no Switch input and no Ingest', async ({ page }) => {
   await expect(now).toContainText('Input 1');
   await expect(now.getByText('Ingest', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Switch input' })).toHaveCount(0);
-  // Nor what it cannot do or has no word for: Restart, the push targets' switches.
+  // Nor what it cannot do or has no word for: Restart, the push destinations' switches.
   await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Restart' })).toHaveCount(0);
   await expect(now.getByText('Push destinations')).toHaveCount(0);

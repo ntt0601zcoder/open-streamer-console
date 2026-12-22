@@ -176,10 +176,10 @@ What the server must hold, besides the variables:
   fails back to a short looped file: each pass of the file restarts the
   10 s that an input above the active one must read. Every other spec only
   reads the stream, on either input.
-- **Titles, tags, push switches and Restart** (`stream-labels.spec`): the title, the
-  tags, a push target's switch and Restart, each on a stream of its own
-  (`osc-set-…`). The push targets go to port 9, where nothing listens. The
-  harness has no GeoIP database, so no session has a country here:
+- **Titles, tags, push switches and Restart** (`stream-labels.spec`): the
+  title, the tags, a push destination's switch and Restart, each on a stream of
+  its own (`osc-set-…`). The destinations are on port 9, where nothing listens.
+  The harness has no GeoIP database, so no session has a country here:
   `SessionTable.test.tsx` checks the column and the filter, and `a11y.spec` and
   `responsive.spec` lay them out from served answers (`serveLabels`).
 - **The policy streams**: `policies.spec` alone plays `OSC_E2E_POLICY_STREAM`

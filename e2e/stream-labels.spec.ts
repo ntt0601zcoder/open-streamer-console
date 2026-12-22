@@ -2,7 +2,7 @@ import { expect, firstMount, go, maybe, type OtherEditor, test, VOD_FILE } from 
 
 /**
  * What server v2.0.1 gained last, on the list and on a stream's page: the
- * title, the description and the tags, a push target's name and switch, and
+ * title, the description and the tags, a push destination's name and switch, and
  * Restart. Each test makes its own stream, osc-set-…, and deletes it.
  */
 test.skip(!maybe('OSC_E2E_V201'), 'needs server v2.0.1');
@@ -69,7 +69,7 @@ test('a title and tags on the list, found by either, and by the tag in the addre
   await expect(rows).toHaveCount(1);
 });
 
-test('a push target is switched off and on, and keeps its key', async ({ page, otherEditor, noleak }) => {
+test('a push destination is switched off and on, and keeps its key', async ({ page, otherEditor, noleak }) => {
   const key = `osc-key-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   noleak.addSentinel(key);
   // Nothing listens on port 9: the target fails until it is off.
@@ -132,7 +132,7 @@ test('Restart asks, then the stream runs a new generation', async ({ page, other
 test.describe('a viewer', () => {
   test.use({ who: 'viewer' });
 
-  test('sees the labels and the push targets, and changes nothing', async ({ page, otherEditor }) => {
+  test('sees the labels and the push destinations, and changes nothing', async ({ page, otherEditor }) => {
     await make(otherEditor, {
       title: 'Phòng tin',
       outputs: { hls: true, push: [{ url: 'rtmp://127.0.0.1:9/a/b', name: 'Dự phòng', disabled: true }] },

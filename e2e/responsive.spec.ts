@@ -100,8 +100,8 @@ const PAGES: {
     ready: (p) => p.locator('.stream-card .st-tags'),
   },
   {
-    // The title, the description, the tags, the push targets' switches and the sessions' countries.
-    name: 'a stream page with every label, push target and country',
+    // The title, the description, the tags, the push destinations' switches and the sessions' countries.
+    name: 'a stream page with every label, push destination and country',
     path: () => `/streams/${streams.open()}`,
     before: (p) => serveLabels(p, streams.open()),
     ready: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first(),
