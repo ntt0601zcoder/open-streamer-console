@@ -207,13 +207,19 @@ describe('StreamDetail', { timeout: 15_000 }, () => {
       return within(now);
     };
     await signInAs('editor');
-    fakeServer({
+    const srv = fakeServer({
       raw: { ...RAW, outputs: push },
       resolved: { ...RESOLVED, outputs: push },
       status: statsStatus('cam1'),
     });
     let ui = renderUi(<StreamDetail name="cam1" />);
     expect((await card()).getByRole('checkbox', { name: 'Push 1' })).toBeChecked();
+    // The switch is a PUT against the record the page read: a change made elsewhere is met by its ETag.
+    const user = userEvent.setup();
+    await user.click((await card()).getByRole('checkbox', { name: 'Push 1' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Switch off' }));
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.ifMatch).toBe('"e1"');
     ui.unmount();
     fakeServer({ raw: { ...RAW, outputs: push }, resolved: { ...RESOLVED, outputs: push } });
     ui = renderUi(<StreamDetail name="cam1" />);

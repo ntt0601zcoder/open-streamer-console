@@ -482,6 +482,21 @@ describe('the review', () => {
     ]);
     // One of them gone: the one that is left as it was is the one kept.
     expect(lines(push(on, off), push(off))).toEqual([expect.stringMatching(/^Push 1 removed: /), 'Push 2 moved to 1']);
+    // The first of two named, and switched off with it: the server gives both keys back in order.
+    const first = 'Push 1: Name: None → a';
+    expect(lines(push(on, on), push({ ...on, name: 'a' }, on))).toEqual([first]);
+    expect(lines(push(on, on), push(on, { ...on, name: 'a' }))).toEqual(['Push 2: Name: None → a']);
+    expect(lines(push(on, on), push({ ...off, name: 'a' }, on))).toEqual([first, 'Push 1 (a): switched off']);
+    // A name both sides have goes first, wherever it stands; the rest keep their order.
+    const b = { ...on, name: 'b' };
+    expect(lines(push(b, on, on), push({ ...on, name: 'c' }, on, b))).toEqual([
+      'Push 2 moved to 1',
+      'Push 1: Name: None → c',
+      'Push 3 moved to 2',
+      'Push 1 moved to 3',
+    ]);
+    // Another of the same URL gone: those of one name, or none, still pair in order.
+    expect(lines(push(on, off, b), push(off, on))).toEqual([expect.stringMatching(/^Push 3 .*removed/), ...swapped]);
     // Nothing turns when one is on, one is off, and another push is named.
     expect(effects(push(on, off, other), push(on, off, { ...other, name: 'b' }))[1]).toBe(PUSH_KEPT_LINE);
   });

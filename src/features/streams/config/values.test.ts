@@ -637,7 +637,8 @@ describe('viewOf with live statistics (server v2.0.1)', () => {
     expect(cell(viewOf('inputs', TWO, { status: st, failed: [1] }, EP), 'state', 1)).toEqual({
       text: 'Failed',
       icon: 'warn',
-      title: 'dial rtmp://xxxxx@h/app refused, 3 min ago',
+      title:
+        'dial rtmp://xxxxx@h/app refused, 3 min ago. Failed when it was last tried, as far as this console has seen.',
     });
     expect(cell(viewOf('inputs', TWO, { status: st, failed: [] }, EP), 'state', 1)).toEqual({ text: 'Idle' });
   });

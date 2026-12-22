@@ -17,7 +17,7 @@ import {
   profileLabel,
   resizeLabel,
 } from '../editor/codecs';
-import { inputOf, isDown, partOf } from '../health';
+import { FAILED_LIMITS, inputOf, isDown, partOf } from '../health';
 import { OUTPUT_LABEL } from '../rows';
 import { canSwitch, formatKbps, hasStats, inputWord, lossText, renditionFigures, trackLine } from '../stats';
 import { LISTENER_REFUSED, listenerGap } from './listeners';
@@ -368,7 +368,7 @@ function statOf(i: number, live: LiveFacts): InputStat | null {
  * Standby, Opening, Retrying, Idle), "· pinned" for the input an operator
  * pinned, the warn icon while it retries, and the last error's title as
  * today. An idle input that failed (live.failed) reads Failed, with its own
- * last error. Without stats for i, today's cell.
+ * last error and what the word rests on. Without stats for i, today's cell.
  */
 function liveInputState(i: number, live: LiveFacts): ViewCell {
   const stat = statOf(i, live);
@@ -379,7 +379,7 @@ function liveInputState(i: number, live: LiveFacts): ViewCell {
   const cell: ViewCell = { text: `${inputWord(stat.state, failed)}${pinned ? ' · pinned' : ''}` };
   if (live.status !== undefined && isDown(live.status, i, live.failed)) cell.icon = 'warn';
   const err = stat.errors.at(-1);
-  if (failed && err !== undefined) cell.title = `${redactText(err.message)}, ${formatAgo(err.at)}`;
+  if (failed && err !== undefined) cell.title = `${redactText(err.message)}, ${formatAgo(err.at)}. ${FAILED_LIMITS}`;
   else if (old.title !== undefined) cell.title = old.title;
   return cell;
 }

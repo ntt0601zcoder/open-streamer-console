@@ -22,6 +22,7 @@ import { ThumbnailSection } from './sections/Thumbnail';
 import { TracksSection } from './sections/Tracks';
 import { TranscoderSection } from './sections/Transcoder';
 import { WatermarkSection } from './sections/Watermark';
+import { UnknownKeys } from './UnknownKeys';
 
 const seg = encodeURIComponent;
 
@@ -173,6 +174,7 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
                   </p>
                 ) : (
                   <>
+                    <UnknownKeys model={model} />
                     <GeneralSection model={model} />
                     <InputsSection model={model} />
                     <TracksSection model={model} />

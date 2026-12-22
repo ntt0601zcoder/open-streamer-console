@@ -39,7 +39,9 @@ follow `vMAJOR.MINOR.PATCH`.
   text with a font and a clock), recording (DVR) and thumbnail, with
   Reset to template and Advanced (JSON). Header values, the passphrase and
   push stream keys are write-only: a stored one shows as xxxxx and is kept
-  unless replaced. New stream uses the same page.
+  unless replaced. New stream uses the same page. A setting that only a
+  newer server knows is named at the top, kept as it is and sent back by a
+  save; Advanced (JSON) can change it.
 - **Live stats** (Open Streamer v2.0.1), as v1 showed them. The stream page's
   Now card has the ingest rate with a sparkline and a media summary (the
   source and each rendition: codec, size, frame rate, bitrate), and its

@@ -431,6 +431,28 @@ test.describe('the stream editor', () => {
         'Transcoder: Rendition 1: Label: A label follows the stream name rule.',
       );
       await expect(navItem(page, 'Transcoder')).toContainText('1 error');
+      // Edited and in error at once: neither badge covers the section's name, in the narrowest nav beside the cards.
+      for (const width of [992, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(navItem(page, 'Transcoder')).toContainText('edited');
+        const [title, ...badges] = await navItem(page, 'Transcoder')
+          .locator('span')
+          .evaluateAll((els) =>
+            els.map((el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const text = range.getBoundingClientRect();
+              const { left, top, right, bottom } = el.matches('.badge') ? el.getBoundingClientRect() : text;
+              return { left, top, right, bottom };
+            }),
+          );
+        if (title === undefined) throw new Error('the nav item has no title');
+        expect(badges).toHaveLength(2);
+        const covers = badges.filter(
+          (b) => b.left < title.right && title.left < b.right && b.top < title.bottom && title.top < b.bottom,
+        );
+        expect(covers, `badges over the title at ${width} px`).toEqual([]);
+      }
       await expect(review(page)).toHaveCount(0);
       expect(puts()).toBe(0);
       await summary(page).getByRole('button').first().click();
@@ -546,6 +568,36 @@ test.describe('the stream editor', () => {
       await expect(review(page)).toContainText(LONG);
       await fits();
       await blocksFit(page);
+    });
+
+    test('a setting only a newer server knows is named, fits a phone, and a save sends it back', async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      // The server under test has no such key: the reads gain one, and the write is answered here.
+      const extra = { zz_new_setting: { mode: 'low' } };
+      const sent: unknown[] = [];
+      for (const path of [`/api/v1/streams/${name}`, `/api/v1/streams/${name}/resolved`])
+        await page.route(
+          (u) => u.pathname === path,
+          async (route) => {
+            if (route.request().method() === 'PUT') {
+              const stream = route.request().postDataJSON();
+              sent.push(stream);
+              await route.fulfill({ json: { stream, applied: 'live' } });
+              return;
+            }
+            const res = await route.fetch();
+            await route.fulfill({ response: res, json: { ...(await res.json()), ...extra } });
+          },
+        );
+      await openEditor(page, name);
+      const note = page.locator('.editor-unknown');
+      await expect(note).toContainText('zz_new_setting');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      await page.getByRole('textbox', { name: 'Language tag' }).fill('vi');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await review(page).getByRole('button', { name: 'Confirm save' }).click();
+      await expect.poll(() => sent.length).toBe(1);
+      expect(sent[0]).toMatchObject({ name, audio_language: 'vi', ...extra });
     });
 
     test('a long value in the review wraps inside its column on a wide screen', async ({ page }) => {

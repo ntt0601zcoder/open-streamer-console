@@ -420,6 +420,9 @@ export const test = base.extend<Fixtures>({
         },
       });
       await finalScan(context, scan, problems);
+      // A page that polls may be inside a test's route handler when the test ends: the context then closes
+      // under its route.fetch, which would fail a test that has passed.
+      for (const p of context.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' });
       const found = [...new Set(problems)];
       if (planted !== null) {
         const where = planted;

@@ -325,13 +325,15 @@ const leafOk = (t: 'n' | 'd' | 'b' | 's' | 'record', v: unknown) => {
 const V201_FIELD =
   /^(title|description|tags|live|playback_policy|dvr\.renditions|outputs\.push\.\d+\.(name|disabled)|transcode\.(renditions\.\d+\.(codec|width|resize_mode|framerate|profile|level)|video|audio\.gain_db|watermark\.margin_[xy]_pct))$/;
 
-/**
- * What the form can't show of doc: unknown, every key outside the schema
- * (v201 false: outside the older server's); types, every value of another
- * type than the schema's, by index path.
- */
-export function formGaps(doc: unknown, v201 = true): { unknown: string[]; types: Record<string, string> } {
-  const unknown: string[] = [];
+/** A key of a document that the form does not know, with its value: path is its index path. */
+export interface UnknownKey {
+  path: string;
+  value: unknown;
+}
+
+/** formGaps, with the unknown keys' values. */
+function gapsOf(doc: unknown, v201: boolean): { unknown: UnknownKey[]; types: Record<string, string> } {
+  const unknown: UnknownKey[] = [];
   const types: Record<string, string> = {};
   const join = (p: string, k: string) => (p === '' ? k : `${p}.${k}`);
   const walk = (v: unknown, shape: Shape, path: string) => {
@@ -341,8 +343,8 @@ export function formGaps(doc: unknown, v201 = true): { unknown: string[]; types:
     }
     for (const [k, x] of Object.entries(v)) {
       const p = join(path, k);
-      const s = shape[k];
-      if (s === undefined || (!v201 && V201_FIELD.test(p))) unknown.push(p);
+      const s = Object.hasOwn(shape, k) ? shape[k] : undefined;
+      if (s === undefined || (!v201 && V201_FIELD.test(p))) unknown.push({ path: p, value: x });
       else if (Array.isArray(s)) {
         if (!Array.isArray(x)) types[p] = TYPE_TEXT.list;
         else
@@ -365,6 +367,61 @@ export function formGaps(doc: unknown, v201 = true): { unknown: string[]; types:
   };
   walk(doc, SHAPE, '');
   return { unknown, types };
+}
+
+/**
+ * What the form can't show of doc: unknown, every key outside the schema
+ * (v201 false: outside the older server's); types, every value of another
+ * type than the schema's, by index path.
+ */
+export function formGaps(doc: unknown, v201 = true): { unknown: string[]; types: Record<string, string> } {
+  const { unknown, types } = gapsOf(doc, v201);
+  return { unknown: unknown.map((u) => u.path), types };
+}
+
+/** Every key of doc that the form does not know, with its value: what a server newer than this console added. */
+export const unknownIn = (doc: unknown): UnknownKey[] => gapsOf(doc, true).unknown;
+
+/** The objects of a document: itself, an object in it, or a row of one of its lists. */
+export type ObjectPath =
+  | ''
+  | 'inputs[]'
+  | 'outputs'
+  | 'outputs.push[]'
+  | 'transcode'
+  | 'transcode.renditions[]'
+  | 'transcode.audio'
+  | 'transcode.watermark'
+  | 'transcode.video'
+  | 'dvr'
+  | 'live'
+  | 'thumbnail';
+
+/** v's own keys that the form does not know, v being the object at path; undefined when it knows them all. */
+export function unknownKeys(v: unknown, path: ObjectPath): Record<string, unknown> | undefined {
+  let shape: Shape = SHAPE;
+  for (const k of path === '' ? [] : path.split('.')) {
+    const s = shape[k.replace('[]', '')];
+    shape = (Array.isArray(s) ? s[0] : s) as Shape;
+  }
+  const own = Object.entries(isObj(v) ? v : {}).filter(([k]) => !Object.hasOwn(shape, k));
+  return own.length === 0 ? undefined : Object.fromEntries(own);
+}
+
+/** doc without the keys that the form does not know, in every object and row of it: what the checks judge. */
+export function knownOnly(doc: Stream): Stream {
+  const known = (v: unknown, shape: Shape): unknown =>
+    isObj(v)
+      ? Object.fromEntries(
+          Object.entries(v).flatMap(([k, x]) => {
+            const s = Object.hasOwn(shape, k) ? shape[k] : undefined;
+            if (s === undefined) return [];
+            if (Array.isArray(s)) return [[k, Array.isArray(x) ? x.map((row) => known(row, s[0])) : x]];
+            return [[k, typeof s === 'object' ? known(x, s) : x]];
+          }),
+        )
+      : v;
+  return known(doc, SHAPE) as Stream;
 }
 
 /** A draft key or an index path with its rows as [] (inputs.@r3.url and inputs.2.url are inputs[].url). */

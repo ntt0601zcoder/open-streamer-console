@@ -4,6 +4,7 @@ import type { Unit } from '../../../lib/x13';
 import { canonical, clone } from '../inherit';
 import { MAX_H, MAX_W, videoOff } from './codecs';
 import { asciiLower, type CheckContext } from './effective';
+import { type ObjectPath, unknownKeys } from './fields';
 import { headerNameCheck, headerValueCheck, rungSide, TEXT, validate, warnings } from './validate';
 
 /**
@@ -14,6 +15,13 @@ import { headerNameCheck, headerValueCheck, rungSide, TEXT, validate, warnings }
  * text typed. Nothing is trimmed, parsed, merged or dropped while typing.
  * toDoc turns a draft into the document a save sends, and prepare runs
  * every check on it at Save.
+ *
+ * A key that the form does not know, which a server newer than this
+ * console added, is held beside the fields of its own object or row
+ * (Unknown), and toDoc writes it back as it came: it moves with its row,
+ * is seeded with an inherited unit, and goes with what holds it. It goes
+ * too where a control clears all that its object sets: Copy of a rendition
+ * or of the audio, which sets nothing else, and a watermark turned Off.
  */
 
 /** 'r1', 'r2', … from a module counter: never sent, never stored. */
@@ -23,13 +31,18 @@ let counter = 0;
 /** A new row id. */
 export const newRowId = (): RowId => `r${++counter}`;
 
+/** The keys of a draft's object that the form does not know, as stored; absent when there are none. */
+export interface Unknown {
+  unknown?: Record<string, unknown>;
+}
+
 /** A header row; value xxxxx keeps the stored value. */
 export interface HeaderRow {
   id: RowId;
   name: string;
   value: string;
 }
-export interface InputRow {
+export interface InputRow extends Unknown {
   id: RowId;
   url: string;
   timeout: string;
@@ -37,14 +50,14 @@ export interface InputRow {
   pids: string;
   headers: HeaderRow[];
 }
-export interface PushRow {
+export interface PushRow extends Unknown {
   id: RowId;
   url: string;
   /** name and off are server v2.0.1's; '' and false are not written. */
   name: string;
   off: boolean;
 }
-export interface RungRow {
+export interface RungRow extends Unknown {
   id: RowId;
   label: string;
   copy: boolean;
@@ -64,7 +77,7 @@ export interface RungRow {
   bframes: string;
   noFallback: boolean;
 }
-export interface OutputsDraft {
+export interface OutputsDraft extends Unknown {
   hls: boolean;
   dash: boolean;
   httpts: boolean;
@@ -88,7 +101,7 @@ export const OUTPUTS_OFF: OutputsDraft = {
   push: [],
 };
 
-export interface AudioDraft {
+export interface AudioDraft extends Unknown {
   copy: boolean;
   bitrate: string;
   channels: string;
@@ -96,7 +109,7 @@ export interface AudioDraft {
   /** In dB, a decimal (server v2.0.1). */
   gain: string;
 }
-export interface WatermarkDraft {
+export interface WatermarkDraft extends Unknown {
   /**
    * The kind chosen (Image or Text), held so a kind chosen before its
    * image or text is filled in still shows, and is refused at Save. It is
@@ -116,11 +129,11 @@ export interface WatermarkDraft {
   marginY: string;
 }
 /** Server v2.0.1's video settings; '' is not written (the server's default). */
-export interface VideoDraft {
+export interface VideoDraft extends Unknown {
   deinterlace: '' | Deinterlace;
   keyframe: string;
 }
-export interface DvrDraft {
+export interface DvrDraft extends Unknown {
   retention: string;
   max_size: string;
   /**
@@ -131,7 +144,7 @@ export interface DvrDraft {
   record: '' | 'all' | 'first' | string[];
 }
 /** The live segments, server v2.0.1's; '' is not written (the server's default). */
-export interface LiveDraft {
+export interface LiveDraft extends Unknown {
   segment: string;
   window: string;
 }
@@ -139,13 +152,13 @@ export interface LiveDraft {
 export interface PolicyDraft {
   code: string;
 }
-export interface ThumbnailDraft {
+export interface ThumbnailDraft extends Unknown {
   interval: string;
   height: string;
   quality: string;
 }
 
-export interface Draft {
+export interface Draft extends Unknown {
   name: string;
   template: string;
   disabled: boolean;
@@ -167,6 +180,8 @@ export interface Draft {
   live?: LiveDraft;
   thumbnail?: ThumbnailDraft;
   policy?: PolicyDraft;
+  /** transcode's own unknown keys: transcode is no unit, and the keys known in it all are. */
+  transcodeUnknown?: Record<string, unknown>;
 }
 
 type Input = NonNullable<Stream['inputs']>[number];
@@ -217,6 +232,12 @@ export function parseTags(text: string, stored: readonly string[] | undefined): 
     });
 }
 
+/** The unknown keys of v, the object at path, as its draft holds them: {} when there are none. */
+function unknownOf(v: unknown, path: ObjectPath): Unknown {
+  const unknown = unknownKeys(v, path);
+  return unknown === undefined ? {} : { unknown: clone(unknown) };
+}
+
 function inputRow(i: Input): InputRow {
   return {
     id: newRowId(),
@@ -225,6 +246,7 @@ function inputRow(i: Input): InputRow {
     program: numText(i.program),
     pids: Array.isArray(i.pids) ? i.pids.join(', ') : numText(i.pids),
     headers: Object.entries(i.headers ?? {}).map(([name, value]) => ({ id: newRowId(), name, value: strOf(value) })),
+    ...unknownOf(i, 'inputs[]'),
   };
 }
 
@@ -246,6 +268,7 @@ function rungRow(r: Rendition): RungRow {
     preset: strOf(r.preset),
     bframes: presentText(r.b_frames),
     noFallback: r.no_fallback === true,
+    ...unknownOf(r, 'transcode.renditions[]'),
   };
 }
 
@@ -275,7 +298,9 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
           url: strOf(p.url),
           name: strOf(p.name),
           off: p.disabled === true,
+          ...unknownOf(p, 'outputs.push[]'),
         })),
+        ...unknownOf(o, 'outputs'),
       } satisfies OutputsDraft;
     }
     case 'transcode.renditions':
@@ -289,6 +314,7 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
         channels: numText(a.channels),
         sample_rate: numText(a.sample_rate),
         gain: numText(a.gain_db),
+        ...unknownOf(a, 'transcode.audio'),
       } satisfies AudioDraft;
     }
     case 'transcode.watermark': {
@@ -306,6 +332,7 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
         time_zone: strOf(w.time_zone),
         marginX: presentText(w.margin_x_pct),
         marginY: presentText(w.margin_y_pct),
+        ...unknownOf(w, 'transcode.watermark'),
       } satisfies WatermarkDraft;
     }
     case 'transcode.video': {
@@ -315,6 +342,7 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
         : ({
             deinterlace: strOf(v.deinterlace) as VideoDraft['deinterlace'],
             keyframe: numText(v.keyframe_interval_sec),
+            ...unknownOf(v, 'transcode.video'),
           } satisfies VideoDraft);
     }
     case 'dvr': {
@@ -325,13 +353,18 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
             retention: numText(v.retention_hours),
             max_size: numText(v.max_size_mb),
             record: Array.isArray(v.renditions) ? [...v.renditions] : (v.renditions ?? ''),
+            ...unknownOf(v, 'dvr'),
           } satisfies DvrDraft);
     }
     case 'live': {
       const v = doc.live;
       return v === undefined
         ? undefined
-        : ({ segment: numText(v.segment_sec), window: numText(v.window_segments) } satisfies LiveDraft);
+        : ({
+            segment: numText(v.segment_sec),
+            window: numText(v.window_segments),
+            ...unknownOf(v, 'live'),
+          } satisfies LiveDraft);
     }
     case 'thumbnail': {
       const t = doc.thumbnail;
@@ -341,6 +374,7 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
             interval: numText(t.interval_sec),
             height: numText(t.height),
             quality: numText(t.quality),
+            ...unknownOf(t, 'thumbnail'),
           } satisfies ThumbnailDraft);
     }
     case 'playback_policy':
@@ -352,7 +386,14 @@ export function unitFromDoc(doc: Stream, unit: Unit): unknown {
 
 /** The draft of doc: numbers as text (0 and absent are empty), list items as rows with new ids. */
 export function fromDoc(doc: Stream): Draft {
-  let d: Draft = { name: strOf(doc.name), template: strOf(doc.template), disabled: doc.disabled === true };
+  let d: Draft = {
+    name: strOf(doc.name),
+    template: strOf(doc.template),
+    disabled: doc.disabled === true,
+    ...unknownOf(doc, ''),
+  };
+  const inTranscode = unknownOf(doc.transcode, 'transcode').unknown;
+  if (inTranscode !== undefined) d.transcodeUnknown = inTranscode;
   if (strOf(doc.title) !== '') d.title = strOf(doc.title);
   if (strOf(doc.description) !== '') d.description = strOf(doc.description);
   if ((doc.tags ?? []).length > 0) d.tags = tagsText(doc.tags);
@@ -403,12 +444,15 @@ function defined(o: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== false && v !== ''));
 }
 
+/** The document's keys for d, whose fields are o: those set, and the keys of d that the form does not know. */
+const withUnknown = (d: Unknown, o: Record<string, unknown>) => ({ ...defined(o), ...d.unknown });
+
 function inputDoc(r: InputRow): Input {
   const out: Record<string, unknown> = { url: r.url };
   const more = defined({ timeout_sec: toNum(r.timeout), program: toNum(r.program), pids: toPids(r.pids) });
   Object.assign(out, more);
   if (r.headers.length > 0) out.headers = Object.fromEntries(r.headers.map((h) => [h.name, h.value]));
-  return out as Input;
+  return { ...out, ...r.unknown } as Input;
 }
 
 function rungDoc(r: RungRow): Rendition {
@@ -430,6 +474,7 @@ function rungDoc(r: RungRow): Rendition {
       b_frames: toNum(r.bframes),
       no_fallback: r.noFallback,
     }),
+    ...r.unknown,
   } as Rendition;
 }
 
@@ -459,8 +504,8 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
         srt_passphrase: o.srt_passphrase,
       });
       if (o.push.length > 0)
-        out.push = o.push.map((p) => ({ url: p.url, ...defined({ name: p.name, disabled: p.off }) }));
-      return out;
+        out.push = o.push.map((p) => ({ url: p.url, ...withUnknown(p, { name: p.name, disabled: p.off }) }));
+      return { ...out, ...o.unknown };
     }
     case 'transcode.renditions':
       return d.renditions?.map(rungDoc);
@@ -468,7 +513,7 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
       const a = d.audio;
       return a === undefined
         ? undefined
-        : defined({
+        : withUnknown(a, {
             copy: a.copy,
             bitrate_kbps: toNum(a.bitrate),
             channels: toNum(a.channels),
@@ -480,7 +525,7 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
       const w = d.watermark;
       return w === undefined
         ? undefined
-        : defined({
+        : withUnknown(w, {
             text: w.text,
             image: w.image,
             font: w.font,
@@ -495,11 +540,11 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
     case 'transcode.video':
       return d.video === undefined
         ? undefined
-        : defined({ deinterlace: d.video.deinterlace, keyframe_interval_sec: toNum(d.video.keyframe) });
+        : withUnknown(d.video, { deinterlace: d.video.deinterlace, keyframe_interval_sec: toNum(d.video.keyframe) });
     case 'dvr':
       return d.dvr === undefined
         ? undefined
-        : defined({
+        : withUnknown(d.dvr, {
             retention_hours: toNum(d.dvr.retention),
             max_size_mb: toNum(d.dvr.max_size),
             renditions: records(d.dvr) ? d.dvr.record : '',
@@ -507,11 +552,11 @@ export function unitDoc(d: Draft, unit: Unit): unknown {
     case 'live':
       return d.live === undefined
         ? undefined
-        : defined({ segment_sec: toNum(d.live.segment), window_segments: toNum(d.live.window) });
+        : withUnknown(d.live, { segment_sec: toNum(d.live.segment), window_segments: toNum(d.live.window) });
     case 'thumbnail':
       return d.thumbnail === undefined
         ? undefined
-        : defined({
+        : withUnknown(d.thumbnail, {
             interval_sec: toNum(d.thumbnail.interval),
             height: toNum(d.thumbnail.height),
             quality: toNum(d.thumbnail.quality),
@@ -592,7 +637,7 @@ export function toDoc(d: Draft, base: Stream): Stream {
   if (tags.length > 0) out.tags = tags;
   if (d.template !== '') out.template = d.template;
   if (d.disabled) out.disabled = true;
-  const transcode: Record<string, unknown> = {};
+  const transcode: Record<string, unknown> = { ...d.transcodeUnknown };
   for (const u of UNITS_IN_ORDER) {
     const v = placed(d, u, base);
     if (v === undefined) continue;
@@ -600,7 +645,7 @@ export function toDoc(d: Draft, base: Stream): Stream {
     else out[u] = v;
   }
   if (Object.keys(transcode).length > 0) out.transcode = transcode;
-  return out as Stream;
+  return { ...out, ...d.unknown } as Stream;
 }
 
 /**
@@ -632,9 +677,14 @@ export function settle(d: Draft, base: Stream): Draft {
   return out;
 }
 
-/** v without the row ids. */
-const withoutIds = (v: unknown) =>
-  canonical(JSON.parse(JSON.stringify(v ?? null, (k, x) => (k === 'id' ? undefined : x))));
+/** v without the row ids. An unknown key's value goes in as text: an id inside it is no row's. */
+const withoutIds = (v: unknown) => {
+  const plain = (k: string, x: unknown) => {
+    if (k === 'id') return undefined;
+    return k === 'unknown' || k === 'transcodeUnknown' ? canonical(x) : x;
+  };
+  return canonical(JSON.parse(JSON.stringify(v ?? null, plain)));
+};
 
 /** Whether two drafts are the same once settled, ids aside: what dirty and the nav's edited marks read. */
 export function sameDraft(a: Draft, b: Draft, base: Stream): boolean {

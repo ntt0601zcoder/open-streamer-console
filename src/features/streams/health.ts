@@ -148,6 +148,9 @@ export type Health = { label: HealthLabel | null; reasons: string[] };
 
 export const NO_HEALTH: Health = { label: null, reasons: [] };
 
+/** What Failed of an idle input rests on, said in the title of the word: the server gives no time of its last delivery. */
+export const FAILED_LIMITS = 'Failed when it was last tried, as far as this console has seen.';
+
 /** Why Exhausted can be late or missing: the memory's limits, said in the badge's title. */
 export const EXHAUSTED_LIMITS =
   'Read from the last errors this console saw since the page loaded, never while an input is in use: ' +
