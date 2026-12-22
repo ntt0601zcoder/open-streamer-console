@@ -24,7 +24,7 @@ describe('invalidationsFor', () => {
     expect(invalidationsFor(ev('stream.created', 'cam1'))).toEqual([['streams'], ['status'], ...own, W]);
     expect(invalidationsFor(ev('stream.updated', 'cam1'))).toEqual([['streams'], ['status'], ...own, W]);
     expect(invalidationsFor(ev('stream.deleted', 'cam1'))).toEqual([['streams'], ['status'], ...own, W]);
-    for (const t of ['stream.started', 'stream.stopped', 'stream.failed'])
+    for (const t of ['stream.started', 'stream.stopped', 'stream.failed', 'stream.restarted'])
       expect(invalidationsFor(ev(t, 'cam1'))).toEqual([['status'], W]);
     for (const t of ['input.active', 'input.switched', 'input.failed'])
       expect(invalidationsFor(ev(t, 'cam1'))).toEqual([['status'], W]);

@@ -12,6 +12,7 @@ import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../
 import { Icon } from '../../ui/icons';
 import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce, useToast } from '../../ui/Toasts';
+import { countryName, isCountry } from './words';
 import './sessions.css';
 
 export type SessionRecord = SessionList['sessions'][number];
@@ -61,6 +62,12 @@ export function filterOf(q: URLSearchParams): SessionsFilter {
   const direction = q.get('direction');
   if (direction !== null && (DIRECTIONS as readonly string[]).includes(direction)) f.direction = direction as Direction;
   return f;
+}
+
+/** The country a hash query asks for (country=VN), or undefined. The server has no such filter: the console filters what it lists. */
+export function countryOf(q: URLSearchParams): string | undefined {
+  const c = q.get('country') ?? '';
+  return isCountry(c) ? c.toUpperCase() : undefined;
 }
 
 /** "HLS", "RTMPS", "RTSP over TCP", "SRT, encrypted": the output, how it is carried. */
@@ -200,8 +207,9 @@ function DirectionCard({
 /**
  * The columns' heads, shared by the table and the placeholder rows. A
  * stream's own table (fixed) has no Stream column: every row is that stream.
+ * The Country column is there once a listed session has one.
  */
-function Head({ canKick, fixed }: { canKick: boolean; fixed: boolean }) {
+function Head({ canKick, fixed, country = false }: { canKick: boolean; fixed: boolean; country?: boolean }) {
   return (
     <thead>
       <tr>
@@ -213,6 +221,11 @@ function Head({ canKick, fixed }: { canKick: boolean; fixed: boolean }) {
           Output
         </th>
         <th scope="col">Address</th>
+        {country && (
+          <th scope="col" className="sess-country">
+            Country
+          </th>
+        )}
         <th scope="col" className="sess-token">
           Token
         </th>
@@ -289,7 +302,8 @@ function sameRecord(a: SessionRecord, b: SessionRecord): boolean {
       a.token_id === b.token_id &&
       a.token_kind === b.token_kind &&
       a.token_expires_at === b.token_expires_at &&
-      a.remote === b.remote)
+      a.remote === b.remote &&
+      a.country === b.country)
   );
 }
 
@@ -320,6 +334,8 @@ interface RowProps {
   canKick: boolean;
   /** A stream's own table: no Stream cell; the Output cell says the rest. */
   fixed: boolean;
+  /** The table has the Country column. */
+  country: boolean;
   onKick(r: SessionRecord): void;
 }
 
@@ -332,7 +348,7 @@ const dvrBadge = (r: SessionRecord) => r.timeshift === true && <span className="
  * Output cell, so leaving out the Stream column loses nothing.
  */
 const Row = memo(
-  function Row({ r, canKick, fixed, onKick }: RowProps) {
+  function Row({ r, canKick, fixed, country, onKick }: RowProps) {
     return (
       <tr data-id={r.id}>
         {!fixed && (
@@ -354,6 +370,11 @@ const Row = memo(
           )}
         </td>
         <td className="sess-remote mono">{r.remote}</td>
+        {country && (
+          <td className="sess-country">
+            {r.country === undefined ? <span className="sess-muted">Unknown</span> : countryName(r.country)}
+          </td>
+        )}
         <td className="sess-token">
           <TokenCell r={r} />
         </td>
@@ -377,7 +398,12 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.canKick === b.canKick && a.fixed === b.fixed && a.onKick === b.onKick && sameRecord(a.r, b.r),
+  (a, b) =>
+    a.canKick === b.canKick &&
+    a.fixed === b.fixed &&
+    a.country === b.country &&
+    a.onKick === b.onKick &&
+    sameRecord(a.r, b.r),
 );
 
 /**
@@ -390,6 +416,10 @@ const Row = memo(
  * Editors can kick a session after a confirm that says what the server's
  * 60 s hold does. A record never holds a token: the token column shows
  * its ID, the tag it was minted with.
+ *
+ * On a server that knows where viewers are (v2.0.1 with sessions.geoip_db)
+ * a Country column and filter show. The filter is the console's own, over
+ * the sessions listed, and says so when the server has more than it lists.
  *
  * With stream (the stream page's card), the stream is fixed and its field
  * hidden, the output and direction filters live in this component (the
@@ -406,11 +436,15 @@ export function SessionTable({
   const can = useCan();
   const announce = useAnnounce();
   const [params, setParams] = useSearchParams();
-  const [local, setLocal] = useState<{ output?: Output; direction?: Direction }>({});
+  const [local, setLocal] = useState<{ output?: Output; direction?: Direction; country?: string }>({});
   const filter = useMemo<SessionsFilter>(
-    () => (stream === undefined ? filterOf(params) : { limit: SESSION_LIMIT, stream, ...local }),
+    () =>
+      stream === undefined
+        ? filterOf(params)
+        : { limit: SESSION_LIMIT, stream, output: local.output, direction: local.direction },
     [stream, params, local],
   );
+  const country = stream === undefined ? countryOf(params) : local.country;
   const q = useSessions(filter, { live: true });
   const streamId = useId();
   const titleId = useId();
@@ -424,11 +458,12 @@ export function SessionTable({
     setDraftError(undefined);
   }, [filter.stream]);
 
-  const set = (k: 'stream' | 'output' | 'direction', v: string) => {
+  const set = (k: 'stream' | 'output' | 'direction' | 'country', v: string) => {
     if (stream !== undefined) {
       // The stream page: its own state, never the page's URL.
       if (k === 'output') setLocal((l) => ({ ...l, output: v === '' ? undefined : (v as Output) }));
       if (k === 'direction') setLocal((l) => ({ ...l, direction: v === '' ? undefined : (v as Direction) }));
+      if (k === 'country') setLocal((l) => ({ ...l, country: v === '' ? undefined : v }));
       return;
     }
     setParams(
@@ -454,9 +489,18 @@ export function SessionTable({
   };
 
   const data = q.data;
-  const rows = data?.sessions;
-  const count = data === undefined ? '' : countText(data.sessions.length, data.total);
-  const filterKey = `${filter.stream ?? ''}\n${filter.output ?? ''}\n${filter.direction ?? ''}`;
+  const rows = useMemo(
+    () => (country === undefined ? data?.sessions : data?.sessions.filter((r) => r.country === country)),
+    [data, country],
+  );
+  const countries = useMemo(() => {
+    const all = new Set((data?.sessions ?? []).flatMap((r) => (r.country === undefined ? [] : [r.country])));
+    if (country !== undefined) all.add(country);
+    return [...all].map((c) => ({ c, name: countryName(c) })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [data, country]);
+  const hasCountry = countries.length > 0;
+  const count = data === undefined || rows === undefined ? '' : countText(rows.length, data.total);
+  const filterKey = [filter.stream, filter.output, filter.direction, country].map((v) => v ?? '').join('\n');
   // The count is said once the list of a new filter arrives: not on mount, not on a refresh.
   const saidFor = useRef(filterKey);
   useEffect(() => {
@@ -469,7 +513,8 @@ export function SessionTable({
   const filtered =
     (stream === undefined && filter.stream !== undefined) ||
     filter.output !== undefined ||
-    filter.direction !== undefined;
+    filter.direction !== undefined ||
+    country !== undefined;
   const clear = () => {
     if (stream !== undefined) {
       setLocal({});
@@ -480,11 +525,13 @@ export function SessionTable({
     setParams(new URLSearchParams(), { replace: true });
   };
   const fixed = stream !== undefined;
-  const cols = (can.write ? 9 : 8) - (fixed ? 1 : 0);
+  const cols = (can.write ? 9 : 8) - (fixed ? 1 : 0) + (hasCountry ? 1 : 0);
 
   return (
     <>
-      {stream === undefined && data !== undefined && <SessionCountCards list={data} />}
+      {stream === undefined && data !== undefined && rows !== undefined && (
+        <SessionCountCards list={country === undefined ? data : { sessions: rows, total: rows.length }} />
+      )}
       <section
         className="card sessions"
         aria-labelledby={heading === undefined ? undefined : titleId}
@@ -543,7 +590,26 @@ export function SessionTable({
               <option value="publish">Publish</option>
             </select>
           </label>
+          {hasCountry && (
+            <label className="toolbar-field">
+              <span>Country</span>
+              <select className="input" value={country ?? ''} onChange={(e) => set('country', e.target.value)}>
+                <option value="">All countries</option>
+                {countries.map(({ c, name }) => (
+                  <option key={c} value={c}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <p className="toolbar-count toolbar-end">{count}</p>
+          {country !== undefined && data !== undefined && data.sessions.length < data.total && (
+            <p className="text-secondary sess-note">
+              Only the {formatCount(data.sessions.length)} sessions listed are searched for a country, of{' '}
+              {formatCount(data.total)} in all.
+            </p>
+          )}
         </div>
 
         {q.error !== null && (
@@ -560,7 +626,7 @@ export function SessionTable({
               <caption className="visually-hidden">
                 {stream === undefined ? 'Sessions' : `Sessions of ${stream}`}
               </caption>
-              <Head canKick={can.write} fixed={fixed} />
+              <Head canKick={can.write} fixed={fixed} country={hasCountry} />
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
@@ -578,7 +644,9 @@ export function SessionTable({
                     </td>
                   </tr>
                 ) : (
-                  rows.map((r) => <Row key={r.id} r={r} canKick={can.write} fixed={fixed} onKick={onKick} />)
+                  rows.map((r) => (
+                    <Row key={r.id} r={r} canKick={can.write} fixed={fixed} country={hasCountry} onKick={onKick} />
+                  ))
                 )}
               </tbody>
             </table>
@@ -650,6 +718,12 @@ function KickDialog({ r, onDone }: { r: SessionRecord; onDone(): void }) {
         <dd>{outputText(r)}</dd>
         <dt>Address</dt>
         <dd className="mono">{r.remote}</dd>
+        {r.country !== undefined && (
+          <>
+            <dt>Country</dt>
+            <dd>{countryName(r.country)}</dd>
+          </>
+        )}
       </dl>
       {error !== null && <ErrorBanner error={error} />}
     </ConfirmDialog>

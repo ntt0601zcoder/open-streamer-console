@@ -553,6 +553,93 @@ describe('StreamTable', () => {
     await waitFor(() => expect(names()).toHaveLength(5));
   });
 
+  describe('titles and tags (server v2.0.1)', () => {
+    const TITLED = [
+      row('cam1', { title: 'Kênh Bóng Đá', tags: ['thể thao', 'HD'] }),
+      row('cam2', { title: 'Phòng tin', tags: ['HD'] }),
+      row('cam3', { tags: ['thể thao', 'a', 'b', 'c'] }),
+      row('cam4'),
+    ];
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+
+    it.each(['list', 'grid'] as const)('the %s shows the title with the name beside it, and the tags', async (view) => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={TITLED} view={view} />);
+      const link = screen.getByRole('link', { name: 'Kênh Bóng Đá cam1' });
+      expect(link).toHaveAttribute('href', '/streams/cam1');
+      const at = (name: string) => document.querySelector(`[data-name="${name}"]`) as HTMLElement;
+      const tags = (name: string) => [...at(name).querySelectorAll('.st-tags > li')].map((li) => li.textContent);
+      expect(tags('cam1')).toEqual(['thể thao', 'HD']);
+      expect(tags('cam3')).toEqual(['thể thao', 'a', 'b', '+1 (c)']);
+      // Without a title or a tag, as before.
+      const plain = within(at('cam4')).getByRole('link', { name: 'cam4' });
+      expect(plain).toHaveClass('mono');
+      expect(tags('cam4')).toEqual([]);
+    });
+
+    it('the search finds the name, the title and a tag, without accents too', async () => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={TITLED} />);
+      const search = screen.getByRole('searchbox', { name: 'Filter streams' });
+      const u = userEvent.setup();
+      for (const [text, found] of [
+        ['bong da', ['cam1']],
+        ['Bóng Đá'.normalize('NFD'), ['cam1']],
+        ['CAM2', ['cam2']],
+        ['thể', ['cam1', 'cam3']],
+      ] as const) {
+        await u.clear(search);
+        await u.type(search, text);
+        await waitFor(() => expect(names()).toEqual(found));
+      }
+    });
+
+    it('the tags filter together, and stay in the address', async () => {
+      await signInAs('viewer');
+      const { history } = renderUi(<StreamTable rows={TITLED} />, { path: '/streams?view=list' });
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: 'Tags' }));
+      expect(screen.getAllByRole('checkbox').map((c) => c.closest('label')?.textContent)).toEqual([
+        'a 1',
+        'b 1',
+        'c 1',
+        'HD 2',
+        'thể thao 2',
+      ]);
+      await u.click(box(/^thể thao/));
+      expect(names()).toEqual(['cam1', 'cam3']);
+      await u.click(box(/^HD/));
+      expect(names()).toEqual(['cam1']);
+      expect(screen.getByText('1 of 4 streams', { selector: 'p' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Tags: 2' })).toHaveAttribute('aria-expanded', 'true');
+      const query = new URLSearchParams(history.at(-1)?.split('?')[1]);
+      expect(query.getAll('tag')).toEqual(['thể thao', 'HD']);
+      expect(query.get('view')).toBe('list');
+      await u.click(box(/^thể thao/));
+      expect(names()).toEqual(['cam1', 'cam2']);
+      // The tags are a filter, not a step: Back leaves the page.
+      expect(history).toHaveLength(1);
+    });
+
+    it('an address opens the list filtered; a tag that no stream has can be cleared', async () => {
+      await signInAs('viewer');
+      const { history } = renderUi(<StreamTable rows={TITLED} />, { path: '/streams?tag=gone&tag=HD&view=grid' });
+      expect(screen.getByText('No stream matches this filter.')).toBeInTheDocument();
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: 'Tags: 2' }));
+      expect(box(/^gone 0/)).toBeChecked();
+      await u.click(screen.getByRole('button', { name: 'Clear the filter' }));
+      expect(names()).toEqual(['cam1', 'cam2', 'cam3', 'cam4']);
+      expect(history.at(-1)).toBe('/streams?view=grid');
+    });
+
+    it('a list without tags has no tag filter', async () => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={ROWS} />);
+      expect(screen.queryByRole('button', { name: /^Tags/ })).toBeNull();
+    });
+  });
+
   it('a filter change announces the count politely', async () => {
     await signInAs('viewer');
     const user = userEvent.setup();

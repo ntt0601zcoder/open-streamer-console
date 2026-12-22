@@ -11,6 +11,7 @@ import {
   need,
   type OtherEditor,
   serveFeed,
+  serveLabels,
   servePolicies,
   serveSwitchable,
   serveWebhooks,
@@ -83,6 +84,34 @@ const PAGES: {
     path: () => `/streams/${streams.open()}`,
     open: (p) => p.getByText('Documents: as written and as it runs').click(),
     ready: (p) => p.locator('.sd-docs .unit-table'),
+  },
+  {
+    // A title, sixteen tags and the tag filter's panel (server v2.0.1).
+    name: 'the stream list with titles and tags, the tag filter open',
+    path: () => `/streams?tag=HD`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Tags: 1' }).click(),
+    ready: (p) => p.getByRole('checkbox', { name: /^thể thao/ }),
+  },
+  {
+    name: 'the stream grid with titles and tags',
+    path: () => '/streams?view=grid&tag=HD',
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.locator('.stream-card .st-tags'),
+  },
+  {
+    // The title, the description, the tags, the push targets' switches and the sessions' countries.
+    name: 'a stream page with every label, push target and country',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.getByRole('list', { name: 'Push targets' }).getByRole('checkbox').first(),
+  },
+  {
+    name: 'the question that restarts a stream',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Restart', exact: true }).click(),
+    ready: (p) => p.getByRole('dialog', { name: `Restart ${streams.open()}?` }),
   },
   {
     name: 'the editor',

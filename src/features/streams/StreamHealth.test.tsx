@@ -165,6 +165,19 @@ describe('PushStates', () => {
     expect(items[1]).toHaveTextContent('dial rtmp://tw.example/app?key=xxxxx refused');
   });
 
+  it('a target with a name is called by it; one switched off says so, with no counts', () => {
+    const off = { id: 'c3', target: 'rtmp://yt.example/live/xxxxx', state: 'disabled', connects: 0, failures: 0 };
+    const { container } = render(
+      <PushStates status={status('cam1', { pushes: [{ ...off, name: 'YouTube token=abc' }, off] })} compact />,
+    );
+    const chips = [...container.querySelectorAll('.push-chip')] as HTMLElement[];
+    expect(chips.map((c) => c.querySelector('.push-word')?.textContent)).toEqual([
+      'YouTube token=xxxxx: switched off',
+      'Push 2: switched off',
+    ]);
+    expect(chips[0]).toHaveAttribute('title', 'rtmp://yt.example/live/xxxxx · switched off');
+  });
+
   it('no pushes: nothing', () => {
     const { container } = render(<PushStates status={status('cam1')} compact />);
     expect(container).toBeEmptyDOMElement();

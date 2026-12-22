@@ -158,6 +158,22 @@ describe('EventTable', () => {
         }),
         'Play hls from 10.0.0.9 ended: idle, 1 min, 2.0 KiB',
       ],
+      [
+        E(1, 'session.started', { direction: 'play', output: 'hls', remote: '10.0.0.9', country: 'VN' }),
+        'Play hls from 10.0.0.9 (Vietnam)',
+      ],
+      [
+        E(1, 'session.ended', {
+          direction: 'publish',
+          output: 'rtmp',
+          remote: '10.0.0.9:5000',
+          country: 'DE',
+          reason: 'listener_closed',
+        }),
+        'Publish rtmp from 10.0.0.9:5000 (Germany) ended: its listener was closed or changed',
+      ],
+      [E(1, 'stream.restarted', { reason: 'operator' }), 'Restarted by hand'],
+      [E(1, 'stream.restarted', { reason: 'moon_phase' }), 'Restarted: moon_phase'],
       [E(1, 'future.thing'), ''],
     ];
     for (const [e, want] of cases) expect(summaryOf(e)).toContain(want);
@@ -185,10 +201,16 @@ describe('EventTable', () => {
     expect(refused({ reason: 'held', policy: '' })).toBe(
       'Refused hls play of cam1 from 192.0.2.4: kicked a moment ago',
     );
+    // A player limit, and where the viewer is.
+    expect(refused({ reason: 'address_limit', policy: '', country: 'VN' })).toBe(
+      'Refused hls play of cam1 from 192.0.2.4 (Vietnam): too many players from its address',
+    );
+    expect(refused({ reason: 'stream_limit', policy: '' })).toContain('too many players on the stream');
+    expect(refused({ reason: 'server_limit', policy: '' })).toContain('too many players on the server');
     // A reason of a newer server shows as the server names it.
     expect(refused({ reason: 'moon_phase', policy: '' })).toBe('Refused hls play of cam1 from 192.0.2.4: moon_phase');
     // A URL's credentials in what the server names are never shown.
-    for (const k of ['served', 'policy', 'output', 'remote']) {
+    for (const k of ['served', 'policy', 'output', 'remote', 'country']) {
       const line = refused({ [k]: 'rtmp://u:secret@h/x' });
       expect(line, k).toMatch(/^Refused /);
       expect(line, k).not.toContain('secret');
