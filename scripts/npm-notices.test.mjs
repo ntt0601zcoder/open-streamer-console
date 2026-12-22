@@ -57,6 +57,19 @@ describe('bundledPackages', () => {
     expect(found.get('b')).toBe(join(root, 'node_modules/a/node_modules/b'));
   });
 
+  it('leaves out type packages, which hold no code: @types/react is an installed peer', () => {
+    const root = project({
+      'node_modules/a/package.json': {
+        name: 'a',
+        dependencies: { '@types/b': '1' },
+        peerDependencies: { '@types/p': '1' },
+      },
+      'node_modules/@types/b/package.json': { name: '@types/b' },
+      'node_modules/@types/p/package.json': { name: '@types/p' },
+    });
+    expect(names(root, [join(root, 'node_modules/a/i.js')])).toEqual(['a']);
+  });
+
   it("adds what a package's own bundle holds, from the source map beside it", () => {
     const root = project({
       'node_modules/a/package.json': { name: 'a' },
@@ -120,6 +133,29 @@ describe('the npm-notices plugin', () => {
     expect(file?.source).not.toContain('unused');
   });
 
+  it('covers a package only a file comes from: a ?url import, as of the hls.js worker, or a CSS url()', async () => {
+    // Above assetsInlineLimit, so the build emits each as a file.
+    const big = `/* ${'w'.repeat(5000)} */`;
+    const root = site({
+      'main.js': "import u from 'pkg/w.js?url'; import './main.css'; new Worker(u);",
+      'main.css': "body { background: url('./node_modules/pic/p.svg') }",
+      'node_modules/pkg/package.json': { name: 'pkg' },
+      'node_modules/pkg/w.js': big,
+      'node_modules/pkg/LICENSE': 'licence of pkg',
+      'node_modules/pic/package.json': { name: 'pic' },
+      'node_modules/pic/p.svg': big,
+      'node_modules/pic/LICENSE': 'licence of pic',
+    });
+    const { output } = await run(root);
+    const files = output.filter((f) => f.type === 'asset').flatMap((f) => f.originalFileNames);
+    expect(files).toEqual(expect.arrayContaining(['node_modules/pic/p.svg', 'node_modules/pkg/w.js']));
+    // No chunk names pic: only its asset does.
+    const chunks = output.filter((f) => f.type === 'chunk').flatMap((f) => f.moduleIds);
+    expect(chunks.some((id) => id.includes('node_modules/pic/'))).toBe(false);
+    const file = output.find((f) => f.fileName === 'licenses/THIRD-PARTY-NOTICES.txt');
+    for (const n of ['pkg', 'pic']) expect(file?.source).toContain(`\n${n}\n\nlicence of ${n}\n`);
+  });
+
   it('fails the build when a bundled package has no notice', async () => {
     const root = site();
     rmSync(join(root, 'node_modules/late/LICENSE'));
@@ -156,7 +192,12 @@ describe('the npm-notices plugin', () => {
       expect(found.has(n), n).toBe(true);
     // Tabler's CSS only: none of its JS is in the site.
     expect(found.has('@popperjs/core')).toBe(false);
+    expect([...found.keys()].filter((n) => n.startsWith('@types/'))).toEqual([]);
     const text = noticesText(found, join(REPO, 'src/assets/notices'));
+    // wouter ships no licence file: the whole Unlicense, from its first words to its last.
+    expect(text).toMatch(
+      /\nwouter\n\nThis is free and unencumbered software[^=]*AS IS[^=]*<https:\/\/unlicense\.org\/>\n/,
+    );
     for (const by of ['Meta Platforms', 'Dash Industry Forum', 'Dailymotion', 'Arnout Kazemier', 'tabler/LICENSE.txt'])
       expect(text, by).toContain(by);
   });

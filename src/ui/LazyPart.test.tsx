@@ -44,7 +44,9 @@ describe('a part of a page whose code does not load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(`${what[0]?.toUpperCase()}${what.slice(1)} didn't load.`);
-    expect(alert).toHaveTextContent('Your edits are still here');
+    expect(alert).toHaveTextContent(
+      'Any edits are kept here; reloading gets it again, but loses them and asks you to sign in.',
+    );
     expect(alert).not.toHaveTextContent('http');
     expect(screen.queryByText("This page didn't load")).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('typed');

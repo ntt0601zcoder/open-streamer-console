@@ -271,14 +271,15 @@ export function usePolicyUsers(codes: readonly string[]): PolicyUsers[] | null {
  * instead. It is noted when the request fails, with the session that made
  * it, so a server upgraded in place (refreshSession brings its new version)
  * is asked again, and the old version's error, still in the cache then,
- * says nothing of the new one. Sign-out forgets it.
+ * says nothing of the new one. Every session change forgets it, sign-out
+ * included: a 404 that answered before /me told of a server put back to an
+ * older version is noted under the newer one, and must not outlive the next
+ * upgrade.
  */
 const lacksPolicies = new Set<string>();
 const lackListeners = new Set<() => void>();
 
-onSession((s) => {
-  if (s === null) lacksPolicies.clear();
-});
+onSession(() => lacksPolicies.clear());
 
 const memoKey = (s: Session) => JSON.stringify([...keyOf(s, []), s.version]);
 
@@ -300,8 +301,8 @@ function onLacking(cb: () => void): () => void {
  * st carries pinned_input, or when the policies read did not answer as a
  * route the server lacks; true while that read is pending. It shares the
  * Policies page's cached read, so callers add no request, and once the
- * server has answered routeMissing the answer holds for the session and
- * the server's version (no read again on a remount or a window focus). The
+ * server has answered routeMissing the answer holds until the session
+ * changes (no read again on a remount or a window focus). The
  * pinned_input test is canSwitch's (features/streams/stats.ts), written
  * here so src/api imports nothing from src/features.
  */

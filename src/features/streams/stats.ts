@@ -41,7 +41,12 @@ export function ingestKbps(st: Status): number | null {
 
 /**
  * How far apart the server's clock and the browser's may be for a stream's
- * first read to tell an old generation from a new one.
+ * first read to tell an old generation from a new one. So a generation less
+ * than this old at that read counts as new, even one up for minutes. That is
+ * accepted: until MEASURE_MS after the read, a rate of 0 says Measuring…
+ * and not that nothing comes in, while a rate above 0 shows at once. The
+ * other mistake, a new generation taken for an old one because a clock is
+ * off, would show its first 0 as a fault.
  */
 const CLOCK_SLACK_MS = 600_000;
 

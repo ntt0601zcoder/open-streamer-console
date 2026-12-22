@@ -228,7 +228,8 @@ describe('ci.yml', () => {
     expect(j).toContain('needs: [verify, transcoder]');
     expect(j).toContain('OSC_E2E_TRANSCODER_BIN: .e2e-bin/ostranscoder-amd64/ostranscoder\n');
     expect(j).toContain('OSC_E2E_NO_SKIP: "1"\n');
-    expect(j).toContain('run: npx playwright test --project=main --grep @ladder --grep-invert @gpu');
+    // In every project: none is named, so a tagged test cannot be missed.
+    expect(j).toContain('run: npx playwright test --grep @ladder --grep-invert @gpu\n');
     // The server is the commit whose transcoder was built, though main may move between the jobs.
     expect(job(ci, 'transcoder')).toContain('commit: ${{ steps.server.outputs.commit }}');
     expect(j).toContain('ref: ${{ needs.transcoder.outputs.commit }}');
