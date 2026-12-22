@@ -273,6 +273,42 @@ function offscreen(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * The visible controls under 24 px either way (WCAG 2.5.8). A checkbox or a
+ * radio is as large as its label. Left out, as the rule does: a link within
+ * a sentence, which is as tall as its line.
+ */
+function smallTargets(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const inSentence = (el: Element): boolean => {
+      if (el.tagName !== 'A' || getComputedStyle(el).display !== 'inline') return false;
+      let block = el.parentElement;
+      while (block !== null && getComputedStyle(block).display === 'inline') block = block.parentElement;
+      const rest = block?.cloneNode(true) as Element | undefined;
+      for (const c of rest?.querySelectorAll('a, button, .visually-hidden') ?? []) c.remove();
+      return /[\p{L}\p{N}]/u.test(rest?.textContent ?? '');
+    };
+    const out: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, summary, [role="slider"]',
+    )) {
+      if (!el.checkVisibility({ visibilityProperty: true })) continue;
+      const own = el.getBoundingClientRect();
+      const label = el.matches('[type="checkbox"], [type="radio"]') ? el.closest('label') : null;
+      const r = label?.getBoundingClientRect() ?? own;
+      // Hidden from sight (visually-hidden) until focused: its size then is not this one.
+      if (own.width <= 1 || own.height <= 1) continue;
+      if ((r.width < 23.5 || r.height < 23.5) && !inSentence(el)) {
+        const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30);
+        out.push(
+          `${el.tagName.toLowerCase()}.${el.className} "${name}" ${Math.round(r.width)}x${Math.round(r.height)}`,
+        );
+      }
+    }
+    return out;
+  });
+}
+
 for (const size of WIDTHS) {
   test.describe(`${size.width} px`, () => {
     test.use({ viewport: size });
@@ -293,6 +329,7 @@ for (const size of WIDTHS) {
         expect(widths.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(widths.inner);
         expect(await offscreen(page), 'controls off screen').toEqual([]);
         expect(await ringClipped(page), 'focus rings cut by a fitting box').toEqual([]);
+        expect(await smallTargets(page), 'targets under 24 px').toEqual([]);
         if (pg.fitsFrom !== undefined && size.width >= pg.fitsFrom) {
           const table = (pg.table ?? pg.ready)(page);
           await expect(table.locator('xpath=..'), 'the table fits its card').toHaveAttribute('data-fits', '');

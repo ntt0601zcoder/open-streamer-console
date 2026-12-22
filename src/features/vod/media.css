@@ -184,6 +184,8 @@
 .media-used {
   display: inline-block;
   max-width: 32ch;
+  /* Names on two lines: each link's target clear of the next line's. */
+  line-height: 1.5rem;
 }
 
 .media-used a {
