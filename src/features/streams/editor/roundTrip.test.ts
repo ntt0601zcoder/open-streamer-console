@@ -143,6 +143,12 @@ describe('the review of a key the form does not know', () => {
     const decides = ['The server decides what this does: this console does not know zz.'];
     expect(run(s({ zz: 1 }), s({ zz: 2 }))).toEqual(decides);
     expect(run(s({ zz: 1 }), s({}))).toEqual(decides);
+    // Beside a title, it is not said that nothing which runs is touched; beside a live edit, both are said.
+    expect(run(s({ zz: 1 }), s({ zz: 2, title: 'T' }))).toEqual(decides);
+    expect(run(s({ zz: 1 }), s({ zz: 2, audio_language: 'vi' }))).toEqual([
+      'Applied to the running stream: its viewers keep playing.',
+      ...decides,
+    ]);
     expect(run(s({ zz: 1 }), s({ zz: 1 }))).toEqual(['Nothing changes in how it runs.']);
   });
 });

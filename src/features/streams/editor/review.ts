@@ -643,6 +643,9 @@ function unknownChanged(b: Stream, a: Stream): string[] {
 /** What the running stream does when nothing it runs changes. */
 const NOTHING = 'Nothing changes in how it runs.';
 
+/** The lines that say a save leaves the run alone, which is not known while an unknown setting changes too. */
+const NO_EFFECT: readonly string[] = [NOTHING, METADATA_LINE, DEFAULTS_LINE];
+
 /**
  * What should happen when doc is saved over base (null for a new stream),
  * mirroring spec.Diff on the effective documents: every unit own or
@@ -692,7 +695,7 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
   const moved = unknownChanged(whole(base, b), whole(doc, a));
   const known = knownEffects(base, doc, ctx, units, b, a);
   if (moved.length === 0) return known;
-  return [...known.filter((l) => l !== NOTHING), unknownEffect(moved)];
+  return [...known.filter((l) => !NO_EFFECT.includes(l)), unknownEffect(moved)];
 }
 
 /** effectsOf for a stream that runs, by its units before (b) and after (a), as far as this console knows them. */
