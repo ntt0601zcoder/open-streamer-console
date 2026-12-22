@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { type Stream, useAssets, useV201 } from '../../../api/queries';
-import type { Unit } from '../../../lib/x13';
+import { UNITS, type Unit } from '../../../lib/x13';
 import { SECTIONS, type SectionId, sectionOf } from '../config/sections';
-import { inheritedUnits, planSave, protectionLost, sameDoc, setUnit, unitValue, writes } from '../inherit';
+import { canonical, inheritedUnits, planSave, protectionLost, sameDoc, setUnit, unitValue, writes } from '../inherit';
 import { type Against, type Pin, type PutOutcome, prettyJson, type StreamEditor, useStreamEditor } from '../SaveFlow';
 import { probeName, type Taken, useNewStream } from './create';
 import {
@@ -25,7 +25,7 @@ import {
   unitOf,
 } from './draft';
 import { type CheckContext, type Effective, effectiveUnit } from './effective';
-import { formGaps, labelOf, placeServerErrors } from './fields';
+import { formGaps, labelOf, placeServerErrors, specPath, unknownIn } from './fields';
 import { changeLines, effectsOf, knownUrls, reviewNotes } from './review';
 import { parseDoc } from './sections/Advanced';
 import { validate, warnings as warningsOf } from './validate';
@@ -113,6 +113,8 @@ export interface EditorModel {
   undoReset(unit: Unit): void;
   /** The sections whose values differ from the base. */
   edited: ReadonlySet<SectionId>;
+  /** The keys the stream holds, or its template gives it, that the form does not know, rows as []: it keeps them. */
+  unknown: readonly string[];
   editor?: StreamEditor;
 }
 
@@ -158,9 +160,9 @@ const units = (d: SectionId) => SECTIONS.find((s) => s.id === d)?.units ?? [];
 /** The texts for people, which are the stream's own like its name. */
 const TEXTS = ['title', 'description', 'tags'] as const;
 
-/** The fields of the outputs unit each of its three cards shows. */
+/** The fields of the outputs unit each of its three cards shows; the keys no card knows count on the first. */
 const OUTPUT_PART: Partial<Record<SectionId, readonly string[]>> = {
-  outputs: ['hls', 'dash', 'httpts', 'rtmp', 'rtsp', 'srt'],
+  outputs: ['hls', 'dash', 'httpts', 'rtmp', 'rtsp', 'srt', 'unknown'],
   protection: ['play_auth', 'srt_passphrase'],
   push: ['push'],
 };
@@ -497,7 +499,9 @@ function useModel(
       return;
     }
     const gaps = formGaps(p.doc, v201);
-    const paths = [...gaps.unknown, ...Object.keys(gaps.types)];
+    // A key that the server sent is kept by the form; one typed here that it did not send may be a slip.
+    const stored = new Set([base, resolved ?? {}].flatMap((s) => formGaps(s, v201).unknown.map(specPath)));
+    const paths = [...gaps.unknown.filter((k) => !stored.has(specPath(k))), ...Object.keys(gaps.types)];
     if (paths.length > 0) {
       setRefusal(`The form can't show ${paths.join(', ')}. Fix them here, or save from here.`);
       focusOn('json');
@@ -541,7 +545,8 @@ function useModel(
           draft.name !== baseDraft.name ||
           draft.template !== baseDraft.template ||
           draft.disabled !== baseDraft.disabled ||
-          TEXTS.some((k) => settle(draft, base)[k] !== settle(baseDraft, base)[k])
+          TEXTS.some((k) => settle(draft, base)[k] !== settle(baseDraft, base)[k]) ||
+          canonical(draft.unknown) !== canonical(baseDraft.unknown)
         )
           out.add('general');
         continue;
@@ -555,7 +560,9 @@ function useModel(
             | undefined;
           return JSON.stringify(
             (OUTPUT_PART[s.id] ?? []).map((k) =>
-              k === 'push' ? ((o?.push as PushRow[] | undefined) ?? []).map((p) => [p.url, p.name, p.off]) : o?.[k],
+              k === 'push'
+                ? ((o?.push as PushRow[] | undefined) ?? []).map((p) => [p.url, p.name, p.off, p.unknown])
+                : o?.[k],
             ),
           );
         };
@@ -567,8 +574,19 @@ function useModel(
       }
       if (units(s.id).some((u) => !sameUnit(draft, baseDraft, u, base))) out.add(s.id);
     }
+    if (canonical(draft.transcodeUnknown) !== canonical(baseDraft.transcodeUnknown)) out.add('transcoder');
     return out;
   }, [draft, baseDraft, base, inheritedDraft]);
+
+  const unknown = useMemo(() => {
+    const paths = (s: Stream | undefined) => unknownIn(s ?? {}).map((u) => specPath(u.path));
+    const own = new Set(paths(base));
+    // The template's: what /resolved holds and the record does not, in no unit that the draft writes itself.
+    const written = (p: string) =>
+      UNITS.some((u) => writes(doc, u) && (p.startsWith(`${u}.`) || p.startsWith(`${u}[]`)));
+    const given = tplChanged ? [] : paths(resolved).filter((p) => !own.has(p) && !written(p));
+    return [...new Set([...paths(doc), ...given])];
+  }, [doc, base, resolved, tplChanged]);
 
   return {
     mode: host.mode,
@@ -615,6 +633,7 @@ function useModel(
     resetUnit,
     undoReset,
     edited,
+    unknown,
     ...(host.editor === undefined ? {} : { editor: host.editor }),
   };
 }

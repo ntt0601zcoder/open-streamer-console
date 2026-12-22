@@ -396,6 +396,11 @@ How edits are saved:
 - A unit inherited from a template is marked "inherited from {template}".
   Editing it makes the stream stop inheriting it, and the review says so
   before anything is sent.
+- **A server newer than the console** may keep settings in a stream that the
+  form has no field for. The form names them at its top, leaves them as they
+  are and sends them back with a save, each with the input, push, rendition or
+  unit it belongs to. **Advanced (JSON)** shows and changes them, and the
+  review says which of them a save changes or removes.
 - Passwords set in the users panel are hashed in the browser (PBKDF2-SHA-256,
   600000 iterations). Only the hash goes into the config.
 

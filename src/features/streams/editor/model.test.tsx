@@ -429,6 +429,74 @@ describe('the editor model', { timeout: 20_000 }, () => {
     expect(screen.getByRole('alert')).toHaveTextContent("The form can't show bogus. Fix them here, or save from here.");
   });
 
+  it('a stored key the form does not know is named, kept by an edit in the form, and goes to JSON and back', async () => {
+    const raw = {
+      ...RAW,
+      inputs: [{ url: 'rtsp://cam.example/1', zz_retry: { max: 3 } }],
+      zz_mode: 'low',
+    } as unknown as Stream;
+    const resolved = {
+      ...RESOLVED,
+      ...raw,
+      dvr: { retention_hours: 24, zz_tier: 'cold' },
+    } as unknown as Stream;
+    const { srv, u } = await openEditor({ raw, resolved });
+    const note = () => screen.getByText(/^This stream has settings that this console does not know: /);
+    // The record's own, then the template's.
+    expect(note()).toHaveTextContent(
+      'does not know: inputs[].zz_retry, zz_mode, dvr.zz_tier. The form keeps them as they are, and a save sends them back.',
+    );
+    await u.click(screen.getByRole('button', { name: 'Edit them as JSON' }));
+    expect(jsonBox().value).toContain('"zz_retry"');
+    expect(screen.queryByText(/that this console does not know/)).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect(note()).toBeInTheDocument();
+    expect(status()).toHaveTextContent('No unsaved changes');
+
+    await u.type(screen.getByRole('textbox', { name: 'Start limit (s)' }), '9');
+    await u.type(screen.getByRole('textbox', { name: 'Size cap (MB)' }), '500');
+    await saveAndConfirm(u);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body).toEqual({
+      ...raw,
+      inputs: [{ url: 'rtsp://cam.example/1', timeout_sec: 9, zz_retry: { max: 3 } }],
+      dvr: { retention_hours: 24, max_size_mb: 500, zz_tier: 'cold' },
+    });
+  });
+
+  it('a stream whose every key the form knows has no such note; removing the row that holds one takes it away', async () => {
+    const known = await openEditor();
+    expect(screen.queryByText(/that this console does not know/)).toBeNull();
+    known.unmount();
+    signOut('user');
+    const raw = {
+      name: 'cam1',
+      inputs: [{ url: 'rtsp://cam.example/1' }, { url: 'srt://b:1', zz: 1 }],
+    } as unknown as Stream;
+    const { u } = await openEditor({ raw, resolved: raw });
+    expect(screen.getByText(/^This stream has a setting that this console does not know: /)).toHaveTextContent(
+      'inputs[].zz. The form keeps it as it is, and a save sends it back.',
+    );
+    await u.click(screen.getByRole('button', { name: 'Remove input 2' }));
+    expect(screen.queryByText(/that this console does not know/)).toBeNull();
+    await u.click(save());
+    expect(await findReview()).toHaveTextContent('Input 2 removed: srt://b:1');
+  });
+
+  it('a stored unknown key changed or taken out in JSON is an edit in the form too', async () => {
+    const raw = { ...RAW, zz: { id: 1 }, transcode: { zz: 1 } } as unknown as Stream;
+    const { u } = await openEditor({ raw, resolved: { ...RESOLVED, ...raw } });
+    await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+    typeJson({ ...RAW, zz: { id: 2 } } as unknown as Stream);
+    await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect(status()).toHaveTextContent('Unsaved changes in General, Transcoder');
+    await u.click(save());
+    const r = await findReview();
+    expect(r).toHaveTextContent('zz: changed');
+    expect(r).toHaveTextContent('transcode.zz: removed');
+    expect(r).toHaveTextContent('The server decides what this does: this console does not know zz, transcode.zz.');
+  });
+
   it("Back to the form refuses a rung's v2.0.1 fields on an older server, naming them", async () => {
     const raw: Stream = {
       name: 'cam1',

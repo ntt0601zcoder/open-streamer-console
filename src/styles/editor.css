@@ -95,9 +95,21 @@
     gap: 0;
   }
 
+  /* Two badges beside a long title leave it no room: they go to a line of their own. */
   .editor-nav .list-group-item {
+    flex-wrap: wrap;
     width: 100%;
   }
+}
+
+/* ---- The note on settings the form does not know: its button goes under the text where both don't fit. ---- */
+
+.editor-unknown {
+  flex-wrap: wrap;
+}
+
+.editor-unknown .banner-body {
+  flex-basis: 14rem;
 }
 
 /* ---- One card per section. ---- */

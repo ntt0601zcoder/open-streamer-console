@@ -10,7 +10,7 @@ import { canonical, clone, protectionLost, sameDoc, setUnit, unitValue, writes }
 import { OUTPUT_LABEL } from '../rows';
 import { normalRung } from './codecs';
 import { type CheckContext, effectiveUnit } from './effective';
-import { FIELD_SPECS } from './fields';
+import { FIELD_SPECS, type ObjectPath, specPath, unknownIn, unknownKeys } from './fields';
 
 /**
  * What the review step shows, all pure: the document with no secret in
@@ -140,6 +140,31 @@ const get = (o: unknown, k: string): unknown =>
   o !== null && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
 
 /**
+ * The lines of the keys that this console does not know, of the object at
+ * path: that each came, went or changed. Its value is not said, since
+ * nothing here knows what it holds; the document below shows it as the
+ * server does.
+ */
+function unknownLines(path: ObjectPath, b: unknown, a: unknown, prefix = ''): string[] {
+  const was = unknownKeys(b, path) ?? {};
+  const is = unknownKeys(a, path) ?? {};
+  return [...new Set([...Object.keys(was), ...Object.keys(is)])]
+    .filter((k) => canonical(was[k]) !== canonical(is[k]))
+    .map((k) => `${prefix}${k}: ${!Object.hasOwn(was, k) ? 'added' : !Object.hasOwn(is, k) ? 'removed' : 'changed'}`);
+}
+
+/** The units that are objects of fields: the others are lists of rows, or one value. */
+const OBJECT_UNITS: readonly (Unit & ObjectPath)[] = [
+  'outputs',
+  'transcode.audio',
+  'transcode.watermark',
+  'transcode.video',
+  'dvr',
+  'live',
+  'thumbnail',
+];
+
+/**
  * What changes, per section in SECTIONS order, worded as the stream
  * page's cards word values (formatLeaf; an absent leaf reads as its zero
  * value). resolved gives the values of the units the base inherits, so
@@ -197,8 +222,9 @@ export function changeLines(
         leaf('template'),
         leaf('disabled'),
       ];
-      lines.push(...all.filter((l) => l !== null));
+      lines.push(...all.filter((l) => l !== null), ...unknownLines('', base, doc));
     }
+    if (sec.id === 'transcoder') lines.push(...unknownLines('transcode', base.transcode, doc.transcode, 'transcode.'));
     for (const u of sec.units) {
       const b = before(u);
       const a = after(u);
@@ -207,6 +233,7 @@ export function changeLines(
           lines.push(`${UNIT_TITLE[u]}: written here, no longer inherited from ${t}`);
         if (writes(base, u) && !writes(doc, u)) lines.push(`${UNIT_TITLE[u]}: from ${t} again`);
       }
+      const first = !done.has(u);
       done.add(u);
       if (a === UNKNOWN) continue;
       const hb = setUnit({}, u, b);
@@ -233,6 +260,8 @@ export function changeLines(
           const l = leafLine(LABEL.get(p) ?? p, p, vb, va, hb, ha);
           if (l !== null) lines.push(l);
         }
+      const at = first ? OBJECT_UNITS.find((x) => x === u) : undefined;
+      if (at !== undefined) lines.push(...unknownLines(at, b, a, `${at}.`));
     }
     if (lines.length > 0) out.push({ section: sec.id, lines });
   }
@@ -292,6 +321,7 @@ function inputLines(b: Input[] | undefined, a: Input[] | undefined, known: Reado
       else if (hy[n] !== MASK && hy[n] !== hx[n]) lines.push(`${row}, header ${n}: value replaced`);
     }
     for (const n of Object.keys(hx)) if (!(n in hy)) lines.push(`${row}, header ${n}: removed`);
+    lines.push(...unknownLines('inputs[]', x, y, `${row}: `));
   }
   return lines;
 }
@@ -300,19 +330,31 @@ function inputLines(b: Input[] | undefined, a: Input[] | undefined, known: Reado
 const pushKey = (p: Push) => canonical([p.url, p.name ?? '']);
 
 /**
- * Two lists of pushes matched. Those of one URL and one name, or none, are
- * paired in order when each side has as many, as the server gives their
- * keys back: one switched off and the other on are two switches, not a
- * move. A rename stays the same row by its URL alone.
+ * Two lists of pushes matched as the server gives their keys back
+ * (spec.KeepPushes): of those that show one URL, first the ones whose name
+ * one entry on each side has, wherever either stands; then the rest in
+ * order, when each side has as many. So a first name, and a switch, is an
+ * edit of its row and never a move. When the counts differ, those of one
+ * name are paired so where they can be, and matchRows takes what is left.
  */
 function matchPushRows(before: readonly Push[], after: readonly Push[]) {
-  const at = (l: readonly Push[], key: string) => l.flatMap((p, i) => (pushKey(p) === key ? [i] : []));
-  const known = [...new Set(after.map(pushKey))].flatMap((key) => {
-    const b = at(before, key);
-    const a = at(after, key);
-    return a.length === b.length ? b.map((i, n): [number, number] => [i, a[n] as number]) : [];
-  });
-  return matchRows(before, after, [pushKey, (p) => p.url], known);
+  const pairs: [number, number][] = [];
+  const free = (l: readonly Push[], side: 0 | 1, is: (p: Push) => boolean) =>
+    l.flatMap((p, i) => (is(p) && !pairs.some((x) => x[side] === i) ? [i] : []));
+  /** Pairs the entries that is picks, in order, when both sides have as many of them, and at most max. */
+  const pair = (is: (p: Push) => boolean, max = Number.POSITIVE_INFINITY) => {
+    const b = free(before, 0, is);
+    const a = free(after, 1, is);
+    if (a.length === b.length && a.length <= max) pairs.push(...b.map((i, n): [number, number] => [i, a[n] as number]));
+  };
+  for (const url of new Set(after.map((p) => p.url))) {
+    const names = new Set(after.filter((p) => p.url === url).map((p) => p.name ?? ''));
+    const named = (n: string) => (p: Push) => p.url === url && (p.name ?? '') === n;
+    for (const n of names) if (n !== '') pair(named(n), 1);
+    pair((p) => p.url === url);
+    for (const n of names) pair(named(n));
+  }
+  return matchRows(before, after, [pushKey, (p) => p.url], pairs);
 }
 
 /** A push in a line: its number, and its name when it has one. */
@@ -340,6 +382,7 @@ function pushLines(b: Push[] | undefined, a: Push[] | undefined, known: Readonly
     if (wa !== wb) lines.push(`${row}: Name: ${wa} → ${wb}`);
     if ((x?.disabled === true) !== (y?.disabled === true))
       lines.push(`${pushWord(y, j)}: switched ${y?.disabled === true ? 'off' : 'on'}`);
+    lines.push(...unknownLines('outputs.push[]', x, y, `${row}: `));
   }
   return lines;
 }
@@ -386,6 +429,7 @@ function rungLines(b: Rendition[] | undefined, a: Rendition[] | undefined, isNew
       const wb = formatLeaf(path, y[k], hy);
       if (wa !== wb) lines.push(`${row}: ${LABEL.get(`transcode.renditions[].${k}`) ?? k}: ${wa} → ${wb}`);
     }
+    lines.push(...unknownLines('transcode.renditions[]', x, y, `${row}: `));
   }
   return lines;
 }
@@ -577,6 +621,28 @@ function norm(unit: Unit, v: unknown, ladder: boolean): unknown {
   }
 }
 
+/** The review's line when a setting changes that this console does not know, beside what it does know. */
+export const unknownEffect = (keys: readonly string[]) =>
+  `The server decides what this does: this console does not know ${keys.join(', ')}.`;
+
+/** The keys unknown to this console that differ between two documents, rows as []: a row that only moved changes none. */
+function unknownChanged(b: Stream, a: Stream): string[] {
+  const values = (s: Stream) => {
+    const out = new Map<string, string[]>();
+    for (const u of unknownIn(s)) {
+      const p = specPath(u.path);
+      out.set(p, [...(out.get(p) ?? []), canonical(u.value)].sort());
+    }
+    return out;
+  };
+  const vb = values(b);
+  const va = values(a);
+  return [...new Set([...vb.keys(), ...va.keys()])].filter((p) => canonical(vb.get(p)) !== canonical(va.get(p)));
+}
+
+/** What the running stream does when nothing it runs changes. */
+const NOTHING = 'Nothing changes in how it runs.';
+
 /**
  * What should happen when doc is saved over base (null for a new stream),
  * mirroring spec.Diff on the effective documents: every unit own or
@@ -622,6 +688,22 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     return [
       `The server decides how this applies: ${doc.template ?? ''}'s values for ${unknown.join(', ')} are read only after the save.`,
     ];
+  const whole = (s: Stream, m: Map<Unit, unknown>) => units.reduce((x, u) => setUnit(x, u, m.get(u)), s);
+  const moved = unknownChanged(whole(base, b), whole(doc, a));
+  const known = knownEffects(base, doc, ctx, units, b, a);
+  if (moved.length === 0) return known;
+  return [...known.filter((l) => l !== NOTHING), unknownEffect(moved)];
+}
+
+/** effectsOf for a stream that runs, by its units before (b) and after (a), as far as this console knows them. */
+function knownEffects(
+  base: Stream,
+  doc: Stream,
+  ctx: CheckContext,
+  units: readonly Unit[],
+  b: ReadonlyMap<Unit, unknown>,
+  a: ReadonlyMap<Unit, unknown>,
+): string[] {
   const ladderB = norm('transcode.renditions', b.get('transcode.renditions'), true) !== undefined;
   const ladderA = norm('transcode.renditions', a.get('transcode.renditions'), true) !== undefined;
   const nb = (u: Unit) => norm(u, b.get(u), ladderB);
@@ -632,7 +714,7 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
       (u) => (!u.startsWith('transcode.') || u === 'transcode.watermark') && canonical(nb(u)) !== canonical(na(u)),
     ),
   );
-  const block = (m: Map<Unit, unknown>) =>
+  const block = (m: ReadonlyMap<Unit, unknown>) =>
     ({
       renditions: m.get('transcode.renditions'),
       audio: m.get('transcode.audio'),
@@ -691,5 +773,5 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
   if (policyLines.length > 0) return policyLines;
   if (ladderA && canonical(block(b)) !== canonical(block(a))) return [DEFAULTS_LINE];
   if (!sameMetadata(base, doc)) return [METADATA_LINE];
-  return ['Nothing changes in how it runs.'];
+  return [NOTHING];
 }
