@@ -132,9 +132,11 @@ class FakeDash implements FakeEngine {
   on(event: string, h: Listener) {
     this.handlers.on(event, h);
   }
+  /** It has read its manifest at once. */
   initialize(view: HTMLMediaElement, url: string) {
     this.url = url;
     view.src = 'blob:http://localhost/dash';
+    this.handlers.emit('streamInitialized', {});
   }
   destroy() {
     this.destroyed = true;
@@ -181,7 +183,7 @@ export const dashModule = {
         return d;
       },
     }),
-    { events: { ERROR: 'error' } },
+    { events: { ERROR: 'error', STREAM_INITIALIZED: 'streamInitialized' } },
   ),
   Debug: { LOG_LEVEL_NONE: 0 },
 };

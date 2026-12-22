@@ -180,8 +180,10 @@ export function Player(p: {
     const ac = new AbortController();
     const url = src.url;
     const key = restartKey;
+    let failed = false;
     const fail: Fail = (m, retry = true, status) => {
       if (ac.signal.aborted) return;
+      failed = true;
       const text = redactText(m);
       setReason(text);
       setWasRefused(refused(status));
@@ -231,7 +233,7 @@ export function Player(p: {
       const start = engine === 'hls.js' ? startHls : engine === 'dash.js' ? startDash : startHttpTs;
       start(v, url, fail, ac.signal).then(
         (h) => {
-          if (ac.signal.aborted) {
+          if (ac.signal.aborted || failed) {
             h.stop();
             return;
           }

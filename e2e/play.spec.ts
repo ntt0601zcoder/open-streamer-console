@@ -78,6 +78,25 @@ test('the open stream plays at once over HLS (fMP4), then over DASH and HTTP-TS,
   expect(messages.filter((t) => MPEGTS_LOG.test(t)).length).toBe(0);
 });
 
+test('DASH goes on past the segments of its first manifest, and reads it again', async ({ page }) => {
+  test.setTimeout(90_000);
+  const name = streams.open();
+  let reads = 0;
+  page.on('response', (r) => {
+    if (new URL(r.url()).pathname === `/live/${name}/cmaf/index.mpd` && r.ok()) reads++;
+  });
+  const play = await openPlay(page, name);
+  await play.getByRole('radio', { name: 'DASH' }).click();
+  const video = play.locator(`video[aria-label="Preview of ${name}"]`);
+  await playsLive(play, video);
+  const at = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+  const from = await at();
+  // The first manifest lists 12 s, of which about 6 are ahead of the player.
+  await expect.poll(at, { timeout: 40_000 }).toBeGreaterThan(from + 15);
+  expect(reads).toBeGreaterThan(2);
+  await expect(play.getByRole('button', { name: 'Go live' })).toHaveCount(0);
+});
+
 test('the protected stream plays for an editor after one click, from a blob: URL', async ({ page }) => {
   const name = streams.protected();
   let mints = 0;

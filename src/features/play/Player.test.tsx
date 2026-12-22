@@ -10,6 +10,8 @@ const fakes = vi.hoisted(() => {
     hls: [] as FakeHls[],
     dash: [] as FakeDash[],
     mpegts: [] as FakeMpegtsPlayer[],
+    /** dash.js waits for a test's streamInitialized, as for its manifest. */
+    dashWaits: false,
     /** loadSource calls, across every hls.js instance. */
     hlsLoads: 0,
     /** Whether LoggingControl.enableAll was last set to false. */
@@ -92,6 +94,7 @@ const fakes = vi.hoisted(() => {
       this.view = view;
       this.url = url;
       view.src = 'blob:http://localhost/9a2e';
+      if (!state.dashWaits) this.emit('streamInitialized', {});
     }
     destroy() {
       this.destroyed = true;
@@ -170,7 +173,7 @@ vi.mock('dashjs', () => ({
         return d;
       },
     }),
-    { events: { ERROR: 'error' } },
+    { events: { ERROR: 'error', STREAM_INITIALIZED: 'streamInitialized' } },
   ),
   Debug: { LOG_LEVEL_NONE: 0 },
 }));
@@ -224,6 +227,7 @@ beforeEach(() => {
   fakes.state.dash.length = 0;
   fakes.state.mpegts.length = 0;
   fakes.state.hlsLoads = 0;
+  fakes.state.dashWaits = false;
   fakes.state.logOff = false;
   fakes.state.applyConfig.length = 0;
   visibility = 'visible';
@@ -267,6 +271,40 @@ describe('Player', () => {
     expect(d.url).toBe(url);
     unmount();
     expect(d.destroyed).toBe(true);
+  });
+
+  it('dash.js is told to play only once it hears the video: a play it missed leaves it paused, and it never reads the manifest again', async () => {
+    withMse(true);
+    fakes.state.dashWaits = true;
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    render(<Player src={{ type: 'dash', url: 'http://h/x.mpd' }} needsToken={false} label="P" bar="live" />);
+    await waitFor(() => expect(fakes.state.dash).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(play).not.toHaveBeenCalled();
+    act(() => fakes.state.dash[0]?.emit('streamInitialized', {}));
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+  });
+
+  it('dash.js that fails before its manifest never plays, and one left before it is destroyed', async () => {
+    withMse(true);
+    fakes.state.dashWaits = true;
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    const ui = <Player src={{ type: 'dash', url: 'http://h/x.mpd' }} needsToken={false} label="P" bar="live" />;
+    const { unmount } = render(ui);
+    await waitFor(() => expect(fakes.state.dash).toHaveLength(1));
+    act(() => fakes.state.dash[0]?.emit('error', { error: { message: 'no manifest' } }));
+    expect(await screen.findByText('DASH playback failed: no manifest')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(play).not.toHaveBeenCalled();
+    unmount();
+    render(ui).unmount();
+    const second = render(ui);
+    await waitFor(() => expect(fakes.state.dash.length).toBeGreaterThan(1));
+    const last = fakes.state.dash.at(-1);
+    expect(last?.destroyed).toBe(false);
+    second.unmount();
+    expect(last?.destroyed).toBe(true);
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('player errors are redacted', async () => {

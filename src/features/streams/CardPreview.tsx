@@ -67,7 +67,7 @@ export function CardPreview({
       const start = engine === 'hls.js' ? startHls : engine === 'dash.js' ? startDash : startHttpTs;
       start(v, src.url, fail, ac.signal).then(
         (h) => {
-          if (ac.signal.aborted) {
+          if (ac.signal.aborted || gaveUp) {
             h.stop();
             return;
           }

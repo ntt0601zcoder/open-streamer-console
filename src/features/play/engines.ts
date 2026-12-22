@@ -177,6 +177,11 @@ export function dashFailure(e: DashErrorEvent): { message: string; retry: boolea
 /**
  * Plays url on video with dash.js; any error it reports stops the player
  * and calls fail, which may retry unless the server refused the stream.
+ *
+ * It resolves once dash.js has read its manifest, stopped or failed. Only
+ * from then does dash.js hear the video: told to play before, the video sends
+ * its play event to no one, and dash.js, which thinks it paused, never reads a
+ * live manifest again and runs dry after a few segments.
  */
 export async function startDash(
   video: HTMLVideoElement,
@@ -193,11 +198,18 @@ export async function startDash(
     streaming: { lastBitrateCachingInfo: { enabled: false }, lastMediaSettingsCachingInfo: { enabled: false } },
   });
   let done = false;
+  let settled = () => {};
+  const ready = new Promise<void>((resolve) => {
+    settled = resolve;
+  });
   const stop = () => {
     if (done) return;
     done = true;
     player.destroy();
+    settled();
   };
+  signal.addEventListener('abort', stop, { once: true });
+  player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => settled());
   player.on(dashjs.MediaPlayer.events.ERROR, (e: DashErrorEvent) => {
     if (done) return;
     stop();
@@ -205,6 +217,7 @@ export async function startDash(
     fail(message, retry, status);
   });
   player.initialize(video, url, true);
+  await ready;
   return {
     stop,
     playingDate: none,
