@@ -1,5 +1,6 @@
 import type { EditorView } from '@codemirror/view';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { LazyPart } from './LazyPart';
 
 export interface CodeEditorProps {
   /** The accessible name of the editing area. */
@@ -20,8 +21,8 @@ const Impl = lazy(() => import('./CodeEditorImpl'));
 /** A YAML or JSON editor on CodeMirror. Tab is not captured, so keyboard users can leave it. */
 export function CodeEditor(p: CodeEditorProps) {
   return (
-    <Suspense fallback={<p className="editor-loading">Loading the editor…</p>}>
+    <LazyPart what="The editor" loading="Loading the editor…">
       <Impl {...p} />
-    </Suspense>
+    </LazyPart>
   );
 }

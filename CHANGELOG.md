@@ -141,7 +141,8 @@ follow `vMAJOR.MINOR.PATCH`.
   that is recording, and shows placeholder rows (or cards) while it loads.
 - **A 404 page** for an unknown address, with **Go to the dashboard**.
 - **Reload on a page that fails to load**, as after a console upgrade under an
-  open tab, in place of a blank page.
+  open tab, in place of a blank page. When only the comparison or the text
+  editor inside an editor fails, it says so there and the draft stays.
 
 ### Changed
 

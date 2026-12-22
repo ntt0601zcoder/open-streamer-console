@@ -82,7 +82,8 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
 /** Whether the server checkout that holds fixtures has the playback policies, as scripts/e2e-local.sh tells a v2.0.1 server. */
 function hasPolicies(fixtures: string): boolean {
   const doc = resolve(fixtures, '../../internal/api/openapi.json');
-  if (!existsSync(doc)) throw new Error('e2e: the server checkout of OSC_E2E_FIXTURES has no internal/api/openapi.json');
+  if (!existsSync(doc))
+    throw new Error('e2e: the server checkout of OSC_E2E_FIXTURES has no internal/api/openapi.json');
   return readFileSync(doc, 'utf8').includes('"/api/v1/policies"');
 }
 
