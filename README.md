@@ -695,6 +695,9 @@ pushes to them, and in every run of `release.yml`, which calls it:
   version bump without its `CHANGELOG.md` section fails here.
 - `e2e`: the suite in standalone mode, against the server repo's `main`
   branch. The repository variable `OSV2_SERVER_REF` overrides that branch.
+- `transcoder` and `e2e-ladder`: the server's transcoder, built from the same
+  branch, and the ladder and codec tests with it, on CPU encoders. A skipped
+  test fails the job.
 - `e2e-older-server`: the `main` project against server v2.0.0, which the
   console must still work with.
 
@@ -811,7 +814,7 @@ still newer one takes the waiting one's place.
   seconds a release that must not be cut. When the commit already carries
   the version's tag, it answers `nothing to do`, and `ci` and `build` are
   skipped.
-- `ci` runs `ci.yml` (`verify`, `go`, `e2e` and `e2e-older-server`) on the merge commit.
+- `ci` runs `ci.yml` (`verify`, `go`, `transcoder` and every `e2e` job) on the merge commit.
 - `build` makes the six files and the notes with a read-only token, from the
   site `verify` built (`scripts/release/build.sh`).
 - `publish`, the one job that may write, checks again what can have changed
