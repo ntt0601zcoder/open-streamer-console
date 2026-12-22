@@ -22,9 +22,9 @@ import { Webhooks } from '../pages/Webhooks';
 /**
  * The route table (R-CN8, R-CN14): hash paths, the roles that may open
  * each, the page title and the page. `new` is a valid stream name and a
- * valid policy code, hence /new-stream and /new-policy. /login is outside the table: it is the one page with no
- * session. Anyone whose role a route does not list goes to their landing
- * page (RequireRole).
+ * valid policy code, hence /new-stream and /new-policy. /login is outside
+ * the table: it is the one page with no session. Anyone whose role a route
+ * does not list goes to their landing page (RequireRole).
  */
 export type Params = Record<string, string | undefined>;
 

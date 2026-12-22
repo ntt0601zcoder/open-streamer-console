@@ -31,8 +31,9 @@ const under = (base: string) => (p: string) => p === base || p.startsWith(`${bas
 /**
  * The main navigation (R-CN15 as amended 2026-12-14): Dashboard and
  * Streams, then the Live, Library and Admin groups. A stream's page and New
- * stream belong to Streams, a policy's and New policy to Policies. Admin › Users is the config editor's Users
- * panel, so Config is current only on its other panels.
+ * stream belong to Streams, a policy's and New policy to Policies. Admin ›
+ * Users is the config editor's Users panel, so Config is current only on
+ * its other panels.
  */
 export const NAV: readonly (NavLinkItem | NavGroup)[] = [
   { href: '/', label: 'Dashboard', icon: 'dashboard', here: exact('/') },

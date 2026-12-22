@@ -129,10 +129,10 @@ function base(name: string, kind: StreamRow['kind'], disabled: boolean, template
  * name that /streams no longer lists (deleted between them) is not.
  * note, when given, feeds each status to the shared input memory, whose
  * memo gives the row its failed inputs, its Exhausted label and when its
- * generation was first seen. recording
- * names the streams whose recording gets media. at is the read's time
- * (dataUpdatedAt), which sets each row's measuring; without it no row is
- * measuring (there is no default: a 0 would make every row measure).
+ * generation was first seen. recording names the streams whose recording
+ * gets media. at is the read's time (dataUpdatedAt), which sets each row's
+ * measuring; without it no row is measuring (there is no default: a 0
+ * would make every row measure).
  */
 export function buildRows(
   list: StreamList,
