@@ -48,9 +48,9 @@ with no `OSC_E2E_SERVER_URL` makes `globalSetup` start the harness itself, from
 the fixtures. That job has no transcoder, so the tests tagged `@ladder` skip
 there; the `e2e-ladder` job runs them and nothing else, with the server's
 transcoder (`OSC_E2E_TRANSCODER_BIN`, built by the `transcoder` job) on CPU
-encoders, and `OSC_E2E_NO_SKIP=1` fails it when a test skips. Only the tests
-tagged `@gpu` never run in CI: run them locally with `OSV2_TRANSCODER`, on a
-host with an NVIDIA GPU. The `e2e-older-server` job runs project `main`
+encoders, and `OSC_E2E_NO_SKIP=1` fails it when a test skips. Of these, only
+the tests tagged `@gpu` never run in CI: run them locally with
+`OSV2_TRANSCODER`, on a host with an NVIDIA GPU. The `e2e-older-server` job runs project `main`
 against server v2.0.0, where the specs that need v2.0.1 skip and
 `older-server.spec` runs. The server's console smoke test (Task 21) sets the env
 contract itself, in embedded mode.

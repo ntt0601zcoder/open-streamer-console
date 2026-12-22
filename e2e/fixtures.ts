@@ -338,8 +338,8 @@ export const test = base.extend<Fixtures>({
   ladderOnly: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright wants the fixtures destructured.
     async ({}, use, testInfo) => {
-      const missing = testInfo.tags.includes(LADDER) && maybe('OSC_E2E_LADDER_STREAM') === undefined;
-      testInfo.skip(missing, 'needs a transcoder (OSV2_TRANSCODER)');
+      const missing = ['OSC_E2E_LADDER_STREAM', 'OSC_E2E_HEVC_STREAM'].some((name) => maybe(name) === undefined);
+      testInfo.skip(testInfo.tags.includes(LADDER) && missing, 'needs a transcoder (OSV2_TRANSCODER)');
       await use(undefined);
     },
     { auto: true },

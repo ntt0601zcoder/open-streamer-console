@@ -144,7 +144,7 @@ export function npmNotices(textsDir = resolve(import.meta.dirname, 'src/assets/n
       _options: unknown,
       bundle: Record<string, { type: 'chunk'; moduleIds: string[] } | { type: 'asset'; originalFileNames: string[] }>,
     ) {
-      // An asset is a package's too: hls.js's worker is one.
+      // An asset can be a package's too: hls.js's worker, or a file a CSS url() names, which no chunk lists.
       const ids = Object.values(bundle).flatMap((f) =>
         f.type === 'chunk' ? f.moduleIds : f.originalFileNames.map((n) => resolve(root, n)),
       );

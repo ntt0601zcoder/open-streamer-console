@@ -30,12 +30,15 @@ function find(name, from, root) {
  * root: each module's own, their dependencies and installed peers, and what
  * a package's own bundle holds, which the source map beside it names:
  * hls.js, dash.js and mpegts.js ship as one file each, with their
- * dependencies inside, some of them never installed here. By name, with the
- * installed directory, or undefined without one.
+ * dependencies inside, some of them never installed here. Not the @types
+ * packages, which put no code in a bundle. By name, with the installed
+ * directory, or undefined without one.
  */
 export function bundledPackages(ids, root) {
   const found = new Map();
   const add = (name, dir) => {
+    // Types only, no code: an installed @types/react is a peer of some.
+    if (name.startsWith('@types/')) return;
     if (found.get(name) !== undefined || (found.has(name) && dir === undefined)) return;
     found.set(name, dir);
     const manifest = dir === undefined ? undefined : join(dir, 'package.json');
