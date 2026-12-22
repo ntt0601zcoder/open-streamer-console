@@ -192,7 +192,8 @@ What the server must hold, besides the variables:
   `deep-links` (carries 3, 5 and 7).
 - **Responsive** (`responsive.spec`): every main page at 375, 768, 1024,
   1200, 1440, 1920 and 2560 px has no sideways page scroll, no control off screen
-  outside a box that scrolls, and the main navigation within reach (behind
+  outside a box that scrolls, no target under 24 px (a link within a sentence
+  aside), and the main navigation within reach (behind
   the Navigation toggler below 768 px); the dialogs fit a 375 px screen.
   At each width a test makes its own Degraded stream with a 63-character
   name and seven long input URLs, checks the list, its page, the Kick
