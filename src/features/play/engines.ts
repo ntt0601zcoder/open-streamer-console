@@ -161,7 +161,11 @@ export async function startDash(
   const dashjs = await import('dashjs');
   if (signal.aborted) return stopped;
   const player = dashjs.MediaPlayer().create();
-  player.updateSettings({ debug: { logLevel: dashjs.Debug.LOG_LEVEL_NONE } });
+  player.updateSettings({
+    debug: { logLevel: dashjs.Debug.LOG_LEVEL_NONE },
+    // On by default, each keeps dashjs_* keys in localStorage; the console keeps osc.prefs alone.
+    streaming: { lastBitrateCachingInfo: { enabled: false }, lastMediaSettingsCachingInfo: { enabled: false } },
+  });
   let done = false;
   const stop = () => {
     if (done) return;

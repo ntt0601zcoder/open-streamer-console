@@ -295,8 +295,16 @@ async function watch(context: BrowserContext, scan: (where: string, text: string
   });
 }
 
-/** At the end: the URL, both storages, the whole document and every video's src, of every open page. */
-async function finalScan(context: BrowserContext, scan: (where: string, text: string) => void): Promise<void> {
+/**
+ * At the end: the URL, both storages, the whole document and every video's
+ * src, of every open page. The console keeps one localStorage key and no
+ * sessionStorage, and neither may a player's library keep more.
+ */
+async function finalScan(
+  context: BrowserContext,
+  scan: (where: string, text: string) => void,
+  problems: string[],
+): Promise<void> {
   for (const p of context.pages()) {
     if (p.isClosed()) continue;
     scan('the page URL', p.url());
@@ -312,7 +320,12 @@ async function finalScan(context: BrowserContext, scan: (where: string, text: st
         };
         let local = '';
         let session = '';
+        let keys: string[] = [];
         try {
+          keys = [
+            ...Object.keys(window.localStorage).filter((k) => k !== 'osc.prefs'),
+            ...Object.keys(window.sessionStorage).map((k) => `${k} (session)`),
+          ];
           local = dump(window.localStorage);
           session = dump(window.sessionStorage);
         } catch {
@@ -321,10 +334,11 @@ async function finalScan(context: BrowserContext, scan: (where: string, text: st
         const videos = [...document.querySelectorAll('video')]
           .map((v) => `${v.getAttribute('src') ?? ''} ${v.currentSrc}`)
           .join('\n');
-        return { local, session, html: document.documentElement.outerHTML, videos };
+        return { local, session, keys, html: document.documentElement.outerHTML, videos };
       })
       .catch(() => null);
     if (seen === null) continue;
+    for (const k of seen.keys) problems.push(`the browser storage holds the key ${k}, not osc.prefs alone`);
     scan('localStorage', seen.local);
     scan('sessionStorage', seen.session);
     scan('the document', seen.html);
@@ -376,7 +390,7 @@ export const test = base.extend<Fixtures>({
           planted = where;
         },
       });
-      await finalScan(context, scan);
+      await finalScan(context, scan, problems);
       const found = [...new Set(problems)];
       if (planted !== null) {
         const where = planted;

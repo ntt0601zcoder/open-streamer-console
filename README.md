@@ -282,11 +282,13 @@ One `localStorage` key, `osc.prefs`, with conveniences only:
 - up to 5 recently typed addresses (each removable from the picker);
 - the theme (System, Light or Dark), set in Settings or with the light/dark
   switch in the top bar;
-- the idle setting and the Autoplay previews setting.
+- the idle setting and the Autoplay previews setting;
+- the Streams page's view (list or grid).
 
 Never a password, a header value or a token. The console uses no
-`sessionStorage`, no IndexedDB and no cookies. CI checks this
-(`npm run check-forbidden`).
+`sessionStorage`, no IndexedDB and no cookies. CI checks this, in the
+source (`npm run check-forbidden`) and in the browser after every
+end-to-end test, players included.
 
 ## Sign out after inactivity
 
@@ -457,9 +459,10 @@ Tabler Icons copied into the source.
   window at any width, from 375 px to 2560 px, and the page never scrolls
   sideways: a table wider than its card scrolls inside the card (or leaves
   out its least useful columns), grids gain columns on very wide screens,
-  dialogs fit a phone, every target is at least 24 px, and a phone's primary
-  buttons are 44 px tall. `e2e/responsive.spec.ts` checks every page at 375,
-  768, 1024, 1200, 1440, 1920 and 2560 px.
+  dialogs fit a phone, every target is at least 24 px (a link within a
+  sentence is as tall as its line), and a phone's primary buttons are 44 px
+  tall. `e2e/responsive.spec.ts` checks every page at 375, 768, 1024, 1200,
+  1440, 1920 and 2560 px.
 - **Themes.** Light and dark. The theme follows the system
   (`prefers-color-scheme`) until the switch or Settings pins one.
 - **Status lamps.** Every state is a shape, a colour and a word, never

@@ -79,11 +79,16 @@ export async function tagOf(seen: Policy): Promise<string | undefined> {
   return r.etag;
 }
 
-/** The streams and templates a 409 policy_in_use names ("stream cam1", "template cams"), or null for any other error. */
-export function inUseOf(err: unknown): { streams: string[]; templates: string[] } | null {
+/**
+ * The streams and templates a 409 policy_in_use names ("stream cam1",
+ * "template cams"), or null for any other error. The server names at most
+ * 100, streams first, and counts the rest in a last line ("and 52 more").
+ */
+export function inUseOf(err: unknown): { streams: string[]; templates: string[]; more: number } | null {
   if (!(err instanceof ApiError) || err.code !== 'policy_in_use') return null;
   const named = (kind: string) => err.details.filter((d) => d.startsWith(kind)).map((d) => d.slice(kind.length));
-  return { streams: named('stream '), templates: named('template ') };
+  const more = Number(/^and (\d+) more$/.exec(err.details.at(-1) ?? '')?.[1] ?? 0);
+  return { streams: named('stream '), templates: named('template '), more };
 }
 
 /** The toast of each applied value of a save. */

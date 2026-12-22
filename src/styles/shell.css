@@ -268,7 +268,12 @@
   color: var(--tblr-primary);
 }
 
-/* The skip link sits on the primary colour at the very top: its ring goes inside it. */
+/* The skip link sits on the primary colour at the very top: its ring goes inside it,
+   and its text keeps its colour under the pointer (Tabler's a:hover would win). */
+.skip-link:hover {
+  color: var(--tblr-primary-fg);
+}
+
 .skip-link:focus-visible {
   outline-color: var(--tblr-primary-fg, #fff);
   outline-offset: -4px;
