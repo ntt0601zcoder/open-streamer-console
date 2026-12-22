@@ -69,12 +69,12 @@ test('the DVR tab plays a recorded range and seeks', async ({ page }) => {
   const num = async (attr: string) => Number(await slider.getAttribute(attr));
 
   // A click seek, a quarter of the way along. The harness's recording is
-  // young: wait until the bar spans 40 s, so a quarter lies past the first
-  // 8 s, where a seek on a recording that is still growing never lands (and
+  // young: wait until the bar spans 52 s, so a quarter lies past the first
+  // 12 s, where a seek on a recording that is still growing never lands (and
   // where the first play started).
   await expect
-    .poll(async () => (await num('aria-valuemax')) - (await num('aria-valuemin')), { timeout: 60_000 })
-    .toBeGreaterThanOrEqual(40);
+    .poll(async () => (await num('aria-valuemax')) - (await num('aria-valuemin')), { timeout: 75_000 })
+    .toBeGreaterThanOrEqual(52);
   const min = await num('aria-valuemin');
   const max = await num('aria-valuemax');
   const t = min + 0.25 * (max - min);
@@ -93,12 +93,12 @@ test('the DVR tab plays a recorded range and seeks', async ({ page }) => {
   await expect.poll(() => num('aria-valuenow'), { timeout: 3_500 }).toBeGreaterThanOrEqual(now1 + 1);
 
   // A key seek: three ArrowLeft presses, 30 s back (or the recording's start;
-  // 8 s past it while it records, as retention prunes that end).
+  // 12 s past it while it records, as retention prunes that end).
   await slider.focus();
   const v = await num('aria-valuenow');
   const m = await num('aria-valuemin');
   const expected = Math.max(v - 30, m);
-  const floored = Math.max(v - 30, m + 8);
+  const floored = Math.max(v - 30, m + 12);
   const gaps = await slider.locator('[data-kind="gap"]').count();
   const before = froms.length;
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');

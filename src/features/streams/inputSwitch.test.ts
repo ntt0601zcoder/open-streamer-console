@@ -229,8 +229,8 @@ describe('useInputSwitch', () => {
     st = withErrors([old], 1);
     await tick(0);
     const p = hook.result.current.sw.pending;
-    expect(p === null ? 0 : p.until - p.at).toBe(11_000);
-    await tick(10_000);
+    expect(p === null ? 0 : p.until - p.at).toBe(12_000);
+    await tick(11_000);
     expect(hook.result.current.sw.pending).not.toBeNull();
     st = withErrors([old, late], -1);
     await tick(2_000);

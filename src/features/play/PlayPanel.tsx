@@ -8,6 +8,7 @@ import { Card } from '../../ui/Card';
 import { CopyButton } from '../../ui/CopyButton';
 import { Icon, type IconName } from '../../ui/icons';
 import { Segmented } from '../../ui/Segmented';
+import { keyframeEvery, liveOf, segmentLength } from '../streams/config/segments';
 import { Thumbnail } from '../streams/Thumbnail';
 import { MintDialog, UrlTable } from '../tokens/MintDialog';
 import { detectSupport } from './choose';
@@ -177,6 +178,7 @@ export function PlayPanel({ name, resolved, status }: { name: string; resolved: 
               host={host}
               endpoints={endpoints}
               pageHttps={pageHttps}
+              segmentSec={segmentLength(liveOf(resolved.live).segment_sec, keyframeEvery(resolved.transcode))}
               policy={policy}
               resumeAt={dvrPlayhead.current}
               onPlayhead={(ms) => {

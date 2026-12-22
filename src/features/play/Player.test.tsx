@@ -29,6 +29,8 @@ const fakes = vi.hoisted(() => {
     levels: { height: number }[] = [];
     currentLevel = -1;
     autoLevelEnabled = true;
+    targetLatency: number | null = null;
+    liveSyncPosition: number | null = null;
     constructor(config: Record<string, unknown>) {
       this.config = config;
       state.hls.push(this);
@@ -62,6 +64,21 @@ const fakes = vi.hoisted(() => {
     view: HTMLMediaElement | null = null;
     url = '';
     destroyed = false;
+    /** The live delay, once the manifest is read. */
+    liveDelay = 0;
+    dynamic = true;
+    /** How often it was asked to go to its own live position. */
+    wentLive = 0;
+    isDynamic() {
+      if (this.view === null) throw new Error('not initialized');
+      return this.dynamic;
+    }
+    getTargetLiveDelay() {
+      return this.liveDelay;
+    }
+    seekToOriginalLive() {
+      this.wentLive++;
+    }
     updateSettings(s: unknown) {
       this.settings.push(s);
     }
@@ -574,33 +591,112 @@ describe('Player', () => {
     expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument();
   });
 
-  it('Go live shows only past 10 s behind, and jumps to the edge', async () => {
+  /** The live player of url playing at current of a source seekable to edge; at moves it and says whether Go live shows. */
+  async function livePlayer(type: 'hls' | 'dash' | 'httpts', url: string, edge = 300) {
     withMse(true);
-    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
-    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
+    render(<Player src={{ type, url }} needsToken={false} label="P" bar="live" />);
+    const made = { hls: fakes.state.hls, dash: fakes.state.dash, httpts: fakes.state.mpegts }[type];
+    await waitFor(() => expect(made).toHaveLength(1));
     const video = screen.getByLabelText('P') as HTMLVideoElement;
-    setProp(video, 'seekable', ranges([0, 100]));
-    setProp(video, 'currentTime', 80);
-    fireEvent(video, new Event('timeupdate'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Go live' }));
+    setProp(video, 'seekable', ranges([0, edge]));
+    // The engine is the player's once its start resolves.
+    await screen.findByRole('button', { name: 'Pause' });
+    const goLive = () => screen.queryByRole('button', { name: 'Go live' });
+    const at = (current: number) => {
+      setProp(video, 'currentTime', current);
+      fireEvent(video, new Event('timeupdate'));
+      return goLive() !== null;
+    };
+    return { video, at, goLive };
+  }
+
+  it.each([
+    // segment, hidden at (the most a healthy hls.js trails the edge), shown at
+    [2, 10, 10.5],
+    [4, 12, 16.5],
+    [6, 18, 24.5],
+    [10, 30, 40.5],
+  ])(
+    'hls.js, segments of %i s: no Go live where the player keeps itself, and past it Go live goes back there',
+    async (segment, healthy, behind) => {
+      const { video, at, goLive } = await livePlayer('hls', OPEN_URL);
+      const h = fakes.state.hls[0] as FakeHls;
+      h.targetLatency = 3 * segment;
+      h.liveSyncPosition = 300 - 3 * segment;
+      expect(at(300 - healthy)).toBe(false);
+      expect(at(300 - behind)).toBe(true);
+      fireEvent.click(goLive() as HTMLElement);
+      // Three segments of media are ahead of it, not one second.
+      expect(video.currentTime).toBe(300 - 3 * segment);
+      expect(goLive()).toBeNull();
+      expect(at(300 - 3 * segment)).toBe(false);
+    },
+  );
+
+  it('dash.js, segments of 10 s: the same, by its own live delay and its own seek', async () => {
+    const { video, at, goLive } = await livePlayer('dash', 'http://h:8080/live/cam1/cmaf/index.mpd');
+    const d = fakes.state.dash[0] as FakeDash;
+    // No manifest yet: nothing to go back to.
+    expect(at(100)).toBe(false);
+    d.liveDelay = 30;
+    expect(at(269)).toBe(false);
+    expect(at(259)).toBe(true);
+    fireEvent.click(goLive() as HTMLElement);
+    expect(d.wentLive).toBe(1);
+    expect(video.currentTime).toBe(259);
+    expect(goLive()).toBeNull();
+    d.dynamic = false;
+    expect(at(100)).toBe(false);
+  });
+
+  it('mpegts.js has no live position: past 10 s Go live plays the end of what it holds', async () => {
+    const { video, at, goLive } = await livePlayer('httpts', TS_URL, 100);
+    expect(at(80)).toBe(false);
+    setProp(video, 'buffered', ranges([0, 50], [60, 100]));
+    expect(at(90)).toBe(false);
+    expect(at(80)).toBe(true);
+    fireEvent.click(goLive() as HTMLElement);
     expect(video.currentTime).toBe(99);
-    setProp(video, 'currentTime', 95);
-    fireEvent(video, new Event('timeupdate'));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Go live' })).toBeNull());
+  });
+
+  it("a browser's own HLS player keeps the delay it started with, and Go live goes back to it", async () => {
+    withMse(false);
+    vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue('maybe');
+    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
+    const video = screen.getByLabelText('P') as HTMLVideoElement;
+    await screen.findByRole('button', { name: 'Pause' });
+    const at = (edge: number, current: number) => {
+      setProp(video, 'seekable', ranges([0, edge]));
+      setProp(video, 'currentTime', current);
+      fireEvent(video, new Event('timeupdate'));
+      return screen.queryByRole('button', { name: 'Go live' });
+    };
+    expect(at(60, 30)).toBeNull();
+    expect(at(70, 32)).toBeNull();
+    fireEvent.click(at(100, 50) as HTMLElement);
+    expect(video.currentTime).toBe(70);
+  });
+
+  it('no Go live before the engine knows its live position, nor once it has stopped', async () => {
+    const { at } = await livePlayer('hls', OPEN_URL);
+    const h = fakes.state.hls[0] as FakeHls;
+    expect(at(100)).toBe(false);
+    h.targetLatency = 6;
+    h.liveSyncPosition = 294;
+    expect(at(100)).toBe(true);
+    act(() => h.emit('hlsError', { fatal: true, type: 'networkError', details: 'levelLoadError' }));
+    expect(at(100)).toBe(false);
   });
 
   it('Go live is checked every 2 s as well', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    withMse(true);
-    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
-    await waitFor(() => expect(fakes.state.hls).toHaveLength(1));
-    const video = screen.getByLabelText('P') as HTMLVideoElement;
-    setProp(video, 'buffered', ranges([0, 100]));
+    const { video, goLive } = await livePlayer('hls', OPEN_URL, 100);
+    Object.assign(fakes.state.hls[0] as FakeHls, { targetLatency: 6, liveSyncPosition: 94 });
     setProp(video, 'currentTime', 60);
     act(() => {
       vi.advanceTimersByTime(2_000);
     });
-    expect(screen.getByRole('button', { name: 'Go live' })).toBeInTheDocument();
+    expect(goLive()).toBeInTheDocument();
   });
 
   it('onTime reports hls.playingDate when there is one, else startMs + currentTime', async () => {

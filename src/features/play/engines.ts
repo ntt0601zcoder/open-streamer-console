@@ -1,4 +1,5 @@
 import type Mpegts from 'mpegts.js';
+import { bufferEdge, liveEdge } from './live';
 
 /**
  * hls.js, dash.js and mpegts.js behind one shape (R-CN20). Each loads
@@ -20,18 +21,32 @@ export type Stop = () => void;
 export type Fail = (message: string, retry?: boolean, status?: number) => void;
 
 /**
+ * Where an engine plays a live source: how many seconds behind the live edge
+ * it keeps itself, and how to go back there. It never goes past the media
+ * that the source has: right at the edge there is nothing to play until the
+ * next segment comes.
+ */
+export interface LivePoint {
+  delay: number;
+  go(): void;
+}
+
+/**
  * A running engine: how to stop it, the wall-clock time it is playing
- * where its source says, and the height of the level it picks by itself
- * from a master with several (hls.js only), else null.
+ * where its source says, the height of the level it picks by itself from a
+ * master with several (hls.js only), else null, and its live point, null
+ * while it knows none (before its first playlist, a recording, once it has
+ * stopped).
  */
 export interface Handle {
   stop: Stop;
   playingDate(): Date | null;
   autoLevel(): number | null;
+  live(): LivePoint | null;
 }
 
 const none = () => null;
-const stopped: Handle = { stop: () => {}, playingDate: none, autoLevel: none };
+const stopped: Handle = { stop: () => {}, playingDate: none, autoLevel: none, live: none };
 
 /** Whether an HTTP status says the server refused: retrying can't help. */
 export const refused = (code: number | undefined): code is 401 | 403 => code === 401 || code === 403;
@@ -122,6 +137,17 @@ export async function startHls(video: HTMLVideoElement, url: string, fail: Fail,
       if (!hls.autoLevelEnabled || hls.levels.length < 2) return null;
       return hls.levels[hls.currentLevel]?.height ?? null;
     },
+    live: () => {
+      const delay = done ? null : hls.targetLatency;
+      const at = done ? null : hls.liveSyncPosition;
+      if (delay === null || at === null) return null;
+      return {
+        delay,
+        go: () => {
+          video.currentTime = at;
+        },
+      };
+    },
   };
 }
 
@@ -179,7 +205,17 @@ export async function startDash(
     fail(message, retry, status);
   });
   player.initialize(video, url, true);
-  return { stop, playingDate: none, autoLevel: none };
+  return {
+    stop,
+    playingDate: none,
+    autoLevel: none,
+    live: () => {
+      if (done || !player.isDynamic()) return null;
+      // 0 until the manifest is read.
+      const delay = player.getTargetLiveDelay();
+      return delay > 0 ? { delay, go: () => player.seekToOriginalLive() } : null;
+    },
+  };
 }
 
 /**
@@ -241,5 +277,59 @@ export async function startHttpTs(
   });
   player.attachMediaElement(video);
   player.load();
-  return { stop, playingDate: none, autoLevel: none };
+  return {
+    stop,
+    playingDate: none,
+    autoLevel: none,
+    // It asks for no segments: what it holds is all there is, and it plays to the end of that.
+    live: () => {
+      const at = done ? null : bufferEdge(video.buffered);
+      if (at === null) return null;
+      return {
+        delay: 0,
+        go: () => {
+          video.currentTime = at;
+        },
+      };
+    },
+  };
+}
+
+/**
+ * Plays url as the browser's own HLS player does, with no library. It says
+ * nothing of where it plays live, so its live point is the delay that it
+ * started with. fail is told of any error of video's.
+ */
+export function startNative(video: HTMLVideoElement, url: string, fail: () => void): Handle {
+  let delay: number | null = null;
+  const onTime = () => {
+    const edge = liveEdge(video);
+    if (edge === null) return;
+    delay = Math.max(0, edge - video.currentTime);
+    video.removeEventListener('timeupdate', onTime);
+  };
+  video.addEventListener('timeupdate', onTime);
+  video.addEventListener('error', fail);
+  video.src = url;
+  return {
+    stop: () => {
+      video.removeEventListener('timeupdate', onTime);
+      video.removeEventListener('error', fail);
+      video.removeAttribute('src');
+      video.load();
+    },
+    playingDate: none,
+    autoLevel: none,
+    live: () => {
+      const edge = liveEdge(video);
+      if (delay === null || edge === null) return null;
+      const at = edge - delay;
+      return {
+        delay,
+        go: () => {
+          video.currentTime = at;
+        },
+      };
+    },
+  };
 }

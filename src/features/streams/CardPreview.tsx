@@ -1,11 +1,9 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import { chooseEngine, detectSupport, type PlayType } from '../play/choose';
-import { type Fail, type Handle, startDash, startHls, startHttpTs } from '../play/engines';
+import { type Fail, type Handle, startDash, startHls, startHttpTs, startNative } from '../play/engines';
 
 /** Where the preview is: waiting for its first picture, playing, or given up. */
 type Phase = 'connecting' | 'playing' | 'failed';
-
-const none = () => null;
 
 /**
  * A grid card's live preview: a muted <video> with no controls over the
@@ -63,18 +61,7 @@ export function CardPreview({
     };
     const engine = chooseEngine({ type: src.type, needsToken: false, ...detectSupport() });
     if (engine === 'native') {
-      const onError = () => fail('');
-      v.addEventListener('error', onError);
-      v.src = src.url;
-      handle = {
-        stop: () => {
-          v.removeEventListener('error', onError);
-          v.removeAttribute('src');
-          v.load();
-        },
-        playingDate: none,
-        autoLevel: none,
-      };
+      handle = startNative(v, src.url, () => fail(''));
       play();
     } else if (engine !== 'none') {
       const start = engine === 'hls.js' ? startHls : engine === 'dash.js' ? startDash : startHttpTs;

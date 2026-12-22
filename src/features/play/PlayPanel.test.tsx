@@ -916,13 +916,27 @@ describe('PlayPanel: the DVR tab', () => {
     await key('Home');
     expect(dvrEngines()).toHaveLength(made + 1);
     const home = lastUrl();
-    // Home on a recording lands 8 s in: retention prunes its oldest end.
-    expect(fromOf(home)).toBe((n - 2 * HOUR + 8000) / 1000);
+    // Home on a recording lands 12 s in: retention prunes its oldest end.
+    expect(fromOf(home)).toBe((n - 2 * HOUR + 12_000) / 1000);
     (hold as unknown as (r: Response) => void)(json(200, rec(n + 30_000, 2 * HOUR, true)));
     await flush();
     await flush();
     expect(dvrEngines()).toHaveLength(made + 1);
     expect(lastUrl()).toBe(home);
+  });
+
+  it('Home on a recording of longer segments lands further in: past the first one, which is pruned next', async () => {
+    await signInAs('viewer', undefined, { endpoints: ENDPOINTS });
+    const n = NOW - 60_000;
+    serveDvr(() => rec(n, 2 * HOUR, true));
+    // Key frames every 3 s: segments of 9 s and not 8.
+    const transcode = { renditions: [{ label: 'hd', height: 720 }], video: { keyframe_interval_sec: 3 } };
+    renderUi(
+      <PlayPanel name="cam1" resolved={{ ...dvrStream(), live: { segment_sec: 8 }, transcode }} status={status()} />,
+    );
+    await chooseDvr();
+    await key('Home');
+    expect(fromOf(lastUrl())).toBe((n - 2 * HOUR + 19_000) / 1000);
   });
 
   it('a new /dvr read or the next minute does not restart the engine', async () => {

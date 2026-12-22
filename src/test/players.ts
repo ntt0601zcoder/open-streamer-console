@@ -74,6 +74,8 @@ class FakeHls implements FakeEngine {
   levels: { height: number }[] = [];
   currentLevel = -1;
   autoLevelEnabled = true;
+  targetLatency: number | null = null;
+  liveSyncPosition: number | null = null;
   handlers = new Handlers();
   constructor() {
     engines.push(this);
@@ -120,6 +122,13 @@ class FakeDash implements FakeEngine {
     });
   }
   updateSettings() {}
+  isDynamic() {
+    return true;
+  }
+  getTargetLiveDelay() {
+    return 0;
+  }
+  seekToOriginalLive() {}
   on(event: string, h: Listener) {
     this.handlers.on(event, h);
   }

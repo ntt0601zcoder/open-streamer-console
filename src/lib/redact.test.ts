@@ -165,7 +165,7 @@ describe('redactText', () => {
   });
 });
 
-/** The server's redact.NetworkScheme, listed again: a drift from it fails here. */
+/** The server's redact.NetworkScheme, copied from internal/redact/redact.go of v2.0.1. */
 const NETWORK_SCHEMES_SERVER = [
   'rtmp',
   'rtmps',

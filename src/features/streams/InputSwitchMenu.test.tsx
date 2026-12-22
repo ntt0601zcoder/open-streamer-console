@@ -184,8 +184,8 @@ describe('InputSwitchMenu', () => {
     await settleFetches();
     fireEvent.click(screen.getByRole('button', { name: /^Input 2 / }));
     await settleFetches();
-    await act(() => vi.advanceTimersByTimeAsync(11_000 + SETTLE_GRACE_MS + 50));
-    expect(texts().at(-1)).toBe("Input 2 didn't take over within 11 s. The stream stayed on input 1.");
+    await act(() => vi.advanceTimersByTimeAsync(12_000 + SETTLE_GRACE_MS + 50));
+    expect(texts().at(-1)).toBe("Input 2 didn't take over within 12 s. The stream stayed on input 1.");
   });
 
   it('the compact menu chosen before its read answers ends as not yet', async () => {

@@ -17,7 +17,8 @@ follow `vMAJOR.MINOR.PATCH`.
   or the keys to seek, the wall-clock time, and the time under the mouse.
   At the end of what was asked it goes on when more is recorded, and
   otherwise says it caught up, with **Go live**. A seek on a stream still
-  recording never lands in the 8 s retention is about to prune. A
+  recording never lands in the first seconds, which retention is about to
+  prune (10 s and a segment). A
   protected stream's DVR tab reuses the preview's token. Without HLS on,
   or without an HTTP listener, the tab says why.
 - **The player recovers by itself.** It says **Connecting…** until the
@@ -214,7 +215,7 @@ follow `vMAJOR.MINOR.PATCH`.
   and the external protocols), with the URL playing now and Copy below the
   player and every play URL folded under it. Live tabs have a **Live**
   badge and no seek bar, with **Go live** when the picture has fallen
-  behind. A protected stream mints its 15-minute token only when an editor
+  behind where the player keeps itself, whatever the length of the segments. A protected stream mints its 15-minute token only when an editor
   clicks **Play preview (mints a 15-min token)**, and reuses it for every
   protocol and DVR seek in the same visit; a viewer is told it needs a
   play token.
