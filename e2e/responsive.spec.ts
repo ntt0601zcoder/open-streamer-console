@@ -415,6 +415,7 @@ test.describe('375 px dialogs', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(375);
       expect(box.height).toBeLessThanOrEqual(812);
       expect(await offscreen(page), 'controls off screen').toEqual([]);
+      expect(await smallTargets(page), 'targets under 24 px').toEqual([]);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
     });

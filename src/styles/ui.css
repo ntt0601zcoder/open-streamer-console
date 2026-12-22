@@ -192,6 +192,11 @@ fieldset {
   margin-top: 0.25rem;
 }
 
+/* A switch's label is its target: Tabler's is 20 px tall. */
+.form-switch {
+  padding-block: 0.125rem;
+}
+
 /* .radio and .check: Tabler's .form-check, on the console's label-around markup. */
 .radio,
 .check {

@@ -189,6 +189,8 @@
 }
 
 .media-used a {
+  /* Inline, so that its comma never starts a line; its padding still makes the target. */
+  display: inline;
   overflow-wrap: normal;
   word-break: normal;
 }
