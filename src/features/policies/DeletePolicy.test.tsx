@@ -134,6 +134,25 @@ describe('DeletePolicy', () => {
     expect(await screen.findByText('Deleted policy geo-vn.')).toBeInTheDocument();
   });
 
+  it('a 422 names what is wrong outside the policy, redacted, and links to Config', async () => {
+    const line = 'templates[0] (cams).outputs.hls: want true or false, token=abc123';
+    const { user, srv, dlg, onDone } = await pressed(
+      refusal(422, 'invalid_config', 'the config is invalid', [line, 'streams[2] (cam9) was left out']),
+    );
+    const alert = await within(dlg()).findByRole('alert');
+    expect(alert).toHaveTextContent('templates[0] (cams).outputs.hls: want true or false, token=xxxxx');
+    expect(dlg()).toHaveTextContent(
+      'The config has errors outside this policy. Fix them in Config, then delete again.',
+    );
+    const link = within(dlg()).getByRole('link', { name: 'Config' });
+    expect(link).toHaveAttribute('href', '/config');
+    expect(onDone).not.toHaveBeenCalled();
+    // Mended elsewhere meanwhile: Delete tries again.
+    srv.deleteAnswer = null;
+    await user.click(within(dlg()).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Deleted policy geo-vn.')).toBeInTheDocument();
+  });
+
   it('cancelled while the server works, the delete still toasts but takes nobody away', async () => {
     const user = userEvent.setup();
     await signInAs('editor');

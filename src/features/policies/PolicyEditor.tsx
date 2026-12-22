@@ -298,8 +298,7 @@ function Summary({ m, ref }: { m: PolicyEdit; ref: Ref<HTMLDivElement> }) {
       </ul>
       {m.elsewhere && (
         <p className="mt-2 mb-0">
-          The config has entries the server left out at its last load. Fix them in <Link href="/config">Config</Link>,
-          then save again.
+          The config has errors outside this policy. Fix them in <Link href="/config">Config</Link>, then save again.
         </p>
       )}
     </div>

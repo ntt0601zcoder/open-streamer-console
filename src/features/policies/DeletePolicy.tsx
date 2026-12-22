@@ -10,6 +10,7 @@ import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatCount } from '../../ui/format';
 import { useToast } from '../../ui/Toasts';
 import { deletePolicy, forgetPolicy, inUseOf, refreshPolicy, tagOf } from './actions';
+import { placePolicyErrors } from './check';
 
 const LIST = '/policies';
 
@@ -19,7 +20,8 @@ const LIST = '/policies';
  * none, so there the policy is read first and must still be what its row
  * showed (tagOf). A refusal stays in the dialog: who still names the
  * policy, with links (the policy's page has them all when the server cut
- * its list), or that it changed, with Read again.
+ * its list), that it changed, with Read again, or what else is wrong in the
+ * config (a 422), with the way to Config.
  */
 export function DeletePolicy({ policy, etag, onDone }: { policy: Policy; etag?: string; onDone(): void }) {
   const { code } = policy;
@@ -97,6 +99,8 @@ export function DeletePolicy({ policy, etag, onDone }: { policy: Policy; etag?: 
       : error instanceof ApiError && error.code === 'config_changed'
         ? 'The config changed on the server: read the policy again, then delete.'
         : null;
+  const elsewhere =
+    error instanceof ApiError && error.status === 422 && placePolicyErrors(error.details, code).elsewhere;
   return (
     <ConfirmDialog
       open
@@ -116,6 +120,11 @@ export function DeletePolicy({ policy, etag, onDone }: { policy: Policy; etag?: 
     >
       {stale === null && <p>This cannot be undone. A stream or template that names it must stop naming it first.</p>}
       {error !== null && <ErrorBanner error={stale ?? error} />}
+      {elsewhere && (
+        <p>
+          The config has errors outside this policy. Fix them in <Link href="/config">Config</Link>, then delete again.
+        </p>
+      )}
     </ConfirmDialog>
   );
 }
