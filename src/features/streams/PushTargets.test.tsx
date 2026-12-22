@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StatusPush } from '../../api/contract';
 import type { Stream } from '../../api/queries';
+import { useStream } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { json } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { fakeServer } from '../../test/streamServer';
 import { statsStatus } from '../../test/v201';
+import { matchPushes } from './config/values';
 import { PushTargets } from './PushTargets';
 
 afterEach(() => signOut('user'));
@@ -40,6 +42,11 @@ const pushes = [
 const items = () => [...screen.getByRole('list', { name: 'Push destinations' }).children] as HTMLElement[];
 const at = (i: number) => within(items()[i] as HTMLElement);
 const sw = (name: string) => screen.getByRole('checkbox', { name });
+
+/** An active read of cam1's record, so a refresh shows as a new GET. */
+function Reader() {
+  return <p>{useStream('cam1').data === undefined ? 'reading' : 'read'}</p>;
+}
 
 describe('PushTargets', () => {
   it('each target with its name, state, counts and last error, redacted; one switched off is no failure', async () => {
@@ -84,6 +91,54 @@ describe('PushTargets', () => {
     ]);
     rerender(ui(statsStatus('cam1')));
     expect(items().map((i) => i.querySelector('.push-state')?.textContent)).toEqual(Array(3).fill('not running'));
+  });
+
+  it('renamed before the status caught up, a target takes the entry that is left, as the configuration card has it', async () => {
+    await signInAs('viewer');
+    const two: Stream = { name: 'cam1', outputs: { push: [{ url: YT, name: 'new' }, { url: YT }] } };
+    const st = statsStatus('cam1', {
+      pushes: [live({ state: 'connecting' }), live({ name: 'old', state: 'publishing' })],
+    });
+    renderUi(<PushTargets name="cam1" raw={two} resolved={two} etag='"e1"' status={st} />);
+    const shown = items().map((i) => i.querySelector('.push-state')?.textContent?.split(' ')[0]);
+    expect(shown).toEqual(['publishing', 'connecting']);
+    const card = matchPushes(two.outputs?.push ?? [], st.pushes ?? []);
+    expect(card.map((r) => r.live?.state)).toEqual(shown);
+  });
+
+  it('the record says whether one is on: switched on, with a status that still says disabled, it is not running', async () => {
+    await signInAs('viewer');
+    const on: Stream = { name: 'cam1', outputs: { push: [{ url: YT }] } };
+    const st = statsStatus('cam1', { pushes: [live({ state: 'disabled', connects: 0 })] });
+    renderUi(<PushTargets name="cam1" raw={on} resolved={on} etag='"e1"' status={st} />);
+    expect(items()[0]?.querySelector('.push-state')).toHaveTextContent(/^not running$/);
+    expect(items()[0]).not.toHaveAttribute('data-off');
+  });
+
+  it.each([
+    [412, 'precondition_failed'],
+    [409, 'config_changed'],
+  ])('a refusal over a change made elsewhere (%i %s) reads the record again', async (code, name) => {
+    await signInAs('editor');
+    const srv = fakeServer({
+      raw: RAW,
+      resolved: RAW,
+      putAnswers: [json(code, { error: { code: name, message: 'changed' } })],
+    });
+    renderUi(
+      <>
+        <Reader />
+        <PushTargets name="cam1" raw={RAW} resolved={RAW} etag='"e1"' status={statsStatus('cam1', { pushes })} />
+      </>,
+    );
+    await screen.findByText('read');
+    const reads = () => srv.calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/streams/cam1').length;
+    expect(reads()).toBe(1);
+    const u = userEvent.setup();
+    await u.click(sw('YouTube'));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Switch off' }));
+    await waitFor(() => expect(reads()).toBe(2));
+    expect(srv.puts).toHaveLength(1);
   });
 
   it('an editor switches one off after a question: only its disabled changes, with If-Match', async () => {

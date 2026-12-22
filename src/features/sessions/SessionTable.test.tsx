@@ -226,6 +226,19 @@ describe('SessionTable', () => {
       expect(screen.getByRole('dialog')).toHaveTextContent('CountryGermany');
     });
 
+    it('a country that comes with a later read shows', async () => {
+      await signInAs('viewer');
+      let first = rec({ bytes: 1 });
+      const other = LIST.sessions[1];
+      mockFetch(() => json(200, { sessions: [first, other], total: 2 }));
+      const { client } = renderUi(<SessionTable />, { path: '/sessions' });
+      await screen.findByRole('table', { name: 'Sessions' });
+      expect(shown()).toEqual(['Unknown', 'Germany']);
+      first = { ...first, country: 'VN' };
+      await act(() => client.invalidateQueries());
+      await waitFor(() => expect(shown()).toEqual(['Vietnam', 'Germany']));
+    });
+
     it('without a country in the list there is no column and no filter', async () => {
       await signInAs('viewer');
       mockFetch(() => json(200, { sessions: [rec()], total: 1 }));

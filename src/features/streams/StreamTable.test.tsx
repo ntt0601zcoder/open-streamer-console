@@ -385,6 +385,17 @@ describe('StreamTable', () => {
       expect(within(inputCell('cam3')).queryByRole('button', { name: 'Switch input of cam3' })).toBeNull();
     });
 
+    it("the menu says Failed of an idle input where the row's dots do", async () => {
+      await signInAs('editor');
+      mockFetch(() => json(200, { name: 'cam3' }));
+      const idle = { input_stats: [inputStat(0, { state: 'active' }), inputStat(1, { state: 'idle' })] };
+      const rows = switchRows(idle).map((r) => (r.name === 'cam3' ? { ...r, failed: [1] } : r));
+      renderUi(<StreamTable rows={rows} statusAt={Date.now()} />);
+      expect(inputCell('cam3').querySelectorAll('[data-failed]')).toHaveLength(1);
+      await userEvent.click(within(inputCell('cam3')).getByRole('button', { name: 'Switch input of cam3' }));
+      expect(await screen.findByRole('button', { name: 'Input 2 Failed' })).toBeInTheDocument();
+    });
+
     it('only the row with a pending switch gets the read time', async () => {
       const user = userEvent.setup();
       await signInAs('editor');
@@ -619,6 +630,15 @@ describe('StreamTable', () => {
       expect(names()).toEqual(['cam1', 'cam2']);
       // The tags are a filter, not a step: Back leaves the page.
       expect(history).toHaveLength(1);
+    });
+
+    it('a ticked tag announces the count politely', async () => {
+      await signInAs('viewer');
+      renderUi(<StreamTable rows={TITLED} />);
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: 'Tags' }));
+      await u.click(box(/^HD/));
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('2 of 4 streams'));
     });
 
     it('an address opens the list filtered; a tag that no stream has can be cleared', async () => {

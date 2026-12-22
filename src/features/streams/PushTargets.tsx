@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type JSX, useId, useState } from 'react';
 import { ApiError } from '../../api/client';
-import type { Push, StatusPush } from '../../api/contract';
 import type { Status, Stream } from '../../api/queries';
 import { useCan } from '../../app/useCan';
 import { redactText, redactUrl } from '../../lib/redact';
@@ -9,27 +8,9 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { useToast } from '../../ui/Toasts';
 import { refreshStream, saveStream } from './actions';
+import { matchPushes } from './config/values';
 import { clone, seedUnit, stopInheritingText, unitValue } from './inherit';
 import { pushCounts, pushName } from './PushStates';
-
-/**
- * Each target's entry of the status, or undefined. An entry is a target's
- * when it shows the same URL; among those shown alike, the one of its name,
- * and then the first that is left, since both lists have one order.
- */
-function liveOf(targets: readonly Push[], entries: readonly StatusPush[]): (StatusPush | undefined)[] {
-  const free = [...entries];
-  const named = targets.map((t) => (t.name ?? '') !== '');
-  const out: (StatusPush | undefined)[] = targets.map(() => undefined);
-  const take = (i: number, alike: (e: StatusPush, t: Push) => boolean) => {
-    const t = targets[i] as Push;
-    const at = free.findIndex((e) => e.target === redactUrl(t.url) && alike(e, t));
-    if (at >= 0) out[i] = free.splice(at, 1)[0];
-  };
-  for (const i of targets.keys()) if (named[i]) take(i, (e, t) => e.name === t.name);
-  for (const i of targets.keys()) if (out[i] === undefined) take(i, () => true);
-  return out;
-}
 
 /** What the open question is about: the record as it was then, so a change made meanwhile is met by its ETag. */
 interface Asked {
@@ -86,7 +67,7 @@ export function PushTargets({
   // The record's own list when it writes one: the resolved read may be older than the record's.
   const targets = (raw === undefined || inherits(raw) ? resolved : raw).outputs?.push ?? [];
   if (targets.length === 0) return null;
-  const live = liveOf(targets, status?.pushes ?? []);
+  const live = matchPushes(targets, status?.pushes ?? []);
 
   const close = () => {
     setAsked(null);
@@ -123,7 +104,7 @@ export function PushTargets({
           const label = pushName(t.name, i);
           const url = redactUrl(t.url);
           const off = t.disabled === true;
-          const entry = live[i];
+          const entry = live[i]?.live;
           // The status may still be a read from before the switch: the record says whether it is on.
           const state = off
             ? pushCounts({ state: 'disabled' })
