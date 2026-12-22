@@ -400,7 +400,9 @@ How edits are saved:
   form has no field for. The form names them at its top, leaves them as they
   are and sends them back with a save, each with the input, push, rendition or
   unit it belongs to. **Advanced (JSON)** shows and changes them, and the
-  review says which of them a save changes or removes.
+  review says which of them a save changes or removes. The same goes for a
+  playback policy, whose page and form name such settings: **Config** shows
+  and changes them.
 - Passwords set in the users panel are hashed in the browser (PBKDF2-SHA-256,
   600000 iterations). Only the hash goes into the config.
 

@@ -56,7 +56,9 @@ follow `vMAJOR.MINOR.PATCH`.
 - **Playback policies** (Open Streamer v2.0.1), under Admin: the list, a
   policy's page with its rules, who names it and its refusals by reason, and
   an editor with the same Save, review and diff as a stream's. A policy in use
-  cannot be deleted, and the dialog lists who uses it.
+  cannot be deleted, and the dialog lists who uses it. A setting that only a
+  newer server knows is named on its page and in the editor, kept as it is
+  and sent back by a save.
 - **Titles and tags** (Open Streamer v2.0.1). The list, the grid and the
   stream page show a stream's title with its name beside it; the search finds
   both, the tags too, with or without accents. **Tags** filters the list by

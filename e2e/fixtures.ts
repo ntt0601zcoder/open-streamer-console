@@ -609,9 +609,9 @@ export const LONG_POLICY = {
 
 /**
  * Serves the policy routes as a v2.0.1 server would, holding LONG_POLICY
- * alone: the list, the policy with an ETag, its status, and each DELETE
- * refused with the next of refusals (the last one again after them).
- * Nothing reaches the server.
+ * alone, with one rule that only a newer server knows: the list, the policy
+ * with an ETag, its status, and each DELETE refused with the next of
+ * refusals (the last one again after them). Nothing reaches the server.
  */
 export async function servePolicies(
   page: Page,
@@ -626,6 +626,8 @@ export async function servePolicies(
     require_token: true,
     deny_user_agents: ['Player'.padEnd(256, 'withnospace')],
     allow_countries: ['vn', 'th', 'la', 'kh', 'mm'],
+    // What only a server newer than this console knows.
+    zz_a_rule_that_only_a_newer_server_than_this_console_knows: ['x'],
   };
   const refused = Object.fromEntries(
     [

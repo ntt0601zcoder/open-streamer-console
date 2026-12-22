@@ -9,7 +9,7 @@ import { dropRescue, leaveNow, peekRescue, useLeaveGuard } from '../../app/leave
 import { useAnnounce, useToast } from '../../ui/Toasts';
 import { APPLIED_TEXT, policyPath, putPolicy } from './actions';
 import { checkPolicy, placePolicyErrors } from './check';
-import { EMPTY_DRAFT, fromPolicy, type PolicyDraft, toPolicy } from './draft';
+import { EMPTY_DRAFT, fromPolicy, type PolicyDraft, toPolicy, withUnknownOf } from './draft';
 
 /** An edit: its draft, and the policy and ETag it was begun on. base is null for a new policy. */
 interface Edit {
@@ -304,8 +304,10 @@ export function usePolicyEdit(stored: Versioned<Policy> | null): PolicyEdit {
     },
     overwrite: () =>
       void settle(async (fresh) => {
-        setEdit({ base: fresh.data, etag: fresh.etag, draft });
-        await send(toPolicy(draft), fresh.etag);
+        // The form cannot have changed what it does not know: that stays as it is stored now.
+        const mine = withUnknownOf(draft, fresh.data);
+        setEdit({ base: fresh.data, etag: fresh.etag, draft: mine });
+        await send(toPolicy(mine), fresh.etag);
       }),
     loadTheirs: () =>
       void settle(() => {

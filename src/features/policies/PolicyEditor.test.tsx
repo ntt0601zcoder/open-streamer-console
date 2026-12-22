@@ -311,6 +311,52 @@ describe('PolicyEditor', () => {
     expect(puts(srv)[0]?.body).toEqual({ ...LOCKED, name: 'Mine' });
   });
 
+  describe('a setting that this console does not know', () => {
+    const NEWER = { ...GEO, zz_new: { max: 3 }, zz_more: true } as unknown as Policy;
+
+    it('is named at the top, kept by a save, and said so in the review', async () => {
+      const { srv } = await openEdit(NEWER);
+      expect(screen.getByText(/^This policy has settings that this console does not know: /)).toHaveTextContent(
+        'does not know: zz_new, zz_more. The form keeps them as they are, and a save sends them back.',
+      );
+      expect(screen.getByRole('link', { name: 'Open Config' })).toHaveAttribute(
+        'href',
+        expect.stringMatching(/\/config$/),
+      );
+      await press('Save');
+      expect(screen.getByText('Nothing to save.')).toBeInTheDocument();
+      type('Name', 'mine');
+      await press('Save');
+      expect(await review()).toHaveTextContent('zz_new, zz_more stay as they are: this console does not know them.');
+      await press('Confirm save');
+      expect(await screen.findByText('Saved policy geo-vn.')).toBeInTheDocument();
+      expect(puts(srv)[0]?.body).toEqual({ ...NEWER, name: 'mine' });
+    });
+
+    it('is not spoken of when there is none', async () => {
+      await openEdit();
+      type('Name', 'mine');
+      await press('Save');
+      expect(await review()).not.toHaveTextContent('does not know');
+      await press('Back to edit');
+      expect(screen.queryByText(/this console does not know/)).toBeNull();
+    });
+
+    it('is theirs after a 412, whichever version stays: no one changed it here', async () => {
+      const { srv } = await openEdit(NEWER, { putAnswers: [refusal(412, 'precondition_failed', 'changed')] });
+      type('Name', 'mine');
+      await press('Save');
+      await review();
+      const theirs = { ...GEO, name: 'theirs', zz_new: { max: 9 }, zz_third: 1 } as unknown as Policy;
+      srv.policies = [theirs];
+      srv.etag = '"p7"';
+      await press('Confirm save');
+      await userEvent.click(await screen.findByRole('button', { name: 'Overwrite with mine' }));
+      expect(await screen.findByText('Saved policy geo-vn.')).toBeInTheDocument();
+      expect(puts(srv)[1]?.body).toEqual({ ...theirs, name: 'mine' });
+    });
+  });
+
   describe('a 412 keeps the draft and offers Overwrite with mine or Load theirs', () => {
     const DIALOG = 'Someone saved policy geo-vn after you opened it.';
 
