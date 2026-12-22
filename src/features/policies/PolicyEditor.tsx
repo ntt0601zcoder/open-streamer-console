@@ -262,7 +262,11 @@ function focusControl(key: string) {
   el?.focus({ preventScroll: true });
 }
 
-/** What a refused Save, or a 422, left to fix, in the page's order; a line whose control is on the page focuses it. */
+/**
+ * What a refused Save, or a 422, left to fix, in the page's order; a line
+ * whose control is on the page focuses it, and lines about other entries
+ * of the config send to Config.
+ */
 function Summary({ m, ref }: { m: PolicyEdit; ref: Ref<HTMLDivElement> }) {
   const keys = Object.keys(LABELS).filter((k) => m.errors[k] !== undefined);
   const plain = [m.errors.size, ...m.unplaced].filter((t) => t !== undefined);
@@ -292,6 +296,12 @@ function Summary({ m, ref }: { m: PolicyEdit; ref: Ref<HTMLDivElement> }) {
           <li key={t}>{redactText(t)}</li>
         ))}
       </ul>
+      {m.elsewhere && (
+        <p className="mt-2 mb-0">
+          The config has entries the server left out at its last load. Fix them in <Link href="/config">Config</Link>,
+          then save again.
+        </p>
+      )}
     </div>
   );
 }
@@ -365,15 +375,6 @@ function Failure({ m }: { m: PolicyEdit }) {
           <p>The server reads the config file again and applies it, as the file says. Your draft here is kept.</p>
         </ConfirmDialog>
       </>
-    );
-  if (err.code === 'config_invalid_entries')
-    return (
-      <Alert>
-        <span>
-          The config has entries the server left out at its last load. Fix them in <Link href="/config">Config</Link>,
-          then save again.
-        </span>
-      </Alert>
     );
   if (err.status === 413) return <ErrorBanner error="The policy is too large for the server: shorten its lists." />;
   return <ErrorBanner error={err} />;
