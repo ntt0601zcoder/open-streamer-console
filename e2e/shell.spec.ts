@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { consoleUrl, expect, signIn, test } from './fixtures';
 
 /**
@@ -78,6 +79,21 @@ test('the skip link is hidden until focused, then shown at the top', async ({ pa
   expect(after.x + after.width).toBeLessThanOrEqual(vp.width);
   expect(after.y + after.height).toBeLessThanOrEqual(vp.height);
 });
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the skip link, focused and under the pointer, reads at AA (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const skip = page.getByRole('link', { name: 'Skip to content' });
+    await skip.focus();
+    await skip.hover();
+    await skip.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const { violations, passes } = await new AxeBuilder({ page })
+      .include('.skip-link')
+      .withRules(['color-contrast'])
+      .analyze();
+    expect(violations.flatMap((v) => v.nodes.map((n) => n.failureSummary))).toEqual([]);
+    expect(passes.length, 'axe measured the text').toBeGreaterThan(0);
+  });
 
 test("the user menu's listener line is a sentence, not upper-cased, with mono ports", async ({ page }) => {
   await page.getByRole('button', { name: /^User menu/ }).click();
