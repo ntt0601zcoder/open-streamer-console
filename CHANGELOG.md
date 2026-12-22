@@ -141,7 +141,8 @@ follow `vMAJOR.MINOR.PATCH`.
   that is recording, and shows placeholder rows (or cards) while it loads.
 - **A 404 page** for an unknown address, with **Go to the dashboard**.
 - **Reload on a page that fails to load**, as after a console upgrade under an
-  open tab, in place of a blank page.
+  open tab, in place of a blank page. When only the comparison or the text
+  editor inside an editor fails, it says so there and the draft stays.
 
 ### Changed
 
@@ -151,11 +152,11 @@ follow `vMAJOR.MINOR.PATCH`.
   switch that follows the system until you pick one; its second row groups
   the pages: Dashboard, Streams, **Live** (Sessions, Events, Metrics),
   **Library** (VOD, DVR, Assets) and **Admin** (Config, Users, Tokens,
-  Webhooks, Settings). Pages open with a page header, and content sits in
-  cards and compact card tables, in both themes. Buttons, forms, tables,
-  dialogs, tabs, alerts, toasts and status lamps (still a shape, a colour
-  and a word) follow Tabler. Settings opens from Admin or the user menu,
-  and Admin › Users opens the config editor's Users panel.
+  Policies, Webhooks, Settings). Pages open with a page header, and content
+  sits in cards and compact card tables, in both themes. Buttons, forms,
+  tables, dialogs, tabs, alerts, toasts and status lamps (still a shape, a
+  colour and a word) follow Tabler. Settings opens from Admin or the user
+  menu, and Admin › Users opens the config editor's Users panel.
 - **Full width and responsive.** The console fills the window on any
   screen, from a phone to 2560 px, and the page never scrolls sideways.
   Below 768 px the navigation folds behind a **Navigation** button, and
@@ -241,7 +242,6 @@ follow `vMAJOR.MINOR.PATCH`.
   sends it, and that what the server masks shows as xxxxx. Its Secrets
   help says how Open Streamer v2.0.1 masks and keeps users' password
   hashes, and that an older server shows them.
-
 - **HLS (TS) is not offered** when a rendition is H.265, or when all are
   AV1: HLS (fMP4) and DASH play those, where the browser decodes them.
 
@@ -251,6 +251,8 @@ follow `vMAJOR.MINOR.PATCH`.
   settings in `localStorage`: the console keeps `osc.prefs` alone.
 - **Long names.** A 64-character template name wraps in the stream page's
   header on a phone.
+- **Licence notices.** The site carries the licence of every npm package
+  bundled into it, in `licenses/THIRD-PARTY-NOTICES.txt`.
 
 ## v2.0.0 (2026-12-14)
 

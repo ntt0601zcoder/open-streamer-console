@@ -9,7 +9,7 @@ import { engines, lacking, resetEngines, running, stubMse } from '../../test/pla
 import { policyServer, refusal } from '../../test/policyServer';
 import { renderUi, signInAs } from '../../test/render';
 import { status } from '../../test/streams';
-import { inputStat, policy, policyStatus, renditionStat, statsStatus } from '../../test/v201';
+import { inputStat, policy, policyStatus, renditionStat, seenSince, statsStatus } from '../../test/v201';
 import { CAN_HOVER, REDUCED_MOTION, UNKNOWN_POLICIES } from './preview';
 import { RowThumb } from './RowThumb';
 import type { StreamRow } from './rows';
@@ -402,7 +402,7 @@ describe('StreamGrid', () => {
             ...(name === 'cam2' ? { input_stats: [inputStat(0, { state: 'active', bitrate_kbps: kbps })] } : {}),
           }),
         ),
-        undefined,
+        seenSince,
         undefined,
         Date.parse(SINCE) + ms,
       );

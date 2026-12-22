@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { type Doc, expect, go, maybe, need, type OtherEditor, test } from './fixtures';
+import { type Doc, expect, GPU, go, LADDER, type OtherEditor, streams, test } from './fixtures';
 
 /**
  * Rendition fields and their checks against a v2.0.1 server with a
@@ -7,7 +7,6 @@ import { type Doc, expect, go, maybe, need, type OtherEditor, test } from './fix
  * measures it): each test edits a copy of its own, which runs, and deletes
  * it.
  */
-test.skip(!maybe('OSC_E2E_LADDER_STREAM'), 'needs a transcoder (OSV2_TRANSCODER)');
 
 type Rung = Record<string, unknown> & { label: string };
 
@@ -25,7 +24,7 @@ const rungsOf = (d: Doc) => (d.transcode as { renditions: Rung[] }).renditions;
 
 /** Makes the copy and waits until it runs. */
 async function copyLadder(other: OtherEditor): Promise<void> {
-  const { data } = await other.get(`/api/v1/streams/${need('OSC_E2E_LADDER_STREAM')}`);
+  const { data } = await other.get(`/api/v1/streams/${streams.ladder()}`);
   const made = await other.request.put(path, {
     data: JSON.stringify({ ...data, name: COPY }),
     headers: { 'Content-Type': 'application/json' },
@@ -46,7 +45,7 @@ async function openRung(page: Page, index: number): Promise<{ card: Locator; run
 
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 
-test.describe('a copy of the ladder stream', () => {
+test.describe('a copy of the ladder stream', { tag: LADDER }, () => {
   test.beforeEach(({ otherEditor }) => copyLadder(otherEditor));
   test.afterEach(async ({ otherEditor }) => {
     await otherEditor.request.delete(path);
@@ -113,7 +112,7 @@ test.describe('a copy of the ladder stream', () => {
    * others: the only way to a cap is to ask such a GPU, so the copy does.
    * The contract's H.265 stream is encoded in software and never has one.
    */
-  test('bframes_capped shows as information when the GPU caps', async ({ page, otherEditor }) => {
+  test('bframes_capped shows as information when the GPU caps', { tag: GPU }, async ({ page, otherEditor }) => {
     test.setTimeout(150_000);
     const put = await otherEditor.update(path, (d) => ({
       ...d,

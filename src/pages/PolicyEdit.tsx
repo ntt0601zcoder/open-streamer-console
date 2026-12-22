@@ -4,7 +4,7 @@ import { PolicyEditHead } from '../features/policies/PolicyEditHead';
 // The editor loads lazily (R-CN14's budget): only a page that edits a policy fetches it.
 const PolicyEditor = lazy(() => import('../features/policies/PolicyEditor'));
 
-/** Editing a playback policy (#/policies/<code>/edit), or making one with no code (#/policies/new); editors only. */
+/** Editing a playback policy (#/policies/<code>/edit), or making one with no code (#/new-policy); editors only. */
 export function PolicyEdit({ code }: { code?: string }) {
   const at = code === undefined ? {} : { code };
   return (

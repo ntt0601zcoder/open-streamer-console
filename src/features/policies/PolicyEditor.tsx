@@ -33,7 +33,7 @@ const LABELS: Record<string, string> = {
 };
 
 /**
- * The policy editor (#/policies/new with no code, #/policies/<code>/edit):
+ * The policy editor (#/new-policy with no code, #/policies/<code>/edit):
  * v1's policy dialog as a page. A free draft, checks at Save, a review
  * with the diff, then the write (usePolicyEdit). The stored token secret
  * never reaches it: the server sends the mask, and a typed one shows in

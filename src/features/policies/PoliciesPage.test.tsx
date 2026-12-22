@@ -69,7 +69,7 @@ describe('PoliciesPage', () => {
     await signInAs('editor');
     policyServer({ policies: LIST });
     const { history } = open();
-    expect(screen.getByRole('link', { name: 'New policy' })).toHaveAttribute('href', '/policies/new');
+    expect(screen.getByRole('link', { name: 'New policy' })).toHaveAttribute('href', '/new-policy');
     await user.click(await screen.findByRole('button', { name: 'Actions for geo-vn' }));
     await user.click(screen.getByRole('link', { name: 'Edit' }));
     expect(history.at(-1)).toBe('/policies/geo-vn/edit');

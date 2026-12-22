@@ -6,6 +6,7 @@ import type { Policy } from '../../api/contract';
 import { signOut } from '../../api/session';
 import { navigateNow, useHashRoute } from '../../app/hashLocation';
 import { LeaveGuardHost } from '../../app/leaveGuard';
+import { matchPath } from '../../app/routes';
 import { MASK } from '../../lib/redact';
 import { mockFetch } from '../../test/http';
 import { noRoute, type PolicyServer, policyServer, refusal } from '../../test/policyServer';
@@ -50,7 +51,7 @@ async function openNew(o: Parameters<typeof policyServer>[0] = {}) {
       <PolicyEditor />
       <LeaveGuardHost />
     </>,
-    { path: '/policies/new' },
+    { path: '/new-policy' },
   );
   await screen.findByRole('textbox', { name: 'Code' });
   return { srv, ...ui };
@@ -203,6 +204,16 @@ describe('PolicyEditor', () => {
     expect(await screen.findByText('Created policy y.')).toBeInTheDocument();
     expect(puts(srv)).toEqual([{ method: 'PUT', path: '/api/v1/policies/y', ifMatch: null, body: { code: 'y' } }]);
     expect(history.at(-1)).toBe('/policies/y');
+  });
+
+  it('a policy named new goes to its own page, not back to this one', async () => {
+    const { history } = await openNew();
+    type('Code', 'new');
+    await press('Create policy');
+    await userEvent.click(within(await review('Review the new policy')).getByRole('button', { name: 'Create policy' }));
+    expect(await screen.findByText('Created policy new.')).toBeInTheDocument();
+    expect(history.at(-1)).toBe('/policies/new');
+    expect(matchPath('/policies/new')?.route.path).toBe('/policies/:code');
   });
 
   it('while Save checks the code, the fields take no input', async () => {

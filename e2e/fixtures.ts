@@ -53,13 +53,25 @@ export const streams = {
   events: () => need('OSC_E2E_EVENTS_STREAM'),
   config: () => need('OSC_E2E_CONFIG_STREAM'),
   runtime: () => maybe('OSC_E2E_RUNTIME_STREAM'),
-  // The v2.0.1 fixtures: undefined on an older server, and ladder and hevc without a transcoder too.
+  // The v2.0.1 fixtures: undefined on an older server.
   switch: () => maybe('OSC_E2E_SWITCH_STREAM'),
   policy: () => maybe('OSC_E2E_POLICY_STREAM'),
   reqtok: () => maybe('OSC_E2E_REQTOKEN_STREAM'),
-  ladder: () => maybe('OSC_E2E_LADDER_STREAM'),
-  hevc: () => maybe('OSC_E2E_HEVC_STREAM'),
+  // These need a transcoder too: only a test tagged LADDER may ask for one.
+  ladder: () => need('OSC_E2E_LADDER_STREAM'),
+  hevc: () => need('OSC_E2E_HEVC_STREAM'),
 };
+
+/**
+ * The tag of every test that needs a ladder stream. Such a test skips where
+ * the server has no transcoder, and CI's e2e-ladder job, which has one, runs
+ * the tests with this tag and no other. A test that asks for a ladder stream
+ * without the tag fails in CI's e2e job.
+ */
+export const LADDER = '@ladder';
+
+/** The tag, beside LADDER, of a test that needs an NVIDIA GPU: CI has none and leaves it out. */
+export const GPU = '@gpu';
 
 export interface Creds {
   user: string;
@@ -198,6 +210,7 @@ export interface NoLeak {
 
 interface Fixtures {
   who: Who;
+  ladderOnly: undefined;
   noleak: NoLeak;
   otherEditor: OtherEditor;
   /** Unauthenticated requests to the media listener, as a player (the kick test's viewer). */
@@ -335,6 +348,16 @@ async function finalScan(
 
 export const test = base.extend<Fixtures>({
   who: ['editor', { option: true }],
+
+  ladderOnly: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright wants the fixtures destructured.
+    async ({}, use, testInfo) => {
+      const missing = testInfo.tags.includes(LADDER) && maybe('OSC_E2E_LADDER_STREAM') === undefined;
+      testInfo.skip(missing, 'needs a transcoder (OSV2_TRANSCODER)');
+      await use(undefined);
+    },
+    { auto: true },
+  ],
 
   noleak: [
     async ({ context }, use) => {

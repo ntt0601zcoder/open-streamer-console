@@ -19,6 +19,7 @@ import { StateAction } from '../features/streams/StateAction';
 import { StreamEvents } from '../features/streams/StreamEvents';
 import { StreamGone } from '../features/streams/StreamGone';
 import { StreamSessions } from '../features/streams/StreamSessions';
+import { measuring } from '../features/streams/stats';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -43,6 +44,8 @@ interface LiveRead {
   at: number;
   failed: boolean;
   inputsFailed: readonly number[];
+  /** The generation is still measuring at this read (stats.ts). */
+  measuring: boolean;
   health: Health;
 }
 
@@ -71,6 +74,7 @@ export function StreamDetail({ name }: { name: string }) {
     at: status.dataUpdatedAt,
     failed: status.errorUpdatedAt > status.dataUpdatedAt,
     inputsFailed: failedOf(status.data, memo),
+    measuring: status.data !== undefined && measuring(status.data, status.dataUpdatedAt, memo?.generation),
     health: status.data === undefined ? NO_HEALTH : healthOf(status.data, memo),
   };
 
@@ -240,6 +244,7 @@ function Body({
             statusAt={live.at}
             statusFailed={live.failed}
             failed={live.inputsFailed}
+            measuring={live.measuring}
             resolved={resolved}
           />
         </div>

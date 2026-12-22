@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, go, maybe, need, streams, test } from './fixtures';
+import { expect, go, LADDER, maybe, need, streams, test } from './fixtures';
 
 /**
  * Live statistics of a v2.0.1 server (contract A), end to end: the stream
@@ -26,7 +26,7 @@ test('the stream page shows the ingest rate after it measures', async ({ page })
   const now = await nowCard(page, switchStream());
   const ingest = now.locator('.now-ingest .datagrid-item').filter({ hasText: /^Ingest/ });
   const figure = ingest.locator('.datagrid-content');
-  // A new generation reads Measuring… for its first 10 s; an amber dash or "0 kbit/s" is never its first word.
+  // Measuring… or a rate: never an amber dash or "0 kbit/s", at the read this line sees.
   await expect(figure).toHaveText(/^(Measuring…|(?!0 )\d+(\.\d+)? (k|M)bit\/s)$/);
   await expect(figure).toHaveText(RATE, { timeout: 20_000 });
 });
@@ -59,10 +59,8 @@ test("the list's Input cell and the grid card show the rate and FHD/HD/SD", asyn
   await expect(card.locator('.os-chip').filter({ hasText: quality })).toHaveCount(1);
 });
 
-test('a ladder stream lists its renditions with measured and target rates', async ({ page }) => {
+test('a ladder stream lists its renditions with measured and target rates', { tag: LADDER }, async ({ page }) => {
   const name = streams.ladder();
-  test.skip(name === undefined, 'needs a transcoder (OSV2_TRANSCODER)');
-  if (name === undefined) return;
   const now = await nowCard(page, name);
   await expect(now.getByText('running', { exact: true })).toBeVisible({ timeout: 60_000 });
 

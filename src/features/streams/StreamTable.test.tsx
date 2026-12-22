@@ -7,7 +7,7 @@ import { signOut } from '../../api/session';
 import { headerOf, json, mockFetch } from '../../test/http';
 import { renderUi, signInAs } from '../../test/render';
 import { status, streamList } from '../../test/streams';
-import { inputStat, renditionStat, statsStatus } from '../../test/v201';
+import { inputStat, renditionStat, seenSince, statsStatus } from '../../test/v201';
 import { formatDateTime } from '../../ui/format';
 import { InputDots } from './InputDots';
 import { buildRows, type StreamRow } from './rows';
@@ -264,7 +264,7 @@ describe('StreamTable', () => {
             ...(name === 'cam3' ? { input_stats: [inputStat(0, { state: 'active', bitrate_kbps: kbps })], ...o } : {}),
           }),
         ),
-        undefined,
+        seenSince,
         undefined,
         Date.parse(SINCE) + ms,
       );
@@ -290,7 +290,7 @@ describe('StreamTable', () => {
       expect(inputCell('cam3').querySelector('.input-rate--none')).toBeNull();
     });
 
-    it('Measuring… ends with the read that is 10 s past since', async () => {
+    it('Measuring… ends with the read that is 10 s past the first sight', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(Date.parse(SINCE) + 8_000);
       await signInAs('viewer');

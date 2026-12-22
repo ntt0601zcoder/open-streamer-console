@@ -9,7 +9,7 @@ import { loadEnvFile } from './e2e/envfile';
  * - npm run e2e:local starts the harness itself and passes the file as
  *   OSC_E2E_ENV_FILE;
  * - with OSC_E2E_MODE=standalone and no OSC_E2E_SERVER_URL (CI's e2e
- *   job), globalSetup starts the harness;
+ *   jobs), globalSetup starts the harness;
  * - otherwise (the server's console smoke test, Task 21) the variables are
  *   already set.
  *
@@ -39,7 +39,8 @@ export default defineConfig({
   retries: 0,
   timeout: 90_000,
   expect: { timeout: 10_000 },
-  reporter: [['list']],
+  // CI's e2e-ladder job: a skipped test fails the run.
+  reporter: process.env.OSC_E2E_NO_SKIP === '1' ? [['list'], ['./e2e/no-skip-reporter.ts']] : [['list']],
   globalSetup: './e2e/global-setup.ts',
   use: {
     trace: 'off',

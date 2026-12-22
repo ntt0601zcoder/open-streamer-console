@@ -7,6 +7,7 @@ import {
   type RenditionStat,
   type Status,
 } from '../api/contract';
+import { type InputMemo, noteStatus } from '../features/streams/health';
 import { EXPOSITION } from './metrics';
 import { status } from './streams';
 
@@ -14,6 +15,9 @@ import { status } from './streams';
  * Fixtures of server v2.0.1's documents (src/api/contract.ts).
  * status() of ./streams stays v2.0.0's shape: the older-server fixture.
  */
+
+/** buildRows' note for a console that saw each stream's generation begin (st.since), with the two clocks in step. */
+export const seenSince = (st: Status): InputMemo => noteStatus(undefined, st, Date.parse(st.since ?? ''));
 
 /** A track as a v2.0.1 server measures it: its bitrate_kbps is always there. */
 type MeasuredTrack = RenditionStat['tracks'][number];

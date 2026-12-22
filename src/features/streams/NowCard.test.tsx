@@ -205,7 +205,8 @@ describe('NowCard', () => {
       renderUi(
         <NowCard
           name="cam1"
-          status={at(0, ago(5_000))}
+          status={at(0)}
+          measuring
           statusAt={Date.now()}
           statusFailed={false}
           failed={[]}
@@ -221,7 +222,8 @@ describe('NowCard', () => {
       renderUi(
         <NowCard
           name="cam1"
-          status={at(4500, ago(5_000))}
+          status={at(4500)}
+          measuring
           statusAt={Date.now()}
           statusFailed={false}
           failed={[]}
@@ -310,10 +312,11 @@ describe('NowCard', () => {
 
     it('no in-and-out line at 0 while the generation is measuring', async () => {
       await signInAs('viewer');
-      const el = (kbps: number, out: number, since: string) => (
+      const el = (kbps: number, out: number, measuring: boolean) => (
         <NowCard
           name="cam1"
-          status={{ ...at(kbps, since), renditions: [renditionStat('720p', { bitrate_kbps: out })] }}
+          measuring={measuring}
+          status={{ ...at(kbps), renditions: [renditionStat('720p', { bitrate_kbps: out })] }}
           statusAt={Date.now()}
           statusFailed={false}
           failed={[]}
@@ -321,16 +324,16 @@ describe('NowCard', () => {
         />
       );
       const flow = () => card().querySelector('.media-flow')?.textContent ?? null;
-      const { rerender } = renderUi(el(0, 0, ago(5_000)));
+      const { rerender } = renderUi(el(0, 0, true));
       expect(ingest()).toHaveTextContent('Measuring…');
       expect(flow()).toBeNull();
       // One side is known before the other: still no 0 beside it.
-      rerender(el(4500, 0, ago(5_000)));
+      rerender(el(4500, 0, true));
       expect(flow()).toBeNull();
-      rerender(el(4500, 2400, ago(5_000)));
+      rerender(el(4500, 2400, true));
       expect(flow()).toBe('4.5 Mbit/s in → 2.4 Mbit/s out');
       // Past the measuring window a 0 is a fact.
-      rerender(el(0, 0, ago(60_000)));
+      rerender(el(0, 0, false));
       expect(flow()).toBe('0 kbit/s in → 0 kbit/s out');
     });
 

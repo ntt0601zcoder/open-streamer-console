@@ -377,7 +377,7 @@ const PAGES: {
   },
   {
     name: 'the policy editor with its error summary',
-    path: () => '/policies/new',
+    path: () => '/new-policy',
     open: async (p) => {
       await p.getByRole('textbox', { name: 'Denied addresses' }).fill('not an address');
       await p.getByRole('button', { name: 'Create policy' }).click();
@@ -388,7 +388,7 @@ const PAGES: {
   {
     // Not confirmed: nothing is made.
     name: "the policy editor's review",
-    path: () => '/policies/new',
+    path: () => '/new-policy',
     open: async (p) => {
       await p.getByRole('textbox', { name: 'Code' }).fill('osc-a11y');
       await p.getByRole('textbox', { name: 'Denied addresses' }).fill('10.0.0.0/8');

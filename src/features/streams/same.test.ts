@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Status } from '../../api/contract';
 import { status, streamList } from '../../test/streams';
-import { inputStat, renditionStat, statsStatus, trackStat } from '../../test/v201';
+import { inputStat, renditionStat, seenSince, statsStatus, trackStat } from '../../test/v201';
 import { buildRows, type StreamRow } from './rows';
 import { sameRow } from './same';
 
@@ -11,7 +11,7 @@ const AT = Date.parse(SINCE) + 60_000;
 
 /** cam1's row from st, read at at. */
 function rowOf(st: Status, at = AT): StreamRow {
-  const row = buildRows(streamList([{ name: st.name }]), [st], undefined, undefined, at)[0];
+  const row = buildRows(streamList([{ name: st.name }]), [st], seenSince, undefined, at)[0];
   if (row === undefined) throw new Error('no row');
   return row;
 }
