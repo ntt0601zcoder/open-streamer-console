@@ -331,6 +331,49 @@ describe('queries', () => {
       await waitFor(() => expect(result.current).toBe(false));
     });
 
+    it.each(['the 404', 'the version'])(
+      'upgraded, put back and upgraded again: asked anew, %s first',
+      async (first) => {
+        let version = '2.0.1';
+        await signInForTest(SERVER, { ...ME, version });
+        let held: Promise<void> | undefined;
+        mockFetch(async (url) => {
+          if (url.endsWith('/me')) return json(200, { ...ME, version });
+          if (version === '2.0.1') return json(200, { policies: [] });
+          await held;
+          return plain404();
+        });
+        const { result } = renderHook(() => ({ list: usePolicies(), v: useV201() }), { wrapper });
+        await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+        // Put back to v2.0.0: its 404 answers a read of the v2.0.1 session, before or after /me says so.
+        version = '2.0.0';
+        if (first === 'the 404') {
+          await act(() => invalidate(['policies']));
+          await waitFor(() => expect(result.current.v).toBe(false));
+          await act(() => refreshSession());
+        } else {
+          let answer = () => {};
+          held = new Promise((r) => {
+            answer = r;
+          });
+          await act(async () => {
+            const read = invalidate(['policies']);
+            await refreshSession();
+            answer();
+            await read;
+          });
+        }
+        await waitFor(() => expect(result.current.list.isError).toBe(true));
+        // Upgraded again: the 404 noted under this same version is forgotten.
+        version = '2.0.1';
+        await act(() => refreshSession());
+        expect(result.current.v).toBe(true);
+        await act(() => invalidate(['policies']));
+        await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+        expect(result.current.v).toBe(true);
+      },
+    );
+
     it('two callers make one request', async () => {
       await signInForTest();
       const { calls } = mockFetch(() => json(200, { policies: [] }));
