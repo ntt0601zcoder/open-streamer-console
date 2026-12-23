@@ -3,8 +3,9 @@
  * names a template inherits every unit it leaves out; a unit it writes,
  * its off value included, replaces the template's whole unit. Lists are
  * never merged, and `outputs` carries its protection (play_auth and
- * srt_passphrase) with it, but not the playback policy, a unit of its own. `name`, `disabled` and `template` are always the
- * stream's own.
+ * srt_passphrase) with it, but not the playback policy, a unit of its own.
+ * `name`, `title`, `description`, `tags`, `disabled` and `template` are
+ * always the stream's own.
  */
 export type Unit =
   | 'inputs'
@@ -16,6 +17,7 @@ export type Unit =
   | 'transcode.video'
   | 'thumbnail'
   | 'dvr'
+  | 'live'
   | 'outputs'
   | 'playback_policy';
 
@@ -38,6 +40,7 @@ export const X13_UNITS: { unit: Unit; off: string; note?: string }[] = [
   },
   { unit: 'thumbnail', off: 'thumbnail: {}', note: 'A thumbnail is made only with interval_sec above 0.' },
   { unit: 'dvr', off: 'dvr: {}', note: 'No recording; what was recorded ages out.' },
+  { unit: 'live', off: 'live: {}', note: 'The default segments: 2 seconds, and 6 of them listed.' },
   {
     unit: 'outputs',
     off: 'outputs: {}',
@@ -53,8 +56,12 @@ export const X13_UNITS: { unit: Unit; off: string; note?: string }[] = [
 /** The units in X13's order. */
 export const UNITS: readonly Unit[] = X13_UNITS.map((u) => u.unit);
 
+/** The unit that holds the key at path (dvr.x, inputs[].x), if one does. */
+export const unitAt = (path: string): Unit | undefined =>
+  UNITS.find((u) => path.startsWith(`${u}.`) || path.startsWith(`${u}[]`));
+
 /** The units that arrived with server v2.0.1: an older server refuses their keys. */
-const V201_UNITS: ReadonlySet<Unit> = new Set(['transcode.video', 'playback_policy']);
+const V201_UNITS: ReadonlySet<Unit> = new Set(['transcode.video', 'live', 'playback_policy']);
 const V200 = X13_UNITS.filter((u) => !V201_UNITS.has(u.unit));
 
 /** X13_UNITS as the server knows them: without v2.0.1's units when v201 is false (useV201). */

@@ -56,8 +56,12 @@ class Handlers {
 /** Every engine made, in order. Reset with resetEngines() in beforeEach. */
 export const engines: FakeEngine[] = [];
 
+/** What a test may set before an engine starts: waits holds dash.js before its first stream, as for a slow manifest. */
+export const dash = { waits: false };
+
 export function resetEngines(): void {
   engines.length = 0;
+  dash.waits = false;
 }
 
 /** The engines not destroyed yet. */
@@ -74,6 +78,8 @@ class FakeHls implements FakeEngine {
   levels: { height: number }[] = [];
   currentLevel = -1;
   autoLevelEnabled = true;
+  targetLatency: number | null = null;
+  liveSyncPosition: number | null = null;
   handlers = new Handlers();
   constructor() {
     engines.push(this);
@@ -120,12 +126,21 @@ class FakeDash implements FakeEngine {
     });
   }
   updateSettings() {}
+  isDynamic() {
+    return true;
+  }
+  getTargetLiveDelay() {
+    return 0;
+  }
+  seekToOriginalLive() {}
   on(event: string, h: Listener) {
     this.handlers.on(event, h);
   }
+  /** It has read its manifest at once, unless dash.waits. */
   initialize(view: HTMLMediaElement, url: string) {
     this.url = url;
     view.src = 'blob:http://localhost/dash';
+    if (!dash.waits) this.handlers.emit('streamInitialized', {});
   }
   destroy() {
     this.destroyed = true;
@@ -172,7 +187,7 @@ export const dashModule = {
         return d;
       },
     }),
-    { events: { ERROR: 'error' } },
+    { events: { ERROR: 'error', STREAM_INITIALIZED: 'streamInitialized' } },
   ),
   Debug: { LOG_LEVEL_NONE: 0 },
 };

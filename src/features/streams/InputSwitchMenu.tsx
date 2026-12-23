@@ -5,7 +5,7 @@ import { useCan } from '../../app/useCan';
 import { Icon } from '../../ui/icons';
 import { Menu } from '../../ui/Menu';
 import { type InputSwitch, useInputSwitch } from './inputSwitch';
-import { canSwitch, formatKbps, INPUT_STATE_WORD } from './stats';
+import { canSwitch, formatKbps, inputWord } from './stats';
 
 type Timeouts = readonly (number | undefined)[];
 
@@ -32,6 +32,8 @@ export function InputSwitchMenu(p: {
   name: string;
   read: { status: Status; at: number };
   timeouts: Timeouts | null;
+  /** The idle inputs that failed (health.ts's failedOf): their items say so. */
+  failed?: readonly number[];
   compact?: boolean;
 }): JSX.Element | null {
   const can = useCan();
@@ -43,11 +45,13 @@ function SwitchMenu({
   name,
   read,
   timeouts,
+  failed = [],
   compact = false,
 }: {
   name: string;
   read: { status: Status; at: number };
   timeouts: Timeouts | null;
+  failed?: readonly number[];
   compact?: boolean;
 }): JSX.Element | null {
   const sw = useInputSwitch(name, read);
@@ -67,9 +71,9 @@ function SwitchMenu({
       >
         {(close) =>
           timeouts === null ? (
-            <ResolvedItems name={name} st={st} sw={sw} close={close} />
+            <ResolvedItems name={name} st={st} failed={failed} sw={sw} close={close} />
           ) : (
-            <Items st={st} sw={sw} close={close} timeoutOf={(i) => timeouts[i]} />
+            <Items st={st} failed={failed} sw={sw} close={close} timeoutOf={(i) => timeouts[i]} />
           )
         }
       </Menu>
@@ -87,11 +91,13 @@ function SwitchMenu({
 function ResolvedItems({
   name,
   st,
+  failed,
   sw,
   close,
 }: {
   name: string;
   st: Status;
+  failed: readonly number[];
   sw: InputSwitch;
   close(focusToggle?: boolean): void;
 }) {
@@ -100,6 +106,7 @@ function ResolvedItems({
   return (
     <Items
       st={st}
+      failed={failed}
       sw={sw}
       close={close}
       timeoutOf={(i) => (resolved.data === undefined ? null : inputs?.[i]?.timeout_sec)}
@@ -108,13 +115,13 @@ function ResolvedItems({
 }
 
 /** The second line of input i's item: In use (and pinned), or its state; then its rate when it has one. */
-function itemLine(st: Status, i: number): string {
+function itemLine(st: Status, i: number, failed: boolean): string {
   const stat = st.input_stats?.find((s) => s.index === i);
   const rate = stat !== undefined && stat.bitrate_kbps > 0 ? formatKbps(stat.bitrate_kbps) : null;
   const words =
     i === st.active_input
       ? ['In use', st.pinned_input === i ? 'pinned' : null]
-      : [stat === undefined ? null : INPUT_STATE_WORD[stat.state]];
+      : [stat === undefined ? null : inputWord(stat.state, failed)];
   return [...words, rate].filter((w): w is string => w !== null).join(' · ');
 }
 
@@ -125,11 +132,13 @@ function itemLine(st: Status, i: number): string {
  */
 function Items({
   st,
+  failed,
   sw,
   close,
   timeoutOf,
 }: {
   st: Status;
+  failed: readonly number[];
   sw: InputSwitch;
   close(focusToggle?: boolean): void;
   timeoutOf(i: number): number | undefined | null;
@@ -145,7 +154,7 @@ function Items({
     <>
       {st.inputs.map((_, i) => {
         const inUse = i === st.active_input;
-        const line = itemLine(st, i);
+        const line = itemLine(st, i, failed.includes(i));
         return (
           <button
             // Inputs are positional: the index is the input's identity.

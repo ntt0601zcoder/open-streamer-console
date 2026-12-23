@@ -32,7 +32,7 @@ describe('HealthBadge', () => {
       <HealthBadge
         health={{
           label: 'degraded',
-          reasons: ['On input 2, a backup: input 1 is not in use.', '2 renditions fell back to x264.'],
+          reasons: ['On input 2, a backup: input 1 is not in use.', 'NVENC fell back to the software encoder 2 times.'],
         }}
       />,
     );
@@ -40,7 +40,7 @@ describe('HealthBadge', () => {
     expect(deg).toHaveClass('bg-yellow-lt');
     expect(deg).toHaveTextContent(/^Degraded/);
     expect(deg.querySelector('.visually-hidden')).toHaveTextContent(
-      'On input 2, a backup: input 1 is not in use. 2 renditions fell back to x264.',
+      'On input 2, a backup: input 1 is not in use. NVENC fell back to the software encoder 2 times.',
     );
   });
 
@@ -163,6 +163,19 @@ describe('PushStates', () => {
     expect(items[0]).toHaveTextContent('rtmp://yt.example/live/xxxxx · connected · 2 connects · 0 failures');
     expect(items[1]).toHaveTextContent('rtmp://tw.example/app/key=xxxxx · backoff · 1 connect · 3 failures');
     expect(items[1]).toHaveTextContent('dial rtmp://tw.example/app?key=xxxxx refused');
+  });
+
+  it('a target with a name is called by it; one switched off says so, with no counts', () => {
+    const off = { id: 'c3', target: 'rtmp://yt.example/live/xxxxx', state: 'disabled', connects: 0, failures: 0 };
+    const { container } = render(
+      <PushStates status={status('cam1', { pushes: [{ ...off, name: 'YouTube token=abc' }, off] })} compact />,
+    );
+    const chips = [...container.querySelectorAll('.push-chip')] as HTMLElement[];
+    expect(chips.map((c) => c.querySelector('.push-word')?.textContent)).toEqual([
+      'YouTube token=xxxxx: switched off',
+      'Push 2: switched off',
+    ]);
+    expect(chips[0]).toHaveAttribute('title', 'rtmp://yt.example/live/xxxxx · switched off');
   });
 
   it('no pushes: nothing', () => {

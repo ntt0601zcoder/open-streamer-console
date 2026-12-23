@@ -169,6 +169,35 @@ export async function soleCard(page: Page, name: string): Promise<Locator> {
   return page.locator(`.stream-card[data-name="${name}"]`);
 }
 
+/**
+ * Fills the editor's settings of server v2.0.1 with the longest texts they
+ * take, for the axe and the responsive pages: the title, the description
+ * and the tags, a push's name and switch, the renditions recorded and the
+ * watermark's margins. Nothing is saved.
+ */
+export async function fillSettings(page: Page): Promise<void> {
+  const box = (name: string) => page.getByRole('textbox', { name, exact: true });
+  await box('Title').fill('W'.repeat(128));
+  await box('Description').fill(`${'W'.repeat(400)}\nCổng trước`);
+  await box('Tags').fill(['W'.repeat(32), 'ngoài trời', 'HD'].join(', '));
+  await page.getByRole('button', { name: 'Add push destination' }).click();
+  await page
+    .getByRole('textbox', { name: /^Push \d+ name$/ })
+    .last()
+    .fill('W'.repeat(64));
+  await page
+    .getByRole('checkbox', { name: /^Push \d+ is on$/ })
+    .last()
+    .uncheck();
+  await page.getByRole('button', { name: 'Add rendition' }).click();
+  await box('Label').last().fill('w'.repeat(63));
+  await box('Keep for (hours)').fill('24');
+  await page.getByRole('radiogroup', { name: 'Renditions recorded' }).getByRole('radio', { name: 'Choose' }).click();
+  await page.getByRole('radiogroup', { name: 'Watermark' }).getByRole('radio', { name: 'Text' }).click();
+  await expect(box('Margin from the side (%)')).toBeVisible();
+  await box('Segments listed').fill('60');
+}
+
 /** Clicks the user menu's item, with the user menu (top right, "User menu: {user}, {role}") opened first. */
 export async function menu(page: Page, item: 'Settings' | 'Switch server' | 'Sign out'): Promise<void> {
   await page.getByRole('button', { name: /^User menu/ }).click();
@@ -295,8 +324,16 @@ async function watch(context: BrowserContext, scan: (where: string, text: string
   });
 }
 
-/** At the end: the URL, both storages, the whole document and every video's src, of every open page. */
-async function finalScan(context: BrowserContext, scan: (where: string, text: string) => void): Promise<void> {
+/**
+ * At the end: the URL, both storages, the whole document and every video's
+ * src, of every open page. The console keeps one localStorage key and no
+ * sessionStorage, and neither may a player's library keep more.
+ */
+async function finalScan(
+  context: BrowserContext,
+  scan: (where: string, text: string) => void,
+  problems: string[],
+): Promise<void> {
   for (const p of context.pages()) {
     if (p.isClosed()) continue;
     scan('the page URL', p.url());
@@ -312,7 +349,12 @@ async function finalScan(context: BrowserContext, scan: (where: string, text: st
         };
         let local = '';
         let session = '';
+        let keys: string[] = [];
         try {
+          keys = [
+            ...Object.keys(window.localStorage).filter((k) => k !== 'osc.prefs'),
+            ...Object.keys(window.sessionStorage).map((k) => `${k} (session)`),
+          ];
           local = dump(window.localStorage);
           session = dump(window.sessionStorage);
         } catch {
@@ -321,10 +363,11 @@ async function finalScan(context: BrowserContext, scan: (where: string, text: st
         const videos = [...document.querySelectorAll('video')]
           .map((v) => `${v.getAttribute('src') ?? ''} ${v.currentSrc}`)
           .join('\n');
-        return { local, session, html: document.documentElement.outerHTML, videos };
+        return { local, session, keys, html: document.documentElement.outerHTML, videos };
       })
       .catch(() => null);
     if (seen === null) continue;
+    for (const k of seen.keys) problems.push(`the browser storage holds the key ${k}, not osc.prefs alone`);
     scan('localStorage', seen.local);
     scan('sessionStorage', seen.session);
     scan('the document', seen.html);
@@ -338,8 +381,8 @@ export const test = base.extend<Fixtures>({
   ladderOnly: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright wants the fixtures destructured.
     async ({}, use, testInfo) => {
-      const missing = testInfo.tags.includes(LADDER) && maybe('OSC_E2E_LADDER_STREAM') === undefined;
-      testInfo.skip(missing, 'needs a transcoder (OSV2_TRANSCODER)');
+      const missing = ['OSC_E2E_LADDER_STREAM', 'OSC_E2E_HEVC_STREAM'].some((name) => maybe(name) === undefined);
+      testInfo.skip(testInfo.tags.includes(LADDER) && missing, 'needs a transcoder (OSV2_TRANSCODER)');
       await use(undefined);
     },
     { auto: true },
@@ -376,7 +419,10 @@ export const test = base.extend<Fixtures>({
           planted = where;
         },
       });
-      await finalScan(context, scan);
+      await finalScan(context, scan, problems);
+      // A page that polls may be inside a test's route handler when the test ends: the context then closes
+      // under its route.fetch, which would fail a test that has passed.
+      for (const p of context.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' });
       const found = [...new Set(problems)];
       if (planted !== null) {
         const where = planted;
@@ -563,9 +609,9 @@ export const LONG_POLICY = {
 
 /**
  * Serves the policy routes as a v2.0.1 server would, holding LONG_POLICY
- * alone: the list, the policy with an ETag, its status, and each DELETE
- * refused with the next of refusals (the last one again after them).
- * Nothing reaches the server.
+ * alone, with one rule that only a newer server knows: the list, the policy
+ * with an ETag, its status, and each DELETE refused with the next of
+ * refusals (the last one again after them). Nothing reaches the server.
  */
 export async function servePolicies(
   page: Page,
@@ -580,6 +626,8 @@ export async function servePolicies(
     require_token: true,
     deny_user_agents: ['Player'.padEnd(256, 'withnospace')],
     allow_countries: ['vn', 'th', 'la', 'kh', 'mm'],
+    // What only a server newer than this console knows.
+    zz_a_rule_that_only_a_newer_server_than_this_console_knows: ['x'],
   };
   const refused = Object.fromEntries(
     [
@@ -628,7 +676,7 @@ export async function servePolicies(
 }
 
 /** What serveSwitchable changes further in each running stream's status. */
-type SwitchState = { active_input?: number; pinned_input?: number; input_switches?: number };
+type SwitchState = { active_input?: number; pinned_input?: number; input_switches?: number; pushes?: unknown[] };
 
 /**
  * Answers GET /api/v1/streams/{name}/status and GET /api/v1/status with the
@@ -672,6 +720,106 @@ export async function serveSwitchable(page: Page, now: () => SwitchState = () =>
         const body = (await res.json()) as Doc;
         const json = body.streams === undefined ? switchable(body) : { ...body, streams: body.streams.map(switchable) };
         await route.fulfill({ response: res, json });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}
+
+/**
+ * A tag at the server's limit of 32 characters, in the widest glyphs there
+ * are, and of no other stream on the server: a filter by it finds the served
+ * stream alone.
+ */
+export const WIDE_TAG = '放送局の生中継・スポーツ東京第一スタジオ朝の番組情報特別編成枠'.padEnd(32, '局');
+/** The list or the grid filtered by WIDE_TAG. */
+export const wideTagPath = (view: 'list' | 'grid') => `/streams?${new URLSearchParams({ view, tag: WIDE_TAG })}`;
+
+/** A title, a description, tags and push destinations at the server's limits, in Vietnamese. */
+export const LABELS = {
+  title: 'Kênh truyền hình trực tiếp Bóng Đá Việt Nam: vòng loại cúp quốc gia, sân Mỹ Đình, '.padEnd(128, 'ê'),
+  description: `Nguồn chính từ xe màu ở sân.\n${'Dòng dài '.repeat(40)}\n${'khôngngắt'.repeat(20)}\n\nBáo ca trực khi mất hình.`,
+  tags: [
+    WIDE_TAG,
+    'thể thao',
+    'W'.repeat(32),
+    'HD',
+    'a-tag-of-thirty-two-characters-xx',
+    ...Array.from({ length: 11 }, (_, i) => `khu ${i + 1}`),
+  ],
+  push: [
+    {
+      url: 'rtmp://a.example.net/live2/ab-xxxxx',
+      name: 'Kênh YouTube dự phòng, tên dài sáu mươi tư ký tự, không ngắt dòng',
+    },
+    { url: `rtmp://b.example.net/${'a-long-application-path/'.repeat(4)}ab-xxxxx`, disabled: true },
+  ],
+};
+
+/**
+ * Answers the reads of name's list entry, page and sessions with the
+ * server's own answers and LABELS on them, with a country on every other
+ * session, and with one more session, of the country with the longest name:
+ * what server v2.0.1 gives a stream whose operator filled
+ * everything in, for its layout and names on any server. Nothing is written.
+ */
+export async function serveLabels(page: Page, name: string): Promise<void> {
+  const { push, ...labels } = LABELS;
+  await serveSwitchable(page, () => ({
+    pushes: push.map((p, i) => ({
+      id: `0000000${i}`,
+      target: p.url,
+      state: p.disabled === true ? 'disabled' : 'backoff',
+      connects: p.disabled === true ? 0 : 2,
+      failures: p.disabled === true ? 0 : 31,
+      ...(p.name === undefined ? {} : { name: p.name }),
+      ...(p.disabled === true ? {} : { last_error: 'connection refused by the target after a long wait' }),
+    })),
+  }));
+  const own = `/api/v1/streams/${name}`;
+  const pushing = (d: Doc): Doc => ({ ...d, outputs: { ...d.outputs, push } });
+  const change: Record<string, (d: Doc) => Doc> = {
+    '/api/v1/streams': (d) => ({
+      ...d,
+      streams: (d.streams as Doc[]).map((s) => (s.name === name ? { ...s, ...labels } : s)),
+    }),
+    [own]: (d) => pushing({ ...d, ...labels }),
+    [`${own}/resolved`]: (d) => pushing({ ...d, ...labels }),
+    '/api/v1/sessions': (d) => ({
+      ...d,
+      sessions: [
+        ...(d.sessions as Doc[]).map((s, i) => (i % 2 === 0 ? { ...s, country: 'VN' } : s)),
+        {
+          id: '0'.repeat(32),
+          direction: 'play',
+          stream: name,
+          served: name,
+          output: 'hls',
+          remote: '192.0.2.1',
+          country: 'GS',
+          secure: false,
+          inferred: true,
+          timeshift: false,
+          authorized: false,
+          started_at: new Date(Date.now() - 60_000).toISOString(),
+          last_seen_at: new Date().toISOString(),
+          bytes: 1_000_000,
+        },
+      ],
+      total: (d.total as number) + 1,
+    }),
+  };
+  await page.route(
+    (url) => Object.hasOwn(change, url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      try {
+        const res = await route.fetch();
+        const f = change[new URL(route.request().url()).pathname] as (d: Doc) => Doc;
+        await route.fulfill({ response: res, json: f((await res.json()) as Doc) });
       } catch (e) {
         // A read the page dropped meanwhile (a navigation cut it off) is let go.
         if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;

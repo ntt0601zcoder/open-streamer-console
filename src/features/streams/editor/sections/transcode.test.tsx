@@ -128,6 +128,23 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [{ label: 'hd', copy: true }] });
   });
 
+  it('Copy on, and the watermark Off, clear what their block sets, an unknown key included, and the review says so', async () => {
+    const { srv, u } = await openOwn({
+      renditions: [{ ...hd, zz: 1 } as Rung],
+      audio: { bitrate_kbps: 96, zz: 1 } as object,
+      watermark: { text: 'a', zz: 1 } as object,
+    });
+    await u.click(within(rung(1)).getByText(/^hd · auto×1080/));
+    await u.click(within(rung(1)).getByRole('checkbox', { name: 'Copy of the source (no encode)' }));
+    await u.click(screen.getByRole('checkbox', { name: "Copy the source's audio" }));
+    await u.click(within(region('Watermark')).getByRole('radio', { name: 'Off' }));
+    const r = await saveAndConfirm(u);
+    for (const line of ['Rendition 1: zz: removed', 'transcode.audio.zz: removed', 'transcode.watermark.zz: removed'])
+      expect(r).toHaveTextContent(line);
+    await waitFor(() => expect(srv.puts).toHaveLength(1));
+    expect(srv.puts[0]?.body.transcode).toEqual({ renditions: [{ label: 'hd', copy: true }], audio: { copy: true } });
+  });
+
   it('Move up/down reorders; Remove the last with a template writes renditions: []', async () => {
     const raw: Stream = { name: 'cam1', template: 'cams', inputs: [{ url: 'x' }], transcode: { renditions: [hd, sd] } };
     const { srv, u } = await openEditor({ raw, resolved: raw });
@@ -515,7 +532,7 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
   it('baseline keeps a stored -1 as None', async () => {
     const { u } = await openRung({ profile: 'baseline', b_frames: -1 });
     expect(optionTexts(select(1, 'B-frames'))).toEqual(['None (baseline has no B-frames)', 'None']);
-    expect(select(1, 'B-frames')).toHaveValue('-1');
+    expect(select(1, 'B-frames')).toHaveValue('0');
     // The field stays, and so does the focus.
     await u.selectOptions(select(1, 'B-frames'), '');
     expect(select(1, 'B-frames')).toHaveFocus();
@@ -531,8 +548,8 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(has('checkbox', 'Fail instead of falling back to x265')).toBe(true);
   });
 
-  it('an AV1 rung with a stored -1 shows B-frames with its error, and one with a level shows Level', async () => {
-    const { u } = await openRung({ codec: 'av1', b_frames: -1, level: '5.0' });
+  it('an AV1 rung with stored B-frames shows them with their error, and one with a level shows Level', async () => {
+    const { u } = await openRung({ codec: 'av1', b_frames: 2, level: '5.0' });
     await u.type(screen.getByRole('textbox', { name: 'Language tag' }), 'en');
     await u.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByRole('heading', { name: '2 problems to fix before saving' });
@@ -596,7 +613,7 @@ describe('the Transcoder section', { timeout: 20_000 }, () => {
     expect(field(1, 'Height (px)')).toHaveAccessibleDescription('Even, from 2 to 4320.');
     expect(select(1, 'Quality preset')).toHaveAccessibleDescription('Fills the height and the bitrate.');
     expect(optionTexts(select(1, 'Encoder'))).toEqual(['Default (x264)', 'x264', 'NVENC']);
-    expect(optionTexts(select(1, 'Encoder preset'))).not.toContain('placebo');
+    expect(optionTexts(select(1, 'Encoder preset'))).toContain('placebo');
     expect(optionTexts(select(1, 'B-frames'))).toEqual(['Encoder default (2)', 'None', '1', '2', '3']);
 
     await u.clear(field(1, 'Height (px)'));

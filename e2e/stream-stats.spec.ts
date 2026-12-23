@@ -26,7 +26,7 @@ test('the stream page shows the ingest rate after it measures', async ({ page })
   const now = await nowCard(page, switchStream());
   const ingest = now.locator('.now-ingest .datagrid-item').filter({ hasText: /^Ingest/ });
   const figure = ingest.locator('.datagrid-content');
-  // A new generation reads Measuring… for its first 10 s; an amber dash or "0 kbit/s" is never its first word.
+  // Measuring… or a rate: never an amber dash or "0 kbit/s", at the read this line sees.
   await expect(figure).toHaveText(/^(Measuring…|(?!0 )\d+(\.\d+)? (k|M)bit\/s)$/);
   await expect(figure).toHaveText(RATE, { timeout: 20_000 });
 });

@@ -157,6 +157,10 @@
   color: var(--tblr-secondary-color);
 }
 
+.sess-note {
+  flex-basis: 100%;
+}
+
 .sess-actions {
   width: 1%;
   text-align: right;
@@ -178,6 +182,7 @@
   .sess-table .sess-dir,
   .sess-table .sess-output,
   .sess-table .sess-started,
+  .sess-table .sess-country,
   .sess-table .sess-bytes {
     display: none;
   }

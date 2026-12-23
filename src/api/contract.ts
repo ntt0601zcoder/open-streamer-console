@@ -1,5 +1,5 @@
 import { ApiError } from './client';
-import type { components } from './schema';
+import type { components, paths } from './schema';
 
 /**
  * The API's types, as aliases of schema.ts (generated from the server's
@@ -8,6 +8,7 @@ import type { components } from './schema';
  * older-server rule); the alias says which. Section letters cite the API
  * plan's contract (2026-12-14-v2.0.1-apis.md, A to G), D numbers the
  * rendition amendment's decisions (2026-12-16-v2.0.1-rendition-amendment.md).
+ * N numbers are the settings v2.0.1 gained last.
  */
 
 type S = components['schemas'];
@@ -35,6 +36,9 @@ export type RenditionStat = S['StatusRendition'];
 
 /** D6: the transcoder's state, with the NVENC B-frame cap count; bframes_capped is optional. */
 export type TranscoderStat = Newer<S['StatusTranscoder'], 'bframes_capped'>;
+
+/** N2: the state of a push target, by its name in outputs.push; state is disabled for one that is switched off. */
+export type StatusPush = S['StatusPush'];
 
 /** A and B: a stream's state; input_stats and pinned_input are optional. */
 export type Status = Omit<Newer<S['Status'], 'input_stats' | 'pinned_input'>, 'tracks' | 'transcoder'> & {
@@ -66,8 +70,20 @@ export type Deinterlace = NonNullable<TranscodeVideo['deinterlace']>;
 /** D1 to D6: a stream's ladder, with the video block. */
 export type Transcode = S['Transcode'];
 
-/** C and D1 to D6: a stream's document, with its playback policy. */
+/** N2: one push destination, with its name for people and its switch. */
+export type Push = S['Push'];
+
+/** A stream's recording; renditions is v2.0.1's: all, first or labels of the ladder. */
+export type Dvr = S['DVR'];
+
+/** The length and the number of a stream's live HLS and DASH segments (v2.0.1). */
+export type LiveSegments = S['Live'];
+
+/** C, D1 to D6, N1 and N2: a stream's document, with its playback policy; title, description and tags are for people. */
 export type Stream = S['Stream'];
+
+/** N1: the configured streams' documents and the runtime streams. */
+export type StreamList = paths['/api/v1/streams']['get']['responses'][200]['content']['application/json'];
 
 /** C: a playback policy; token_secret is write-only, answered as the mask xxxxx when set. */
 export type Policy = S['Policy'];
@@ -105,7 +121,7 @@ export type ActivateResult = S['Activation'];
 /** E: why input.switched happened; written by hand, the schema does not describe an event's data. */
 export type SwitchReason = 'failover' | 'failback' | 'manual' | 'edit';
 
-/** C: a live session, with the kind of its token. */
+/** C and N4: a live session, with the kind of its token and the country of its address (ISO 3166-1 alpha-2). */
 export type Session = S['Session'];
 
 /** C: which kind of token admitted a session. */

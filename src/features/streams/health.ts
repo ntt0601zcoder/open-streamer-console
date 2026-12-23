@@ -2,13 +2,15 @@ import { useMemo } from 'react';
 import type { Status } from '../../api/queries';
 import { useSession } from '../../api/queries';
 import { redactText } from '../../lib/redact';
+import { hasStats, noteGeneration, type SeenGeneration } from './stats';
 
 /**
  * A stream's health as the console reads it from the v2.0.0 Status alone
  * (Task 8a, the user's request of 2026-12-15): where the last error came
  * from, which inputs were seen failing, and the two labels the console
- * derives, Exhausted and Degraded. No other API is read. Server v2.0.1's
- * per-input state replaces the input memory (a later console task).
+ * derives, Exhausted and Degraded. No other API is read. With server
+ * v2.0.1's per-input state, the memory tells which idle inputs failed
+ * (failedOf).
  */
 
 /** The server's last_error prefixes (internal/stream/status.go), in the words the console uses. */
@@ -46,12 +48,28 @@ export function partOf(lastError: string): { part: string | null; text: string }
 /**
  * What the console has seen of a stream's inputs failing: inputs is
  * status.inputs joined by \n (redacted URLs); at is the time of the latest
- * read noted (a query's dataUpdatedAt), when the caller gave one.
+ * read noted (a query's dataUpdatedAt), when the caller gave one, and
+ * generation is then when it first saw the running one (stats.ts). good is
+ * by input (server v2.0.1): the time of its newest error when it was last
+ * seen delivering, '' when it had none.
  */
 export interface InputMemo {
   inputs: string;
   failed: readonly number[];
   at?: number;
+  generation?: SeenGeneration;
+  good?: Readonly<Record<number, string>>;
+}
+
+/** good after one more read of s: an input that delivers (in use, or standby) leaves its errors behind it. The same object when nothing moved. */
+function noteGood(good: InputMemo['good'], s: Status): InputMemo['good'] {
+  let next = good;
+  for (const i of s.input_stats ?? []) {
+    if (i.state !== 'active' && i.state !== 'standby') continue;
+    const at = i.errors.at(-1)?.at ?? '';
+    if (next?.[i.index] !== at) next = { ...next, [i.index]: at };
+  }
+  return next;
 }
 
 /**
@@ -77,6 +95,10 @@ export function noteStatus(memo: InputMemo | undefined, s: Status, at?: number):
   if (n !== null && n < s.inputs.length && n !== s.active_input && !next.failed.includes(n))
     next = { inputs, failed: [...next.failed, n] };
   if (when !== undefined && next.at !== when) next = { ...next, at: when };
+  const generation = at === undefined ? memo?.generation : noteGeneration(memo?.generation, s, at);
+  if (generation !== undefined && next.generation !== generation) next = { ...next, generation };
+  const good = noteGood(memo?.inputs === inputs ? memo.good : undefined, s);
+  if (good !== undefined && next.good !== good) next = { ...next, good };
   return memo !== undefined && sameMemo(memo, next) ? memo : next;
 }
 
@@ -84,21 +106,50 @@ function sameMemo(a: InputMemo, b: InputMemo): boolean {
   return (
     a.inputs === b.inputs &&
     a.at === b.at &&
+    a.generation === b.generation &&
+    a.good === b.good &&
     a.failed.length === b.failed.length &&
     a.failed.every((v, i) => v === b.failed[i])
   );
 }
 
-/** The failed inputs memo holds for s's inputs; [] for another set of inputs or none. */
+/** The inputs memo saw the last errors name, for s's inputs; [] for another set of inputs or none. */
+function seenFailing(s: Status, memo: InputMemo | undefined): readonly number[] {
+  return memo?.inputs === s.inputs.join('\n') ? memo.failed : [];
+}
+
+/**
+ * The inputs of s that failed and that no state of theirs tells. Server
+ * v2.0.1 does not retry a failed input while another plays by hand or
+ * above it: it reads idle, as one never opened does, with its failure in
+ * its errors. So an idle input whose newest error came after it last
+ * delivered has failed. The server gives no time of that: the memory does,
+ * and an input it never saw deliver counts by its errors alone. A v2.0.0
+ * status has no such state: the inputs seen failing.
+ */
 export function failedOf(s: Status | undefined, memo: InputMemo | undefined): readonly number[] {
-  if (s === undefined || memo === undefined || memo.inputs !== s.inputs.join('\n')) return [];
-  return memo.failed;
+  if (s === undefined) return [];
+  if (!hasStats(s)) return seenFailing(s, memo);
+  const good = memo?.inputs === s.inputs.join('\n') ? memo.good : undefined;
+  return s.input_stats
+    .filter((i) => i.state === 'idle' && i.errors.length > 0 && i.errors.at(-1)?.at !== good?.[i.index])
+    .map((i) => i.index);
+}
+
+/** Whether input i is down: it retries or it is idle and failed; without statistics, seen failing and not in use. failed is failedOf's. */
+export function isDown(s: Status, i: number, failed: readonly number[]): boolean {
+  const state = s.input_stats?.find((x) => x.index === i)?.state;
+  if (state === undefined) return i !== s.active_input && failed.includes(i);
+  return state === 'backoff' || (state === 'idle' && failed.includes(i));
 }
 
 export type HealthLabel = 'exhausted' | 'degraded';
 export type Health = { label: HealthLabel | null; reasons: string[] };
 
 export const NO_HEALTH: Health = { label: null, reasons: [] };
+
+/** What Failed of an idle input rests on, said in the title of the word: the server gives no time of its last delivery. */
+export const FAILED_LIMITS = 'Failed when it was last tried, as far as this console has seen.';
 
 /** Why Exhausted can be late or missing: the memory's limits, said in the badge's title. */
 export const EXHAUSTED_LIMITS =
@@ -112,13 +163,15 @@ const WAITING: ReadonlySet<Status['state']> = new Set(['no_input', 'backoff', 's
  * Exhausted: no input is in use (state no_input, backoff, or starting,
  * which a generation whose inputs were dead from the start never leaves),
  * and every input was seen failing since one was last in use. Degraded: it
- * runs on a backup input, or renditions fell back to x264. A stopped or
- * disabled stream is never labelled.
+ * runs on a backup input, or NVENC fell back to the codec's software
+ * encoder; the server counts that at every encoder open, so it is a number
+ * of times, not of renditions. A stopped or disabled stream is never
+ * labelled.
  */
 export function healthOf(s: Status, memo: InputMemo | undefined): Health {
   const n = s.inputs.length;
   if (WAITING.has(s.state) && s.active_input === -1 && n > 0) {
-    const failed = failedOf(s, memo);
+    const failed = seenFailing(s, memo);
     for (let i = 0; i < n; i++) if (!failed.includes(i)) return NO_HEALTH;
     return { label: 'exhausted', reasons: ['Every input failed since the stream last had one in use.'] };
   }
@@ -126,7 +179,7 @@ export function healthOf(s: Status, memo: InputMemo | undefined): Health {
   const reasons: string[] = [];
   if (s.active_input > 0) reasons.push(`On input ${s.active_input + 1}, a backup: input 1 is not in use.`);
   const fell = s.transcoder?.encoder_fallbacks ?? 0;
-  if (fell > 0) reasons.push(`${fell} ${fell === 1 ? 'rendition' : 'renditions'} fell back to x264.`);
+  if (fell > 0) reasons.push(`NVENC fell back to the software encoder ${fell === 1 ? 'once' : `${fell} times`}.`);
   return reasons.length === 0 ? NO_HEALTH : { label: 'degraded', reasons };
 }
 

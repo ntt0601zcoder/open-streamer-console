@@ -39,6 +39,8 @@ export function unitValue(s: Stream, unit: Unit): unknown {
       return s.thumbnail;
     case 'dvr':
       return s.dvr;
+    case 'live':
+      return s.live;
     case 'outputs':
       return s.outputs;
     case 'playback_policy':

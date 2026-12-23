@@ -25,6 +25,7 @@ import { CardPreview } from './CardPreview';
 import { codecText } from './config/values';
 import { HealthBadge } from './HealthBadge';
 import { LastError } from './LastError';
+import { StreamTitle, TAGS_SHOWN, TagChips } from './labels';
 import {
   CAN_HOVER,
   isProtected,
@@ -79,8 +80,8 @@ function sameSrc(a: PreviewSource, b: PreviewSource): boolean {
 }
 
 /**
- * One card: the thumbnail (and the live preview over it), the name and
- * template, the lamp with Exhausted or Degraded, the active input's rate
+ * One card: the thumbnail (and the live preview over it), the title with
+ * the name, the template and the tags, the lamp with Exhausted or Degraded, the active input's rate
  * (a v2.0.1 server), the last error, the protocol, REC, quality, ladder
  * and track chips, and Open, Edit and Preview. A refresh
  * with the same values keeps its elements (sameRow).
@@ -177,12 +178,16 @@ const StreamCard = memo(
         </div>
         <div className="card-body stream-card-body">
           <div className="stream-card-title">
-            <Link href={href} className="mono st-link stream-card-name">
-              {name}
+            <Link
+              href={href}
+              className={r.title === undefined ? 'mono st-link stream-card-name' : 'st-link stream-card-name'}
+            >
+              <StreamTitle name={name} title={r.title} />
             </Link>
             {r.kind === 'runtime' && <span className="badge">Runtime</span>}
           </div>
           {r.template !== undefined && <div className="st-sub text-secondary mono">{r.template}</div>}
+          <TagChips tags={r.tags} max={TAGS_SHOWN} />
           <div className="stream-card-state">
             <span className="st-lamps">
               <StatusLamp state={r.state} />

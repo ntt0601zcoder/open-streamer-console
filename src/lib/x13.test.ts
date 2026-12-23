@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { UNITS, unitsFor, X13_UNITS } from './x13';
+import { UNITS, unitAt, unitsFor, X13_UNITS } from './x13';
 
 describe('X13', () => {
-  it('X13 has eleven units, playback_policy last, each with its off value', () => {
+  it('X13 has twelve units, playback_policy last, each with its off value', () => {
     expect(UNITS).toEqual([
       'inputs',
       'layout',
@@ -13,6 +13,7 @@ describe('X13', () => {
       'transcode.video',
       'thumbnail',
       'dvr',
+      'live',
       'outputs',
       'playback_policy',
     ]);
@@ -26,6 +27,7 @@ describe('X13', () => {
       ['transcode.video', 'transcode: {video: {}}'],
       ['thumbnail', 'thumbnail: {}'],
       ['dvr', 'dvr: {}'],
+      ['live', 'live: {}'],
       ['outputs', 'outputs: {}'],
       ['playback_policy', 'playback_policy: ""'],
     ]);
@@ -41,6 +43,14 @@ describe('X13', () => {
   it('unitsFor leaves out what a server older than v2.0.1 refuses', () => {
     expect(unitsFor(true)).toBe(X13_UNITS);
     const old = unitsFor(false).map((u) => u.unit);
-    expect(UNITS.filter((u) => !old.includes(u))).toEqual(['transcode.video', 'playback_policy']);
+    expect(UNITS.filter((u) => !old.includes(u))).toEqual(['transcode.video', 'live', 'playback_policy']);
+  });
+
+  it('names the unit that holds a key, by its path', () => {
+    expect(unitAt('dvr.zz')).toBe('dvr');
+    expect(unitAt('inputs[].zz')).toBe('inputs');
+    expect(unitAt('outputs.push[].zz')).toBe('outputs');
+    expect(unitAt('transcode.renditions[].zz')).toBe('transcode.renditions');
+    for (const p of ['zz', 'transcode.zz', 'dvr_zz', 'livestream.zz']) expect(unitAt(p), p).toBeUndefined();
   });
 });

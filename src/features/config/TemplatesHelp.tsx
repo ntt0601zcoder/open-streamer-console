@@ -80,6 +80,7 @@ export function TemplatesHelp({
         A stream that names a template (<code className="mono">template: cams</code>) takes each unit below from it,
         whole, unless it writes that unit itself. Write a unit's off value to turn an inherited unit off. A stream's
         page shows what it runs beside what it writes.
+        {v201 && ' A template gives no title, description or tags: they are each stream’s own.'}
       </p>
       <div className="alert banner" data-tone="warn" role="note">
         <Icon name="warn" />

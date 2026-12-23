@@ -7,10 +7,16 @@ import { matchPushes } from '../../config/values';
 import { newRowId, OUTPUTS_OFF, type OutputsDraft, type PushRow } from '../draft';
 import type { EditorModel } from '../model';
 import { AfterSave, UnitHead } from '../UnitHead';
-import { errAt, GroupError, SectionCard, TextField, WarnNote } from './controls';
+import { lookAlikes } from '../validate';
+import { errAt, GroupError, SectionCard, SwitchField, TextField, WarnNote } from './controls';
 
 export const PUSH_HINT =
   "The part ending in xxxxx (the stream key, shown by its first two characters) is kept as stored: leave it as it is. Change anything else in this URL and type the key again. Removing one of two destinations that show the same URL needs the other's key typed again.";
+
+/** PUSH_HINT with server v2.0.1, where a name tells two such destinations apart. */
+export const PUSH_NAMES_HINT =
+  'The part ending in xxxxx (the stream key, shown by its first two characters) is kept as stored: leave it as it is. Change anything else in this URL and type the key again.';
+export const OFF_HINT = 'Off: the server does not connect. The URL and its key stay in the config.';
 
 const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
 
@@ -18,24 +24,32 @@ const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n 
 function liveWords(rows: readonly PushRow[], status: Status | undefined): (string | null)[] {
   if (status === undefined) return rows.map(() => null);
   return matchPushes(
-    rows.map((r) => ({ url: r.url })),
+    rows.map((r) => ({ url: r.url, name: r.name, disabled: r.off })),
     status.pushes ?? [],
   )
     .slice(0, rows.length)
     .map((m) => {
       if (m.live === undefined) return 'Now: not running';
+      if (m.live.state === 'disabled') return 'Now: switched off';
       const state = m.live.state === '' ? 'not running' : m.live.state;
       const err = m.live.last_error ?? '';
       return `Now: ${state} · ${plural(m.live.connects, 'connect', 'connects')} · ${plural(m.live.failures, 'failure', 'failures')}${err === '' ? '' : `. Last error: ${redactText(err)}`}`;
     });
 }
 
+const list = (words: readonly string[]) => `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+
+/** The note on targets that show one URL: only a name tells the server whose key each one keeps. */
+const alikeText = (rows: readonly number[]) =>
+  `${list(rows.map((i) => `Push ${i + 1}`))} show the same URL, since only the start of a key is shown. Give each a name and save, before you remove or switch one: each then keeps its own key.`;
+
 /**
  * Push destinations, part of the outputs unit: one URL per row, Remove,
  * and Add push destination, never disabled (the limit is a Save check). A
  * stored stream key shows by its first two characters, then xxxxx, and
- * stays stored while that part is left as it is. Each row shows its live
- * state, read-only.
+ * stays stored while that part is left as it is. With server v2.0.1 a row
+ * has a name and a switch: one switched off keeps its URL and its key in
+ * the config. Each row shows its live state, read-only.
  */
 export function PushSection({ model }: { model: EditorModel }) {
   const v = model.unitView('outputs');
@@ -56,7 +70,7 @@ export function PushSection({ model }: { model: EditorModel }) {
     });
 
   const add = () => {
-    const r: PushRow = { id: newRowId(), url: '' };
+    const r: PushRow = { id: newRowId(), url: '', name: '', off: false };
     set('outputs.push', (list) => [...list, r]);
     setFocusNext(`[data-ekey="outputs.push.@${r.id}.url"]`);
   };
@@ -101,6 +115,10 @@ function LiveRows(p: RowsProps) {
 }
 
 function PushRows({ model, rows, onRemove, onAdd, set, live }: RowsProps & { live: readonly (string | null)[] }) {
+  const upd = (key: string, id: string, p: Partial<PushRow>) =>
+    set(key, (all) => all.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  const v201 = model.ctx.v201 !== false;
+  const alike = v201 ? lookAlikes(rows) : [];
   return (
     <>
       <p className="field-hint m-0">The server pushes the stream to each of these, RTMP or RTMPS.</p>
@@ -129,16 +147,40 @@ function PushRows({ model, rows, onRemove, onAdd, set, live }: RowsProps & { liv
                   mono
                   className="editor-url"
                   value={r.url}
-                  onChange={(url) => set(`${k}.url`, (list) => list.map((x) => (x.id === r.id ? { ...x, url } : x)))}
+                  onChange={(url) => upd(`${k}.url`, r.id, { url })}
                 />
                 <WarnNote text={model.warnings[`${k}.url`]} />
+                {v201 && (
+                  <div className="editor-fields editor-fields--pair">
+                    <TextField
+                      label={`Push ${i + 1} name`}
+                      hint="For people, up to 64 characters. The status shows it."
+                      error={errAt(model, `${k}.name`)}
+                      ekey={`${k}.name`}
+                      dir="auto"
+                      value={r.name}
+                      onChange={(name) => upd(`${k}.name`, r.id, { name })}
+                    />
+                    <SwitchField
+                      label={`Push ${i + 1} is on`}
+                      hint={r.off ? OFF_HINT : 'Switched off, it keeps its URL and its key.'}
+                      error={errAt(model, `${k}.disabled`)}
+                      ekey={`${k}.disabled`}
+                      checked={!r.off}
+                      onChange={(on) => upd(`${k}.disabled`, r.id, { off: !on })}
+                    />
+                  </div>
+                )}
                 {live[i] != null && <p className="editor-live m-0">{live[i]}</p>}
               </li>
             );
           })}
         </ol>
       )}
-      <p className="field-hint m-0">{PUSH_HINT}</p>
+      {alike.map((group) => (
+        <WarnNote key={group[0]} text={alikeText(group)} />
+      ))}
+      <p className="field-hint m-0">{v201 ? PUSH_NAMES_HINT : PUSH_HINT}</p>
       <GroupError text={errAt(model, 'outputs.push')} />
       <div>
         <Button icon="plus" data-add="push" data-ekey="outputs.push" onClick={onAdd}>

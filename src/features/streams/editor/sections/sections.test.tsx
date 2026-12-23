@@ -479,8 +479,8 @@ describe('the editor sections', { timeout: 20_000 }, () => {
       ]);
     });
 
-    it("the hint says removing one of two same-looking destinations needs the other's key again", async () => {
-      await openEditor({ raw: PUSHES, resolved: PUSHES });
+    it("an older server: the hint says removing one of two same-looking destinations needs the other's key again", async () => {
+      await openEditor({ raw: PUSHES, resolved: PUSHES, old: true });
       expect(region('Push destinations')).toHaveTextContent(
         "The part ending in xxxxx (the stream key, shown by its first two characters) is kept as stored: leave it as it is. Change anything else in this URL and type the key again. Removing one of two destinations that show the same URL needs the other's key typed again.",
       );

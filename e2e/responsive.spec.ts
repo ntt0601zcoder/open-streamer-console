@@ -1,6 +1,7 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import {
   expect,
+  fillSettings,
   firstMount,
   go,
   inputSwitches,
@@ -11,6 +12,7 @@ import {
   need,
   type OtherEditor,
   serveFeed,
+  serveLabels,
   servePolicies,
   serveSwitchable,
   serveWebhooks,
@@ -18,6 +20,8 @@ import {
   streams,
   test,
   VOD_FILE,
+  WIDE_TAG,
+  wideTagPath,
 } from './fixtures';
 
 /**
@@ -85,9 +89,37 @@ const PAGES: {
     ready: (p) => p.locator('.sd-docs .unit-table'),
   },
   {
+    // A title, sixteen tags and the tag filter's panel (server v2.0.1).
+    name: 'the stream list with titles and tags, the tag filter open',
+    path: () => wideTagPath('list'),
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Tags: 1' }).click(),
+    ready: (p) => p.getByRole('checkbox', { name: WIDE_TAG }),
+  },
+  {
+    name: 'the stream grid with titles and tags',
+    path: () => wideTagPath('grid'),
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.locator(`.stream-card[data-name="${streams.open()}"] .st-tags`),
+  },
+  {
+    // The title, the description, the tags, the push destinations' switches and the sessions' countries.
+    name: 'a stream page with every label, push destination and country',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first(),
+  },
+  {
     name: 'the editor',
     path: () => `/streams/${streams.edit()}/edit`,
     ready: (p) => p.getByRole('heading', { level: 1, name: `Edit ${streams.edit()}` }),
+  },
+  {
+    name: 'the editor, the settings of v2.0.1 filled in',
+    path: () => `/streams/${streams.edit()}/edit`,
+    open: fillSettings,
+    ready: (p) => p.getByRole('list', { name: 'Tags as they are saved' }),
+    v201: true,
   },
   {
     name: 'new stream',
@@ -117,6 +149,13 @@ const PAGES: {
     ready: (p) => p.getByRole('slider', { name: 'Recording position' }),
   },
   { name: 'sessions', path: () => '/sessions', ready: (p) => p.getByRole('table', { name: 'Sessions' }) },
+  {
+    // The Country filter, with the longest name a country has as an option.
+    name: 'sessions with a country',
+    path: () => '/sessions',
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.getByRole('combobox', { name: 'Country' }),
+  },
   { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
   { name: 'metrics', path: () => '/metrics', ready: (p) => p.locator('.mx-family .mx-table').first() },
   { name: 'VOD', path: () => '/vod', ready: (p) => p.getByRole('table', { name: 'VOD mounts' }) },
@@ -198,7 +237,7 @@ const PAGES: {
   },
   {
     name: 'new policy',
-    path: () => '/policies/new',
+    path: () => '/new-policy',
     ready: (p) => p.getByRole('textbox', { name: 'Code' }),
     v201: true,
   },
@@ -273,6 +312,42 @@ function offscreen(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * The visible controls under 24 px either way (WCAG 2.5.8). A checkbox or a
+ * radio is as large as its label. Left out, as the rule does: a link within
+ * a sentence, which is as tall as its line.
+ */
+function smallTargets(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const inSentence = (el: Element): boolean => {
+      if (el.tagName !== 'A' || getComputedStyle(el).display !== 'inline') return false;
+      let block = el.parentElement;
+      while (block !== null && getComputedStyle(block).display === 'inline') block = block.parentElement;
+      const rest = block?.cloneNode(true) as Element | undefined;
+      for (const c of rest?.querySelectorAll('a, button, .visually-hidden') ?? []) c.remove();
+      return /[\p{L}\p{N}]/u.test(rest?.textContent ?? '');
+    };
+    const out: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, summary, [role="slider"]',
+    )) {
+      if (!el.checkVisibility({ visibilityProperty: true })) continue;
+      const own = el.getBoundingClientRect();
+      const label = el.matches('[type="checkbox"], [type="radio"]') ? el.closest('label') : null;
+      const r = label?.getBoundingClientRect() ?? own;
+      // Hidden from sight (visually-hidden) until focused: its size then is not this one.
+      if (own.width <= 1 || own.height <= 1) continue;
+      if ((r.width < 23.5 || r.height < 23.5) && !inSentence(el)) {
+        const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30);
+        out.push(
+          `${el.tagName.toLowerCase()}.${el.className} "${name}" ${Math.round(r.width)}x${Math.round(r.height)}`,
+        );
+      }
+    }
+    return out;
+  });
+}
+
 for (const size of WIDTHS) {
   test.describe(`${size.width} px`, () => {
     test.use({ viewport: size });
@@ -293,6 +368,7 @@ for (const size of WIDTHS) {
         expect(widths.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(widths.inner);
         expect(await offscreen(page), 'controls off screen').toEqual([]);
         expect(await ringClipped(page), 'focus rings cut by a fitting box').toEqual([]);
+        expect(await smallTargets(page), 'targets under 24 px').toEqual([]);
         if (pg.fitsFrom !== undefined && size.width >= pg.fitsFrom) {
           const table = (pg.table ?? pg.ready)(page);
           await expect(table.locator('xpath=..'), 'the table fits its card').toHaveAttribute('data-fits', '');
@@ -325,8 +401,47 @@ for (const size of WIDTHS) {
   });
 }
 
+/**
+ * A tag of 32 wide glyphs is cut inside what holds it: its card, its row or
+ * the page's header, whose other parts keep their place.
+ */
+for (const size of WIDTHS) {
+  test(`${size.width} px: a tag wider than its card is cut inside it`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await serveLabels(page, streams.open());
+    const name = streams.open();
+    for (const [path, holder] of [
+      [wideTagPath('grid'), `.stream-card[data-name="${name}"]`],
+      [wideTagPath('list'), `tr[data-name="${name}"] td.st-name`],
+      [`/streams/${name}`, '.page-header'],
+    ] as const) {
+      await go(page, path);
+      const box = page.locator(holder);
+      const chip = box.locator('.st-tag').first();
+      await expect(chip).toHaveText(WIDE_TAG, { timeout: 20_000 });
+      const out = await box.evaluate((el) => {
+        const css = getComputedStyle(el);
+        const right = el.getBoundingClientRect().right - Number.parseFloat(css.paddingRight);
+        return [...el.querySelectorAll('.st-tag, .stream-card-viewers')]
+          .map((e) => ({ text: e.textContent, over: Math.round(e.getBoundingClientRect().right - right) }))
+          .filter((e) => e.over > 0);
+      });
+      expect(out, `${path}: past the edge of ${holder}`).toEqual([]);
+      await expect(chip, `${path}: the whole tag`).toHaveAttribute('title', new RegExp(WIDE_TAG));
+      await fits(page, path);
+    }
+  });
+}
+
 /** The dialogs a phone opens: each fits the screen, and nothing in it scrolls sideways but a diff or a table. */
-const DIALOGS: { name: string; path: () => string; open: (p: Page) => Promise<void>; dialog: string | RegExp }[] = [
+const DIALOGS: {
+  name: string;
+  path: () => string;
+  /** Routes set up before the page is opened. */
+  before?: (p: Page) => Promise<void>;
+  open: (p: Page) => Promise<void>;
+  dialog: string | RegExp;
+}[] = [
   {
     name: 'Settings',
     path: () => '/',
@@ -360,6 +475,21 @@ const DIALOGS: { name: string; path: () => string; open: (p: Page) => Promise<vo
     },
     dialog: 'Review the save',
   },
+  {
+    name: 'the question that restarts a stream',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Restart', exact: true }).click(),
+    dialog: /^Restart /,
+  },
+  {
+    // A target whose name and URL are long.
+    name: 'the question that switches a push target off',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first().click(),
+    dialog: /^Switch off /,
+  },
 ];
 
 test.describe('375 px dialogs', () => {
@@ -367,6 +497,7 @@ test.describe('375 px dialogs', () => {
 
   for (const d of DIALOGS) {
     test(`${d.name} fits the screen`, async ({ page }) => {
+      await d.before?.(page);
       await go(page, d.path());
       await d.open(page);
       const dialog = page.getByRole('dialog', { name: d.dialog });
@@ -378,6 +509,7 @@ test.describe('375 px dialogs', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(375);
       expect(box.height).toBeLessThanOrEqual(812);
       expect(await offscreen(page), 'controls off screen').toEqual([]);
+      expect(await smallTargets(page), 'targets under 24 px').toEqual([]);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
     });

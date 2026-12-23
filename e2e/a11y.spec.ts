@@ -4,6 +4,7 @@ import {
   consoleUrl,
   creds,
   expect,
+  fillSettings,
   go,
   inputSwitches,
   maybe,
@@ -11,6 +12,7 @@ import {
   mode,
   need,
   serveFeed,
+  serveLabels,
   serverAddress,
   serveSwitchable,
   serveWebhooks,
@@ -18,6 +20,8 @@ import {
   soleCard,
   streams,
   test,
+  WIDE_TAG,
+  wideTagPath,
 } from './fixtures';
 
 /**
@@ -222,6 +226,34 @@ const PAGES: {
     ready: (p) => p.getByRole('table', { name: `Sessions of ${streams.open()}` }),
   },
   {
+    // A title, sixteen tags and the tag filter's panel (server v2.0.1).
+    name: 'the stream list with titles and tags, the tag filter open',
+    path: () => wideTagPath('list'),
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Tags: 1' }).click(),
+    ready: (p) => p.getByRole('checkbox', { name: WIDE_TAG }),
+  },
+  {
+    name: 'the stream grid with titles and tags',
+    path: () => wideTagPath('grid'),
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.locator(`.stream-card[data-name="${streams.open()}"] .st-tags`),
+  },
+  {
+    // The title, the description, the tags, the push destinations' switches and the sessions' countries.
+    name: 'a stream page with every label, push destination and country',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.getByRole('list', { name: 'Push destinations' }).getByRole('checkbox').first(),
+  },
+  {
+    name: 'the question that restarts a stream',
+    path: () => `/streams/${streams.open()}`,
+    before: (p) => serveLabels(p, streams.open()),
+    open: (p) => p.getByRole('button', { name: 'Restart', exact: true }).click(),
+    ready: (p) => p.getByRole('dialog', { name: `Restart ${streams.open()}?` }),
+  },
+  {
     name: 'the protected stream',
     path: () => `/streams/${streams.protected()}`,
     ready: (p) => p.getByRole('region', { name: 'Play', exact: true }),
@@ -278,6 +310,13 @@ const PAGES: {
       await p.getByRole('combobox', { name: 'Playback policy' }).selectOption(need('OSC_E2E_REQUIRE_POLICY'));
     },
     ready: (p) => p.getByRole('link', { name: `Open policy ${need('OSC_E2E_REQUIRE_POLICY')}` }),
+    v201: true,
+  },
+  {
+    name: 'the stream editor, the settings of v2.0.1 filled in',
+    path: () => `/streams/${streams.edit()}/edit`,
+    open: fillSettings,
+    ready: (p) => p.getByRole('list', { name: 'Tags as they are saved' }),
     v201: true,
   },
   {
@@ -377,7 +416,7 @@ const PAGES: {
   },
   {
     name: 'the policy editor with its error summary',
-    path: () => '/policies/new',
+    path: () => '/new-policy',
     open: async (p) => {
       await p.getByRole('textbox', { name: 'Denied addresses' }).fill('not an address');
       await p.getByRole('button', { name: 'Create policy' }).click();
@@ -388,7 +427,7 @@ const PAGES: {
   {
     // Not confirmed: nothing is made.
     name: "the policy editor's review",
-    path: () => '/policies/new',
+    path: () => '/new-policy',
     open: async (p) => {
       await p.getByRole('textbox', { name: 'Code' }).fill('osc-a11y');
       await p.getByRole('textbox', { name: 'Denied addresses' }).fill('10.0.0.0/8');

@@ -42,6 +42,7 @@ export const OUTCOME_TEXT: Record<Applied, string> = {
   started: 'Enabled: the stream started',
   stopped: 'Disabled: the stream stopped',
   unchanged: 'Saved: applied as unchanged',
+  metadata: 'Saved: only the title, the description or the tags changed. Nothing that runs was touched.',
   outputs: 'Saved: applied as outputs',
   live: 'Saved: applied as live',
   rebuild: 'Saved: applied as rebuild. Its viewers reconnected.',
@@ -111,6 +112,19 @@ export async function kickPublisher(name: string, client: QueryClient = queryCli
   return n;
 }
 
+/**
+ * POST /restart: the server ends name's running generation and builds it
+ * again. It answers before the stream is up, so what it answers is not
+ * kept; the states are read again, after a refusal too.
+ */
+export async function restartStream(name: string, client: QueryClient = queryClient): Promise<void> {
+  try {
+    await api(`${streamPath(name)}/restart`, { method: 'POST' });
+  } finally {
+    void refreshStream(name, client);
+  }
+}
+
 /** DELETE name with If-Match. */
 export async function deleteStream(
   name: string,
@@ -138,7 +152,7 @@ export async function reloadFromDisk(name: string, client: QueryClient = queryCl
 
 /** A 422's field paths, normalised: inputs[0].url is inputs.0.url. */
 const FIELD_RE =
-  /(?:^|[\s:])((?:name|disabled|template|inputs|layout|audio_language|transcode|thumbnail|dvr|outputs|playback_policy)(?:\[\d+\])?(?:\.[a-z_]+(?:\[\d+\]|\["[^"\s]+"\])?)*):\s/;
+  /(?:^|[\s:])((?:name|title|description|tags|disabled|template|inputs|layout|audio_language|transcode|thumbnail|dvr|live|outputs|playback_policy)(?:\[\d+\])?(?:\.[a-z_]+(?:\[\d+\]|\["[^"\s]+"\])?)*):\s/;
 
 /**
  * The field path a 422 error text names, or null. A header is written

@@ -38,12 +38,26 @@ describe('actions', { timeout: 15_000 }, () => {
     expect(srv.puts[1]?.ifMatch).toBeNull();
   });
 
-  it("the toast names each of the eight applied values with R-CN13's texts", () => {
+  it('fieldOf reads the paths of the title, the tags, the live segments, the recorded renditions and a push', () => {
+    expect(fieldOf('stream "cam1": title: 129 characters, want at most 128')).toBe('title');
+    expect(fieldOf('stream "cam1": tags[2]: repeats tags[0]')).toBe('tags.2');
+    expect(fieldOf('stream "cam1": live.segment_sec: 11, want 0 to 10')).toBe('live.segment_sec');
+    expect(fieldOf('stream "cam1": live: segment_sec 10 times window_segments 60 is 600 s, want at most 300')).toBe(
+      'live',
+    );
+    expect(fieldOf('stream "cam1": dvr.renditions[0]: "720p" is not a label of transcode.renditions')).toBe(
+      'dvr.renditions.0',
+    );
+    expect(fieldOf('stream "cam1": outputs.push[1].name: is blank; leave it out for none')).toBe('outputs.push.1.name');
+  });
+
+  it("the toast names each of the nine applied values with R-CN13's texts", () => {
     expect(OUTCOME_TEXT).toEqual({
       created: 'Saved: applied as created',
       started: 'Enabled: the stream started',
       stopped: 'Disabled: the stream stopped',
       unchanged: 'Saved: applied as unchanged',
+      metadata: 'Saved: only the title, the description or the tags changed. Nothing that runs was touched.',
       outputs: 'Saved: applied as outputs',
       live: 'Saved: applied as live',
       rebuild: 'Saved: applied as rebuild. Its viewers reconnected.',

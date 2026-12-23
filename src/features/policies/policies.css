@@ -2,7 +2,8 @@
    Loaded with the policy pages, so it stays out of the entry's CSS. */
 
 .policies .pol-name,
-.policies .pol-rules {
+.policies .pol-rules,
+.pol-unknown {
   overflow-wrap: anywhere;
 }
 

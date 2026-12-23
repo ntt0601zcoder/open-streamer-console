@@ -12,8 +12,9 @@ import { InputDots } from './InputDots';
 import { InputSwitchMenu } from './InputSwitchMenu';
 import { LastError } from './LastError';
 import { MediaSummary } from './MediaSummary';
+import { PushTargets } from './PushTargets';
 import { OUTPUT_LABEL, viewersOf } from './rows';
-import { formatKbps, hasStats, ingestKbps, measuring } from './stats';
+import { canSwitch, formatKbps, hasStats, ingestKbps } from './stats';
 import { Thumbnail } from './Thumbnail';
 
 const STALE = 'The last status read failed: the line stops at the last good read.';
@@ -52,11 +53,11 @@ const NO_MEDIA = 'No media from the active input';
  * active input delivers nothing (its words for a screen reader too); and
  * for a stream not running, no input in use or no media, in grey.
  */
-function IngestFigure({ status, at }: { status: Status; at: number }) {
+function IngestFigure({ status, measuring }: { status: Status; measuring: boolean }) {
   const kbps = ingestKbps(status);
   if (kbps !== null && kbps > 0) return <div className="now-figure">{formatKbps(kbps)}</div>;
   const live = status.state === 'running' || status.state === 'starting';
-  if (live && measuring(status, at)) return <div className="text-secondary now-ingest-note">Measuring…</div>;
+  if (live && measuring) return <div className="text-secondary now-ingest-note">Measuring…</div>;
   if (status.state === 'running')
     return (
       <div className="now-figure now-ingest--none">
@@ -86,6 +87,9 @@ function IngestFigure({ status, at }: { status: Status; at: number }) {
  * An editor gets the Switch input menu beside the dots (InputSwitchMenu,
  * with the resolved inputs' timeout_sec for the switch's deadline).
  *
+ * On a v2.0.1 server the push targets follow, with a switch each for an
+ * editor (PushTargets).
+ *
  * A v2.0.1 status (hasStats) adds the Ingest line, the active input's rate
  * with its own sparkline, and puts v1's media summary in the tracks'
  * place; a v2.0.0 status shows neither (the older-server rule).
@@ -96,7 +100,10 @@ export function NowCard({
   statusAt,
   statusFailed,
   failed,
+  measuring = false,
   resolved,
+  raw,
+  etag,
 }: {
   name: string;
   status: Status | undefined;
@@ -104,7 +111,12 @@ export function NowCard({
   statusFailed: boolean;
   /** The inputs seen failing (health.ts). */
   failed: readonly number[];
+  /** Its generation is still measuring at this read (stats.ts), so a rate of 0 is not a fact yet. */
+  measuring?: boolean;
   resolved: Stream;
+  /** The stored record and its ETag, which a push target's switch writes; none for a runtime stream. */
+  raw?: Stream | undefined;
+  etag?: string | undefined;
 }): JSX.Element {
   const interval = resolved.thumbnail?.interval_sec ?? 0;
   const timeouts = useMemo(() => (resolved.inputs ?? []).map((i) => i.timeout_sec), [resolved.inputs]);
@@ -172,7 +184,7 @@ export function NowCard({
         {stats && (
           <div className="now-viewers now-ingest">
             <Item title="Ingest">
-              <IngestFigure status={status} at={statusAt} />
+              <IngestFigure status={status} measuring={measuring} />
             </Item>
             {ingest.length >= 2 && (
               <Spark
@@ -190,12 +202,12 @@ export function NowCard({
         <Item title="Inputs">
           <div className="now-inputs">
             <InputDots status={status} failed={failed} />
-            <InputSwitchMenu name={name} read={{ status, at: statusAt }} timeouts={timeouts} />
+            <InputSwitchMenu name={name} read={{ status, at: statusAt }} timeouts={timeouts} failed={failed} />
           </div>
         </Item>
         {stats ? (
           <div className="media-wrap">
-            <MediaSummary status={status} measuring={measuring(status, statusAt)} />
+            <MediaSummary status={status} measuring={measuring} />
           </div>
         ) : (
           <Item title="Tracks">
@@ -211,6 +223,11 @@ export function NowCard({
                 ))}
               </span>
             )}
+          </Item>
+        )}
+        {canSwitch(status) && (resolved.outputs?.push ?? []).length > 0 && (
+          <Item title="Push destinations">
+            <PushTargets name={name} raw={raw} etag={etag} resolved={resolved} status={status} />
           </Item>
         )}
         <Item title="Generation">

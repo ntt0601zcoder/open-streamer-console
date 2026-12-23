@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import schemaText from '../../../api/schema.ts?raw';
 import { streamSchemaPaths } from '../../../test/schemaPaths';
-import { FIELD_PATHS, SECTIONS, sectionOf } from './sections';
+import { FIELD_PATHS, SECTIONS, sectionOf, sectionsFor } from './sections';
 
 describe('sections', () => {
   it("FIELD_PATHS is exactly the Stream schema's leaves", () => {
@@ -9,7 +9,7 @@ describe('sections', () => {
     expect([...FIELD_PATHS].sort()).toEqual(streamSchemaPaths(schemaText));
   });
 
-  it('the eleven sections, in order', () => {
+  it('the twelve sections, in order; an older server has no live segments', () => {
     expect(SECTIONS.map((s) => s.id)).toEqual([
       'general',
       'inputs',
@@ -21,8 +21,11 @@ describe('sections', () => {
       'transcoder',
       'watermark',
       'dvr',
+      'live',
       'thumbnail',
     ]);
+    expect(sectionsFor(true)).toBe(SECTIONS);
+    expect(SECTIONS.filter((s) => !sectionsFor(false).includes(s)).map((s) => s.id)).toEqual(['live']);
     expect(SECTIONS.find((s) => s.id === 'protection')?.title).toBe('Play protection');
   });
 
@@ -48,6 +51,10 @@ describe('sections', () => {
     expect(sectionOf('outputs.srt_passphrase')).toBe('protection');
     expect(sectionOf('outputs.hls')).toBe('outputs');
     expect(sectionOf('dvr')).toBe('dvr');
+    expect(sectionOf('dvr.renditions.0')).toBe('dvr');
+    expect(sectionOf('live')).toBe('live');
+    expect(sectionOf('tags.1')).toBe('general');
+    expect(sectionOf('outputs.push.0.name')).toBe('push');
     expect(sectionOf('name')).toBe('general');
     expect(sectionOf('layout')).toBe('tracks');
     expect(sectionOf('inputs[].url')).toBe('inputs');

@@ -13,7 +13,7 @@ import { formatCount } from '../../ui/format';
 import { PageHeader } from '../../ui/PageHeader';
 import { DeletePolicy } from './DeletePolicy';
 import { NoPolicies, NoSuchPolicy, noSuchPolicy } from './PolicyNotes';
-import { listsOf, REASON_TEXT, tokenText } from './rules';
+import { listsOf, REASON_TEXT, tokenText, unknownIn } from './rules';
 import './policies.css';
 
 /**
@@ -154,6 +154,7 @@ function StatusRead({
 
 function RulesCard({ policy }: { policy: Policy }) {
   const lists = listsOf(policy);
+  const unknown = Object.keys(unknownIn(policy));
   return (
     <Card title="Rules">
       <div className="datagrid pol-rules-grid">
@@ -169,7 +170,12 @@ function RulesCard({ policy }: { policy: Policy }) {
           />
         ))}
       </div>
-      {lists.length === 0 && (
+      {unknown.length > 0 && (
+        <p className="text-secondary mt-3 mb-0 pol-unknown">
+          {`It has ${unknown.length === 1 ? 'a setting' : 'settings'} that this console does not know: ${unknown.join(', ')}.`}
+        </p>
+      )}
+      {lists.length === 0 && unknown.length === 0 && (
         <p className="text-secondary mt-3 mb-0">No rules: every request passes, unless a token is required.</p>
       )}
     </Card>

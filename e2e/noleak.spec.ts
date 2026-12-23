@@ -17,6 +17,13 @@ test('a sentinel in localStorage is caught', async ({ page, noleak }) => {
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
+test('a storage key of its own is caught', async ({ page, noleak }) => {
+  noleak.expectLeak('the browser storage holds the key planted_key');
+  await page.goto(consoleUrl());
+  await page.evaluate(() => window.localStorage.setItem('planted_key', '{}'));
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
 test('a token in the page URL is caught', async ({ page, noleak }) => {
   noleak.expectLeak('the page URL holds token=');
   await page.goto(`${consoleUrl()}#/login?token=planted`);

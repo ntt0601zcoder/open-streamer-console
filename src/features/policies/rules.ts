@@ -7,8 +7,11 @@ import { redactText } from '../../lib/redact';
  * Policies pages, the stream editor and playback.
  */
 
-/** Each reason a play is refused for, in a few words: a policy's own, a kicked viewer's hold and a policy that is gone. */
-export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy', string> = {
+/** The player limits of the config (sessions.max_players…) that refuse a play, as session.refused names them. */
+type LimitReason = 'address_limit' | 'stream_limit' | 'server_limit';
+
+/** Each reason a play is refused for, in a few words: a policy's own, a kicked viewer's hold, a policy that is gone and a player limit. */
+export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy' | LimitReason, string> = {
   ip_denied: 'Address denied',
   ip_not_allowed: 'Address not allowed',
   country_denied: 'Country denied',
@@ -22,6 +25,9 @@ export const REASON_TEXT: Record<RefusalReason | 'held' | 'unknown_policy', stri
   expired: 'Token expired',
   held: 'Kicked a moment ago',
   unknown_policy: 'Unknown policy',
+  address_limit: 'Too many players from its address',
+  stream_limit: 'Too many players on the stream',
+  server_limit: 'Too many players on the server',
 };
 
 /** A reason inside a sentence: its REASON_TEXT from a small letter, or one this console does not know as the server names it. */
@@ -52,6 +58,28 @@ export const LIST_LABEL: Record<
 };
 
 type ListKey = keyof typeof LIST_LABEL;
+
+/** A policy's keys, in the contract's order. */
+export const POLICY_KEYS = [
+  'code',
+  'name',
+  'description',
+  'require_token',
+  'token_secret',
+  'allow_ips',
+  'deny_ips',
+  'allow_countries',
+  'deny_countries',
+  'allow_user_agents',
+  'deny_user_agents',
+  'allowed_domains',
+] as const satisfies readonly (keyof Policy)[];
+
+/** p's keys that this console does not know, with their values, as a server newer than it sent them; {} without one. */
+export function unknownIn(p: Policy): Record<string, unknown> {
+  const known: readonly string[] = POLICY_KEYS;
+  return Object.fromEntries(Object.entries(p).filter(([k]) => !known.includes(k)));
+}
 
 /** What a server without the policy routes is told (the older-server rule). */
 export const NO_POLICIES = 'This server has no playback policies: they arrive with Open Streamer v2.0.1.';
@@ -95,8 +123,14 @@ export function listsOf(p: Policy): { key: ListKey; label: string; entries: read
     .filter((l) => l.entries.length > 0);
 }
 
-/** The policy's rules in a line: each non-empty list counted, or its countries named; "No rules" without one. */
+/**
+ * The policy's rules in a line: each non-empty list counted, or its
+ * countries named, and how many settings this console does not know, as each
+ * may be a rule; "No rules" without any.
+ */
 export function rulesSummary(p: Policy): string {
-  const lists = listsOf(p);
-  return lists.length === 0 ? 'No rules' : lists.map((l) => PART[l.key](l.entries)).join(' · ');
+  const unknown = Object.keys(unknownIn(p)).length;
+  const parts = listsOf(p).map((l) => PART[l.key](l.entries));
+  if (unknown > 0) parts.push(counted(unknown, 'unknown setting'));
+  return parts.length === 0 ? 'No rules' : parts.join(' · ');
 }

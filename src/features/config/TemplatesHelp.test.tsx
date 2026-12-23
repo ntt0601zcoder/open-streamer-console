@@ -49,7 +49,15 @@ describe('TemplatesHelp', () => {
     render(<TemplatesHelp templates={[]} v201={false} onJump={() => {}} />);
     expect(screen.queryByRole('rowheader', { name: 'playback_policy' })).toBeNull();
     expect(screen.queryByRole('rowheader', { name: 'transcode.video' })).toBeNull();
+    expect(screen.queryByRole('rowheader', { name: 'live' })).toBeNull();
+    expect(screen.queryByText(/no title, description or tags/)).toBeNull();
     expect(screen.getByRole('rowheader', { name: 'outputs' })).toBeInTheDocument();
+  });
+
+  it('says that a template gives no title, description or tags', () => {
+    render(<TemplatesHelp templates={[]} onJump={() => {}} />);
+    expect(screen.getByText(/A template gives no title, description or tags/)).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'live' })).toBeInTheDocument();
   });
 
   it("lists the config's templates, each a jump", async () => {

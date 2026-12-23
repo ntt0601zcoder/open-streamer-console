@@ -78,6 +78,20 @@ describe('DeletePolicy', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("a list the server cut short says how many more, and links to the policy's page", async () => {
+    const { user, dlg, onDone } = await pressed(
+      refusal(409, 'policy_in_use', 'the policy is in use', ['stream cam1', 'and 1052 more']),
+    );
+    expect(await screen.findByText('Policy geo-vn is in use. Remove it from these first:')).toBeInTheDocument();
+    const last = within(dlg()).getAllByRole('listitem').at(-1) as HTMLElement;
+    expect(last).toHaveTextContent("and 1,052 more: see the policy's page");
+    const link = within(last).getByRole('link', { name: "and 1,052 more: see the policy's page" });
+    expect(link).toHaveAttribute('href', '/policies/geo-vn');
+    await user.click(link);
+    // Already on that page: the dialog goes, so the page shows.
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it('412: says it changed, and Read again reads it and closes', async () => {
     const { user, dlg, onDone, client } = await pressed(refusal(412, 'precondition_failed', 'the document changed'));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -115,6 +129,25 @@ describe('DeletePolicy', () => {
   it("any other refusal shows the server's words, and Delete may be pressed again", async () => {
     const { user, srv, dlg } = await pressed(refusal(500, 'config_write_failed', 'the config could not be written'));
     expect(await screen.findByRole('alert')).toHaveTextContent('the config could not be written');
+    srv.deleteAnswer = null;
+    await user.click(within(dlg()).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Deleted policy geo-vn.')).toBeInTheDocument();
+  });
+
+  it('a 422 names what is wrong outside the policy, redacted, and links to Config', async () => {
+    const line = 'templates[0] (cams).outputs.hls: want true or false, token=abc123';
+    const { user, srv, dlg, onDone } = await pressed(
+      refusal(422, 'invalid_config', 'the config is invalid', [line, 'streams[2] (cam9) was left out']),
+    );
+    const alert = await within(dlg()).findByRole('alert');
+    expect(alert).toHaveTextContent('templates[0] (cams).outputs.hls: want true or false, token=xxxxx');
+    expect(dlg()).toHaveTextContent(
+      'The config has errors outside this policy. Fix them in Config, then delete again.',
+    );
+    const link = within(dlg()).getByRole('link', { name: 'Config' });
+    expect(link).toHaveAttribute('href', '/config');
+    expect(onDone).not.toHaveBeenCalled();
+    // Mended elsewhere meanwhile: Delete tries again.
     srv.deleteAnswer = null;
     await user.click(within(dlg()).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Deleted policy geo-vn.')).toBeInTheDocument();

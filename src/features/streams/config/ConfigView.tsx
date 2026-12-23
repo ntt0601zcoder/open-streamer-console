@@ -9,7 +9,7 @@ import { Card } from '../../../ui/Card';
 import { Icon } from '../../../ui/icons';
 import { TableScroll } from '../../../ui/TableScroll';
 import { SourceMark, unitSources } from '../DocumentView';
-import { SECTIONS, type SectionDef, type SectionId } from './sections';
+import { type SectionDef, type SectionId, sectionsFor } from './sections';
 import {
   INPUT_COLUMNS,
   type LiveFacts,
@@ -54,9 +54,17 @@ function Cell({ c }: { c: ViewCell }) {
 function Row({ r, canOpen }: { r: ViewRow; canOpen(href: string): boolean }) {
   if (r.link !== undefined && !canOpen(r.link.href)) return null;
   return (
-    <div className="datagrid-item" data-path={r.path}>
+    <div
+      className={r.prose === true && r.path === 'description' ? 'datagrid-item sc-wide' : 'datagrid-item'}
+      data-path={r.path}
+    >
       <div className="datagrid-title">{r.label}</div>
-      <div className={r.mono === true ? 'datagrid-content font-monospace' : 'datagrid-content'}>
+      <div
+        className={['datagrid-content', r.mono === true ? 'font-monospace' : '', r.prose === true ? 'sc-prose' : '']
+          .filter(Boolean)
+          .join(' ')}
+        dir={r.prose === true ? 'auto' : undefined}
+      >
         {r.icon !== undefined && <Icon name={r.icon} size={16} />}
         {r.link === undefined ? r.text : <Link href={r.link.href}>{r.link.text}</Link>}
       </div>
@@ -230,6 +238,7 @@ export function ConfigView({
   const read = usePolicies({ enabled: hasPolicies });
   const facts: LiveFacts = {
     ...live,
+    v201: hasPolicies,
     policies: {
       list: read.data?.policies ?? null,
       missing: !hasPolicies,
@@ -238,7 +247,7 @@ export function ConfigView({
     },
   };
 
-  // A server older than v2.0.1 has no video settings and no playback policy: no mark for them.
+  // A server older than v2.0.1 has no video settings, no live segments and no playback policy: no mark for them.
   const video = showsVideo(resolved, live);
   const unitsOf = (def: SectionDef) =>
     def.units.filter((u) => (u === 'transcode.video' ? video : u === 'playback_policy' ? hasPolicies : true));
@@ -260,7 +269,7 @@ export function ConfigView({
           : `Values as the stream runs them. Each unit says whether this stream writes it or inherits it from template ${template}.`}
       </p>
       <div className="row row-cards sc-grid">
-        {SECTIONS.map((def) => (
+        {sectionsFor(hasPolicies).map((def) => (
           <div key={def.id} className={WIDE.has(def.id) ? 'col-12' : 'col-lg-6'} data-section={def.id}>
             <Card
               level={3}

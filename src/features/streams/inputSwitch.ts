@@ -16,8 +16,8 @@ import { type ToastTone, useToast } from '../../ui/Toasts';
 
 /** An input's start limit without timeout_sec. */
 export const DEFAULT_START_SEC = 10;
-/** The pipeline's stall limit (pipeline.DefaultStallTimeout). */
-export const STALL_SEC = 4;
+/** The pipeline's stall limit (the server's pipeline.DefaultStallTimeout): 15 s in all by default, as its error says. */
+export const STALL_SEC = 5;
 /** How long after the deadline a status read may still show the outcome. */
 export const SETTLE_GRACE_MS = 5_000;
 /** How often the status is read while a switch is pending. */

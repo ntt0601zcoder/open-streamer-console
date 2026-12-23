@@ -61,7 +61,8 @@ export const asset = (name: string, kind: 'image' | 'font' = /\.(ttf|otf)$/.test
 export function masked(s: Stream): Stream {
   const out = structuredClone(s);
   if (out.outputs?.srt_passphrase !== undefined && out.outputs.srt_passphrase !== '') out.outputs.srt_passphrase = MASK;
-  if (out.outputs?.push !== undefined) out.outputs.push = out.outputs.push.map((p) => ({ url: redactTyped(p.url) }));
+  if (out.outputs?.push !== undefined)
+    out.outputs.push = out.outputs.push.map((p) => ({ ...p, url: redactTyped(p.url) }));
   for (const i of out.inputs ?? [])
     if (i.headers !== undefined) i.headers = Object.fromEntries(Object.keys(i.headers).map((k) => [k, MASK]));
   return out;

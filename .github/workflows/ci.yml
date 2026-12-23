@@ -109,12 +109,12 @@ jobs:
   # The end-to-end suite (R-CN17, Task 20) in Task 0's image as the job
   # container (amd64; R-CN20), against a real server: the server repo at
   # vars.OSV2_SERVER_REF (default main). It uses the site verify built,
-  # never rebuilding it (I-10). globalSetup starts
-  # e2e/harness (OSC_E2E_MODE=standalone, no OSC_E2E_SERVER_URL), which
-  # writes .e2e-bin/e2e-env.json and fails the run at stop if any process
-  # printed a sentinel. A server with the playback policies gets the v2.0.1
-  # fixtures; the ladder specs skip here and run in e2e-ladder. No report or
-  # trace is uploaded: they would hold the test credentials.
+  # never rebuilding it (I-10). globalSetup starts e2e/harness
+  # (OSC_E2E_MODE=standalone, no OSC_E2E_SERVER_URL), which writes
+  # .e2e-bin/e2e-env.json and fails the run at stop if any process printed a
+  # sentinel. A server with the playback policies gets the v2.0.1 fixtures;
+  # the ladder specs skip here and run in e2e-ladder. No report or trace is
+  # uploaded: they would hold the test credentials.
   e2e:
     needs: verify
     runs-on: ubuntu-24.04
@@ -199,11 +199,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The ladder and codec specs (the tests tagged @ladder), beside e2e: the
-  # same image and site, and the server commit whose transcoder was built.
-  # They encode on the CPU (x264, x265, SVT-AV1). The tests tagged @gpu need
-  # an NVIDIA GPU and are left out; any other test that skips fails the job
-  # (OSC_E2E_NO_SKIP).
+  # The ladder and codec specs (the tests tagged @ladder, in every project),
+  # beside e2e: the same image and site, and the server commit whose
+  # transcoder was built. They encode on the CPU (x264, x265, SVT-AV1). The
+  # tests tagged @gpu need an NVIDIA GPU and are left out; any other test
+  # that skips fails the job (OSC_E2E_NO_SKIP).
   e2e-ladder:
     needs: [verify, transcoder]
     runs-on: ubuntu-24.04
@@ -250,7 +250,7 @@ jobs:
           OSC_E2E_FIXTURES: .e2e-server/testdata/fixtures
           OSC_E2E_TRANSCODER_BIN: .e2e-bin/ostranscoder-amd64/ostranscoder
           OSC_E2E_NO_SKIP: "1"
-        run: npx playwright test --project=main --grep @ladder --grep-invert @gpu
+        run: npx playwright test --grep @ladder --grep-invert @gpu
 
   # The older-server rule: the console works on server v2.0.0, the last one
   # without v2.0.1's routes, as console v2.0.0 did. Every Chromium spec but

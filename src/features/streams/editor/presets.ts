@@ -38,7 +38,7 @@ export function applyPreset(r: RungRow, id: PresetId): RungRow {
     : { ...r, width: '', resize: '', height: String(p.height), bitrate: String(p.bitrate_kbps) };
 }
 
-/** x264's and x265's presets, fastest to slowest; placebo is not one the server takes (D4). */
+/** x264's and x265's presets, fastest to slowest. */
 export const SOFTWARE_PRESETS = [
   'ultrafast',
   'superfast',
@@ -49,6 +49,7 @@ export const SOFTWARE_PRESETS = [
   'slow',
   'slower',
   'veryslow',
+  'placebo',
 ] as const;
 
 /** A new rung's label: {height}p, or copy, made distinct in the ladder with -2, -3 and so on. */

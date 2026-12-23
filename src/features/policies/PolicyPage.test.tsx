@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Policy } from '../../api/contract';
 import { POLL_MS } from '../../api/queries';
 import { signOut } from '../../api/session';
 import { MASK } from '../../lib/redact';
@@ -86,6 +87,15 @@ describe('PolicyPage', () => {
     policyServer({ policies: [policy('geo-vn')] });
     open();
     expect(await card('Rules')).toHaveTextContent('No rules: every request passes, unless a token is required.');
+  });
+
+  it('names a setting that this console does not know, and never says that there are no rules then', async () => {
+    await signInAs('viewer');
+    policyServer({ policies: [{ ...policy('geo-vn'), zz_new: ['x'] } as unknown as Policy] });
+    open();
+    const rules = await card('Rules');
+    expect(rules).toHaveTextContent('It has a setting that this console does not know: zz_new.');
+    expect(rules).not.toHaveTextContent('No rules');
   });
 
   it('used by links its streams', async () => {

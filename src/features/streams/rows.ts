@@ -2,6 +2,7 @@ import type { Status, StreamList } from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { type OutputName, servedOutputs } from '../play/urls';
 import { failedOf, type Health, healthOf, type InputMemo } from './health';
+import { labelsOf } from './labels';
 import { hasStats, measuring } from './stats';
 
 /**
@@ -15,6 +16,9 @@ export interface StreamRow {
   kind: 'configured' | 'runtime';
   disabled: boolean;
   template?: string;
+  /** Its document's title and tags (server v2.0.1), redacted; absent without one. */
+  title?: string;
+  tags?: readonly string[];
   state: Status['state'] | 'disabled';
   /** The input in use, redacted; absent when none is. */
   activeInput?: string;
@@ -34,7 +38,7 @@ export interface StreamRow {
   /** Its open recording gets media (/metrics' openstreamer_dvr_recording): the REC chip. */
   recording?: boolean;
   /**
-   * Its generation is in its first MEASURE_MS at the read's time (stats.ts),
+   * Its generation was first seen less than MEASURE_MS before the read (stats.ts),
    * so a rate of 0 says Measuring… and not an amber dash. Computed when the
    * rows are built, so the read time itself never reaches a row; false
    * without stats or without a read time.
@@ -92,8 +96,8 @@ function fromStatus(
 ): StreamRow {
   if (st === undefined) return row;
   row.status = st;
-  row.measuring = at !== undefined && hasStats(st) && measuring(st, at);
   const memo = note?.(st);
+  row.measuring = at !== undefined && hasStats(st) && measuring(st, at, memo?.generation);
   row.failed = failedOf(st, memo);
   // A disabled stream is never labelled; its status is stopped anyway.
   row.health = row.disabled ? { label: null, reasons: [] } : healthOf(st, memo);
@@ -128,10 +132,11 @@ function base(name: string, kind: StreamRow['kind'], disabled: boolean, template
  * does (an auto-publish between the two reads) is shown; a configured
  * name that /streams no longer lists (deleted between them) is not.
  * note, when given, feeds each status to the shared input memory, whose
- * memo gives the row its failed inputs and its Exhausted label. recording
- * names the streams whose recording gets media. at is the read's time
- * (dataUpdatedAt), which sets each row's measuring; without it no row is
- * measuring (there is no default: a 0 would make every row measure).
+ * memo gives the row its failed inputs, its Exhausted label and when its
+ * generation was first seen. recording names the streams whose recording
+ * gets media. at is the read's time (dataUpdatedAt), which sets each row's
+ * measuring; without it no row is measuring (there is no default: a 0
+ * would make every row measure).
  */
 export function buildRows(
   list: StreamList,
@@ -148,7 +153,8 @@ export function buildRows(
     const name = s.name ?? '';
     if (name === '' || seen.has(name)) continue;
     seen.add(name);
-    rows.push(fromStatus(base(name, 'configured', s.disabled === true, s.template), byName.get(name), note, at));
+    const row = { ...base(name, 'configured', s.disabled === true, s.template), ...labelsOf(s) };
+    rows.push(fromStatus(row, byName.get(name), note, at));
   }
   for (const r of list.runtime) {
     if (seen.has(r.name)) continue;

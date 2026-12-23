@@ -2,7 +2,7 @@ import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { hangUntilAborted, json, mockFetch, SERVER, signInForTest } from '../test/http';
+import { hangUntilAborted, json, ME, mockFetch, SERVER, signInForTest } from '../test/http';
 import { status } from '../test/streams';
 import { statsStatus } from '../test/v201';
 import { ApiError } from './client';
@@ -30,7 +30,7 @@ import {
   useVodMounts,
   useWebhooks,
 } from './queries';
-import { signOut } from './session';
+import { currentSession, refreshSession, signOut } from './session';
 
 const wrapper = ({ children }: { children: ReactNode }) =>
   createElement(QueryClientProvider, { client: queryClient }, children);
@@ -289,6 +289,153 @@ describe('queries', () => {
       expect(result.current.v).toBe(true);
       expect(calls).toHaveLength(1);
     });
+
+    it('an upgraded server is asked again: the answer holds for the version that gave it', async () => {
+      await signInForTest();
+      let version = '2.0.0';
+      const { calls } = mockFetch((url) => {
+        if (url.endsWith('/me')) return json(200, { ...ME, version });
+        return version === '2.0.0' ? plain404() : json(200, { policies: [] });
+      });
+      const seen: boolean[] = [];
+      const { result } = renderHook(
+        () => {
+          const v = useV201();
+          seen.push(v);
+          return v;
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toBe(false));
+      // The same server, read again at the same version: still the older one, and not asked again.
+      await act(async () => {
+        await refreshSession();
+      });
+      expect(result.current).toBe(false);
+      expect(calls.filter((c) => c.url.endsWith('/policies'))).toHaveLength(1);
+      version = '2.0.1';
+      seen.length = 0;
+      await act(async () => {
+        await refreshSession();
+      });
+      await waitFor(() => expect(queryClient.getQueryState([SERVER.url, 'alice', 'policies'])?.status).toBe('success'));
+      expect(result.current).toBe(true);
+      // The old version's 404 is not taken for the new one's answer, even for a render.
+      expect(seen).not.toContain(false);
+      // And back: a server put back to v2.0.0 is known by its first answer.
+      version = '2.0.0';
+      await act(async () => {
+        await refreshSession();
+        await invalidate(['policies']);
+      });
+      await waitFor(() => expect(result.current).toBe(false));
+    });
+
+    it('a role change keeps the answer: no v2.0.1 control flashes, and nothing is asked again', async () => {
+      await signInForTest();
+      let role = 'editor';
+      const { calls } = mockFetch((url) => (url.endsWith('/me') ? json(200, { ...ME, role }) : plain404()));
+      const seen: boolean[] = [];
+      const { result } = renderHook(
+        () => {
+          const v = useV201();
+          seen.push(v);
+          return v;
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toBe(false));
+      seen.length = 0;
+      role = 'viewer';
+      await act(async () => {
+        await refreshSession();
+      });
+      expect(currentSession()?.role).toBe('viewer');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(result.current).toBe(false);
+      expect(seen).not.toContain(true);
+      expect(calls.filter((c) => c.url.endsWith('/policies'))).toHaveLength(1);
+    });
+
+    it("the older version's 404 that answers after the upgrade says nothing of the new one", async () => {
+      await signInForTest();
+      let version = ME.version;
+      let answer = () => {};
+      const held = new Promise<void>((r) => {
+        answer = r;
+      });
+      let asked = 0;
+      mockFetch(async (url) => {
+        if (url.endsWith('/me')) return json(200, { ...ME, version });
+        if (++asked > 1) return json(200, { policies: [] });
+        await held;
+        return plain404();
+      });
+      const seen: boolean[] = [];
+      const { result } = renderHook(
+        () => {
+          const v = useV201();
+          seen.push(v);
+          return { v, list: usePolicies() };
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(asked).toBe(1));
+      version = '2.0.1';
+      // The new version alone makes the read stale: no event asks for it here.
+      await act(async () => {
+        await refreshSession();
+        answer();
+        await held;
+      });
+      await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+      expect(result.current.v).toBe(true);
+      expect(seen).not.toContain(false);
+      expect(asked).toBe(2);
+    });
+
+    it.each(['the 404', 'the version'])(
+      'upgraded, put back and upgraded again: asked anew, %s first',
+      async (first) => {
+        let version = '2.0.1';
+        await signInForTest(SERVER, { ...ME, version });
+        let held: Promise<void> | undefined;
+        mockFetch(async (url) => {
+          if (url.endsWith('/me')) return json(200, { ...ME, version });
+          if (version === '2.0.1') return json(200, { policies: [] });
+          await held;
+          return plain404();
+        });
+        const { result } = renderHook(() => ({ list: usePolicies(), v: useV201() }), { wrapper });
+        await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+        // Put back to v2.0.0: its 404 answers a read of the v2.0.1 session, before or after /me says so.
+        version = '2.0.0';
+        if (first === 'the 404') {
+          await act(() => invalidate(['policies']));
+          await waitFor(() => expect(result.current.v).toBe(false));
+          await act(() => refreshSession());
+        } else {
+          let answer = () => {};
+          held = new Promise((r) => {
+            answer = r;
+          });
+          await act(async () => {
+            const read = invalidate(['policies']);
+            await refreshSession();
+            answer();
+            await read;
+          });
+        }
+        await waitFor(() => expect(result.current.list.isError).toBe(true));
+        // Upgraded again: the 404 noted under this same version is forgotten.
+        version = '2.0.1';
+        await act(() => refreshSession());
+        expect(result.current.v).toBe(true);
+        await act(() => invalidate(['policies']));
+        await waitFor(() => expect(result.current.list.isSuccess).toBe(true));
+        expect(result.current.v).toBe(true);
+      },
+    );
 
     it('two callers make one request', async () => {
       await signInForTest();

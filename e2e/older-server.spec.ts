@@ -4,11 +4,11 @@ import { expect, go, streams, test } from './fixtures';
  * The older-server rule: this console on a v2.0.0 server, which the server
  * picker allows, shows what console v2.0.0 did and says what the server
  * lacks. Skipped against a newer server, which is told as the console tells
- * it: it has the policies route. CI's suite runs on the server's main, so a
- * step of its own runs this file on the server at v2.0.0, with
- * OSC_E2E_OLDER_SERVER set: there a skip would hide that it checks nothing,
- * so a newer server fails. e2e:local runs it with OSV2_SERVER_DIR at a
- * v2.0.0 checkout.
+ * it: it has the policies route. CI's e2e job runs on the server's main, so
+ * a job of its own (e2e-older-server) runs the whole main project, this file
+ * in it, on the server at v2.0.0, with OSC_E2E_OLDER_SERVER set: there a
+ * skip would hide that this file checks nothing, so a newer server fails.
+ * e2e:local runs it with OSV2_SERVER_DIR at a v2.0.0 checkout.
  */
 
 test.beforeEach(async ({ otherEditor }) => {
@@ -44,6 +44,27 @@ test('the stream editor says the server has no playback policies, and offers no 
   await expect(card.getByRole('combobox')).toHaveCount(0);
 });
 
+test('the stream editor and the stream page have none of the settings of v2.0.1', async ({ page }) => {
+  await go(page, `/streams/${streams.edit()}/edit`);
+  // The policies' read has answered once the section says the server has none.
+  await expect(
+    page.getByRole('region', { name: 'Playback policy' }).getByText(/^This server has no playback policies/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Add push destination' }).click();
+  await page.getByRole('textbox', { name: 'Keep for (hours)' }).fill('24');
+  await page.getByRole('button', { name: 'Add rendition' }).click();
+  for (const name of ['Title', 'Description', 'Tags', 'Push 1 name', 'Gain (dB)', 'Segment length (s)'])
+    await expect(page.getByLabel(name, { exact: true }), name).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'Renditions recorded' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Live segments' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+
+  await go(page, `/streams/${streams.edit()}`);
+  await expect(page.getByRole('region', { name: 'Recording (DVR)' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Live segments' })).toHaveCount(0);
+  await expect(page.locator('[data-path="title"], [data-path="tags"]')).toHaveCount(0);
+});
+
 test('the Policies page says the server has none', async ({ page }) => {
   await go(page, '/policies');
   await expect(page.getByRole('heading', { level: 1, name: 'Playback policies' })).toBeVisible();
@@ -61,4 +82,8 @@ test('a stream page has no Switch input and no Ingest', async ({ page }) => {
   await expect(now).toContainText('Input 1');
   await expect(now.getByText('Ingest', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Switch input' })).toHaveCount(0);
+  // Nor what it cannot do or has no word for: Restart, the push destinations' switches.
+  await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restart' })).toHaveCount(0);
+  await expect(now.getByText('Push destinations')).toHaveCount(0);
 });

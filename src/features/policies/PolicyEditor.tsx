@@ -15,10 +15,11 @@ import { Icon } from '../../ui/icons';
 import { SecretField } from '../../ui/SecretField';
 import { useSaveBarHeight } from '../../ui/useSaveBarHeight';
 import { SwitchField, TextField } from '../streams/editor/sections/controls';
+import { UnknownKeys } from '../streams/editor/UnknownKeys';
 import { LIST_KEYS, type ListKey, prettyPolicy } from './draft';
 import { PolicyEditHead } from './PolicyEditHead';
 import { NoPolicies, NoSuchPolicy, noSuchPolicy } from './PolicyNotes';
-import { LIST_LABEL } from './rules';
+import { LIST_LABEL, unknownIn } from './rules';
 import { type PolicyEdit, type PolicyReview, usePolicyEdit } from './usePolicyEdit';
 import './policies.css';
 
@@ -33,7 +34,7 @@ const LABELS: Record<string, string> = {
 };
 
 /**
- * The policy editor (#/policies/new with no code, #/policies/<code>/edit):
+ * The policy editor (#/new-policy with no code, #/policies/<code>/edit):
  * v1's policy dialog as a page. A free draft, checks at Save, a review
  * with the diff, then the write (usePolicyEdit). The stored token secret
  * never reaches it: the server sends the mask, and a typed one shows in
@@ -106,6 +107,11 @@ function Editor({ stored }: { stored: Versioned<Policy> | null }) {
         ) : (
           <>
             <Summary m={m} ref={summary} />
+            <UnknownKeys of="policy" keys={Object.keys(m.draft.unknown ?? {})}>
+              <Link href="/config" className="btn">
+                Open Config
+              </Link>
+            </UnknownKeys>
             {/* No edit while a save is checked or sent: what is reviewed is what is written. */}
             <div className="editor-column" inert={m.busy}>
               <PolicyCard m={m} />
@@ -262,7 +268,11 @@ function focusControl(key: string) {
   el?.focus({ preventScroll: true });
 }
 
-/** What a refused Save, or a 422, left to fix, in the page's order; a line whose control is on the page focuses it. */
+/**
+ * What a refused Save, or a 422, left to fix, in the page's order; a line
+ * whose control is on the page focuses it, and lines about other entries
+ * of the config send to Config.
+ */
 function Summary({ m, ref }: { m: PolicyEdit; ref: Ref<HTMLDivElement> }) {
   const keys = Object.keys(LABELS).filter((k) => m.errors[k] !== undefined);
   const plain = [m.errors.size, ...m.unplaced].filter((t) => t !== undefined);
@@ -292,6 +302,11 @@ function Summary({ m, ref }: { m: PolicyEdit; ref: Ref<HTMLDivElement> }) {
           <li key={t}>{redactText(t)}</li>
         ))}
       </ul>
+      {m.elsewhere && (
+        <p className="mt-2 mb-0">
+          The config has errors outside this policy. Fix them in <Link href="/config">Config</Link>, then save again.
+        </p>
+      )}
     </div>
   );
 }
@@ -366,15 +381,6 @@ function Failure({ m }: { m: PolicyEdit }) {
         </ConfirmDialog>
       </>
     );
-  if (err.code === 'config_invalid_entries')
-    return (
-      <Alert>
-        <span>
-          The config has entries the server left out at its last load. Fix them in <Link href="/config">Config</Link>,
-          then save again.
-        </span>
-      </Alert>
-    );
   if (err.status === 413) return <ErrorBanner error="The policy is too large for the server: shorten its lists." />;
   return <ErrorBanner error={err} />;
 }
@@ -394,6 +400,8 @@ function Review({ m, review, titleRef }: { m: PolicyEdit; review: PolicyReview; 
   const confirm = m.isNew ? 'Create policy' : 'Confirm save';
   const a = before === null ? '{}' : prettyPolicy(before);
   const b = prettyPolicy(after);
+  // Kept, since no control changes them; the diff shows them on both sides.
+  const unknown = Object.keys(unknownIn(after));
   // The stored secret is known only as the mask: any other value is a change.
   const endsSecret = (before?.token_secret ?? '') !== '' && after.token_secret !== before?.token_secret;
   return (
@@ -409,6 +417,13 @@ function Review({ m, review, titleRef }: { m: PolicyEdit; review: PolicyReview; 
           <p className="m-0">The token secret changes: both sides show it as xxxxx.</p>
         ) : (
           a === b && <p className="m-0">What changes is hidden: both sides show it as xxxxx.</p>
+        )}
+        {unknown.length > 0 && (
+          <p className="m-0">
+            {unknown.length === 1
+              ? `${unknown[0]} stays as it is: this console does not know it.`
+              : `${unknown.join(', ')} stay as they are: this console does not know them.`}
+          </p>
         )}
         <DiffView
           a={a}

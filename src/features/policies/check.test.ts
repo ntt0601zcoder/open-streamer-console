@@ -187,26 +187,56 @@ describe('checkPolicy', () => {
 });
 
 describe('placePolicyErrors', () => {
-  it('puts each line on the control whose key it names', () => {
+  it('puts each line that names the policy, or no entry, on the control whose key it names', () => {
     const country = 'policies[0] (geo-vn).allow_countries: needs sessions.geoip_db';
-    const token = 'policies[0] (p).require_token: needs token_secret or sessions.token_secret';
+    const token = 'policies[0] (geo-vn).require_token: needs token_secret or sessions.token_secret';
     const ip = 'spec: validate: deny_ips[3]: "x" is no address or CIDR';
-    expect(placePolicyErrors([country, token, ip, 'something else'])).toEqual({
+    expect(placePolicyErrors([country, token, ip, 'something else'], 'geo-vn')).toEqual({
       placed: { 'lists.allow_countries': country, require_token: token, 'lists.deny_ips': ip },
       unplaced: ['something else'],
+      elsewhere: false,
     });
   });
 
-  it('reads a key as a whole word followed by : or [, whatever the policy is called', () => {
+  it('reads a key only right after the policy it names, whatever that is called', () => {
     const size = 'policies[0] (name): the policy is larger than 65536 bytes encoded';
+    const line = 'policies[0] (name): line 4: name: odd';
+    expect(placePolicyErrors([size, line, 'nickname: no'], 'name')).toEqual({
+      placed: {},
+      unplaced: [size, line, 'nickname: no'],
+      elsewhere: false,
+    });
     const secret = 'policies[0] (code-name).token_secret: 3 bytes, want 16 to 256';
-    expect(placePolicyErrors([size, secret, 'nickname: no'])).toEqual({
-      placed: { token_secret: secret },
-      unplaced: [size, 'nickname: no'],
+    expect(placePolicyErrors([secret], 'code-name').placed).toEqual({ token_secret: secret });
+  });
+
+  it.each([
+    'policies[1] (c).allow_ips[0]: "x" is no address or CIDR, want one such as 192.0.2.7 or 10.0.0.0/8',
+    'policies[1] (a-b).code: "a-b" is repeated (policies[0])',
+    'policies[1] ("a b").code: "a b" is not a policy code (1 to 64 of A-Z, a-z, 0-9, _ and -)',
+    'policies[1].code: is required',
+    'sessions.token_secret: 3 bytes, want 16 to 256',
+    'streams[0] (a): line 9: outputs.play_auth: needs sessions.token_secret',
+    'templates[0] (a).name: "a" is repeated (templates[1])',
+  ])('leaves a line about another entry off the controls, and says so: %s', (line) => {
+    expect(placePolicyErrors([line], 'a')).toEqual({ placed: {}, unplaced: [line], elsewhere: true });
+  });
+
+  it("an entry left out for the policy's own error is nothing to fix elsewhere", () => {
+    const own = 'policies[0] (a).allow_countries: needs sessions.geoip_db';
+    const rest = [
+      'templates[0] (cams).playback_policy: a was left out',
+      'streams[0] (cam1): line 9: template: cams was left out',
+      'and 3 more',
+    ];
+    expect(placePolicyErrors([own, ...rest], 'a')).toEqual({
+      placed: { 'lists.allow_countries': own },
+      unplaced: rest,
+      elsewhere: false,
     });
   });
 
   it('joins two lines of one control', () => {
-    expect(placePolicyErrors(['name: a.', 'name: b.']).placed).toEqual({ name: 'name: a. name: b.' });
+    expect(placePolicyErrors(['name: a.', 'name: b.'], 'a').placed).toEqual({ name: 'name: a. name: b.' });
   });
 });

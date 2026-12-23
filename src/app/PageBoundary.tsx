@@ -7,7 +7,8 @@ import { Button } from '../ui/Button';
  * the network dropped. It says so and offers Reload, which signs out (the
  * password is in memory only) and comes back to the address after signing
  * in. The top bar and the navigation stay, and another address (at) tries
- * again.
+ * again. A part that an editor loads later has a boundary of its own
+ * (ui/LazyPart.tsx), so its draft stays.
  */
 export class PageBoundary extends Component<{ at: string; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };

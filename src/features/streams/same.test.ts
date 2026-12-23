@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Status } from '../../api/contract';
 import { status, streamList } from '../../test/streams';
-import { inputStat, renditionStat, statsStatus, trackStat } from '../../test/v201';
+import { inputStat, renditionStat, seenSince, statsStatus, trackStat } from '../../test/v201';
 import { buildRows, type StreamRow } from './rows';
 import { sameRow } from './same';
 
@@ -11,7 +11,7 @@ const AT = Date.parse(SINCE) + 60_000;
 
 /** cam1's row from st, read at at. */
 function rowOf(st: Status, at = AT): StreamRow {
-  const row = buildRows(streamList([{ name: st.name }]), [st], undefined, undefined, at)[0];
+  const row = buildRows(streamList([{ name: st.name }]), [st], seenSince, undefined, at)[0];
   if (row === undefined) throw new Error('no row');
   return row;
 }
@@ -104,6 +104,17 @@ describe('sameRow', () => {
     const measured = rowOf(st, Date.parse(SINCE) + 12_000);
     expect(measuring.measuring).toBe(true);
     expect(sameRow(measuring, measured)).toBe(false);
+  });
+
+  it('another title or tag is not, nor a push target renamed or switched off', () => {
+    const a = { ...rowOf(two()), title: 'Kênh 1', tags: ['HD'] };
+    expect(sameRow(a, structuredClone(a))).toBe(true);
+    expect(sameRow(a, { ...a, title: 'Kênh 2' })).toBe(false);
+    expect(sameRow(a, { ...a, tags: ['HD', 'khu 2'] })).toBe(false);
+    const push = { id: '1a2b3c4d', target: 'rtmp://h/a', state: 'publishing', connects: 1, failures: 0 };
+    const b = rowOf(two({ pushes: [push] }));
+    expect(sameRow(b, rowOf(two({ pushes: [{ ...push, name: 'backup' }] })))).toBe(false);
+    expect(sameRow(b, rowOf(two({ pushes: [{ ...push, state: 'disabled' }] })))).toBe(false);
   });
 
   it('a newer read with nothing shown changed is the same', () => {

@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { LazyPart } from './LazyPart';
 
 export interface DiffViewProps {
   /** The left side, read-only: the stored document. */
@@ -17,8 +18,8 @@ const Impl = lazy(() => import('./DiffViewImpl'));
 /** Two documents side by side with their changes marked, opened at the first change (412 merges, config review). */
 export function DiffView(p: DiffViewProps) {
   return (
-    <Suspense fallback={<p className="editor-loading">Loading the comparison…</p>}>
+    <LazyPart what="The comparison" loading="Loading the comparison…">
       <Impl {...p} />
-    </Suspense>
+    </LazyPart>
   );
 }

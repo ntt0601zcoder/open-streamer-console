@@ -69,6 +69,16 @@ describe('InputSwitchMenu', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('an idle input that failed says so in its item', async () => {
+    await signInAs('editor');
+    const st = two({
+      input_stats: [inputStat(0, { state: 'active', bitrate_kbps: 4500 }), inputStat(1, { state: 'idle' })],
+    });
+    renderUi(<InputSwitchMenu name="cam1" read={{ status: st, at: 1 }} timeouts={[]} failed={[1]} />);
+    await userEvent.click(toggle());
+    expect(screen.getByRole('button', { name: 'Input 2 Failed' })).toBeInTheDocument();
+  });
+
   it('a viewer sees none', async () => {
     await signInAs('viewer');
     renderUi(menu(two()));
@@ -174,8 +184,8 @@ describe('InputSwitchMenu', () => {
     await settleFetches();
     fireEvent.click(screen.getByRole('button', { name: /^Input 2 / }));
     await settleFetches();
-    await act(() => vi.advanceTimersByTimeAsync(11_000 + SETTLE_GRACE_MS + 50));
-    expect(texts().at(-1)).toBe("Input 2 didn't take over within 11 s. The stream stayed on input 1.");
+    await act(() => vi.advanceTimersByTimeAsync(12_000 + SETTLE_GRACE_MS + 50));
+    expect(texts().at(-1)).toBe("Input 2 didn't take over within 12 s. The stream stayed on input 1.");
   });
 
   it('the compact menu chosen before its read answers ends as not yet', async () => {
@@ -186,7 +196,7 @@ describe('InputSwitchMenu', () => {
     fireEvent.click(toggle('Switch input of cam1'));
     fireEvent.click(screen.getByRole('button', { name: /^Input 2 / }));
     await settleFetches();
-    await act(() => vi.advanceTimersByTimeAsync(14_000 + SETTLE_GRACE_MS + 50));
+    await act(() => vi.advanceTimersByTimeAsync(15_000 + SETTLE_GRACE_MS + 50));
     expect(texts().at(-1)).toBe("Input 2 hasn't taken over yet. The stream is still on input 1.");
   });
 

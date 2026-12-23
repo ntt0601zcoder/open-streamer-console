@@ -6,6 +6,7 @@ import type { Policy } from '../../api/contract';
 import { signOut } from '../../api/session';
 import { navigateNow, useHashRoute } from '../../app/hashLocation';
 import { LeaveGuardHost } from '../../app/leaveGuard';
+import { matchPath } from '../../app/routes';
 import { MASK } from '../../lib/redact';
 import { mockFetch } from '../../test/http';
 import { noRoute, type PolicyServer, policyServer, refusal } from '../../test/policyServer';
@@ -50,7 +51,7 @@ async function openNew(o: Parameters<typeof policyServer>[0] = {}) {
       <PolicyEditor />
       <LeaveGuardHost />
     </>,
-    { path: '/policies/new' },
+    { path: '/new-policy' },
   );
   await screen.findByRole('textbox', { name: 'Code' });
   return { srv, ...ui };
@@ -205,6 +206,16 @@ describe('PolicyEditor', () => {
     expect(history.at(-1)).toBe('/policies/y');
   });
 
+  it('a policy named new goes to its own page, not back to this one', async () => {
+    const { history } = await openNew();
+    type('Code', 'new');
+    await press('Create policy');
+    await userEvent.click(within(await review('Review the new policy')).getByRole('button', { name: 'Create policy' }));
+    expect(await screen.findByText('Created policy new.')).toBeInTheDocument();
+    expect(history.at(-1)).toBe('/policies/new');
+    expect(matchPath('/policies/new')?.route.path).toBe('/policies/:code');
+  });
+
   it('while Save checks the code, the fields take no input', async () => {
     let answer: (r: Response) => void = () => {};
     await openNew({ getAnswers: [new Promise<Response>((r) => (answer = r))] });
@@ -298,6 +309,52 @@ describe('PolicyEditor', () => {
     await press('Confirm save');
     await waitFor(() => expect(puts(srv)).toHaveLength(1));
     expect(puts(srv)[0]?.body).toEqual({ ...LOCKED, name: 'Mine' });
+  });
+
+  describe('a setting that this console does not know', () => {
+    const NEWER = { ...GEO, zz_new: { max: 3 }, zz_more: true } as unknown as Policy;
+
+    it('is named at the top, kept by a save, and said so in the review', async () => {
+      const { srv } = await openEdit(NEWER);
+      expect(screen.getByText(/^This policy has settings that this console does not know: /)).toHaveTextContent(
+        'does not know: zz_new, zz_more. The form keeps them as they are, and a save sends them back.',
+      );
+      expect(screen.getByRole('link', { name: 'Open Config' })).toHaveAttribute(
+        'href',
+        expect.stringMatching(/\/config$/),
+      );
+      await press('Save');
+      expect(screen.getByText('Nothing to save.')).toBeInTheDocument();
+      type('Name', 'mine');
+      await press('Save');
+      expect(await review()).toHaveTextContent('zz_new, zz_more stay as they are: this console does not know them.');
+      await press('Confirm save');
+      expect(await screen.findByText('Saved policy geo-vn.')).toBeInTheDocument();
+      expect(puts(srv)[0]?.body).toEqual({ ...NEWER, name: 'mine' });
+    });
+
+    it('is not spoken of when there is none', async () => {
+      await openEdit();
+      type('Name', 'mine');
+      await press('Save');
+      expect(await review()).not.toHaveTextContent('does not know');
+      await press('Back to edit');
+      expect(screen.queryByText(/this console does not know/)).toBeNull();
+    });
+
+    it('is theirs after a 412, whichever version stays: no one changed it here', async () => {
+      const { srv } = await openEdit(NEWER, { putAnswers: [refusal(412, 'precondition_failed', 'changed')] });
+      type('Name', 'mine');
+      await press('Save');
+      await review();
+      const theirs = { ...GEO, name: 'theirs', zz_new: { max: 9 }, zz_third: 1 } as unknown as Policy;
+      srv.policies = [theirs];
+      srv.etag = '"p7"';
+      await press('Confirm save');
+      await userEvent.click(await screen.findByRole('button', { name: 'Overwrite with mine' }));
+      expect(await screen.findByText('Saved policy geo-vn.')).toBeInTheDocument();
+      expect(puts(srv)[1]?.body).toEqual({ ...theirs, name: 'mine' });
+    });
   });
 
   describe('a 412 keeps the draft and offers Overwrite with mine or Load theirs', () => {
@@ -437,13 +494,32 @@ describe('PolicyEditor', () => {
     expect(box('Name')).toHaveValue('mine');
   });
 
-  it('config_invalid_entries links to Config', async () => {
-    await refusedWith(refusal(409, 'config_invalid_entries', 'skipped'));
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent(
-      'The config has entries the server left out at its last load. Fix them in Config, then save again.',
+  it('a 422 about another entry marks no control, and links to Config', async () => {
+    const other = 'policies[1] (other).allow_ips[0]: "x" is no address or CIDR';
+    await refusedWith(refusal(422, 'invalid_config', 'the config is invalid', [other]));
+    expect(within(summary()).getByText(other)).toBeInTheDocument();
+    expect(within(summary()).queryByRole('button')).toBeNull();
+    expect(box('Allowed addresses')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(summary()).toHaveTextContent(
+      'The config has errors outside this policy. Fix them in Config, then save again.',
     );
-    expect(within(alert).getByRole('link', { name: 'Config' })).toHaveAttribute('href', '/config');
+    expect(within(summary()).getByRole('link', { name: 'Config' })).toHaveAttribute('href', '/config');
+    expect(box('Name')).toHaveValue('mine');
+    // The next Save starts anew: what it finds is on this page, and nothing sends to Config.
+    await userEvent.type(box('Allowed addresses'), 'x');
+    await press('Save');
+    expect(within(summary()).getByRole('button')).toHaveTextContent('Allowed addresses');
+    expect(summary()).not.toHaveTextContent('outside this policy');
+    expect(within(summary()).queryByRole('link', { name: 'Config' })).toBeNull();
+  });
+
+  it('a 422 about a GeoIP file that cannot be opened sends to Config too', async () => {
+    await refusedWith(
+      refusal(422, 'invalid_config', 'the config is invalid', ['sessions.geoip_db: the file cannot be opened']),
+    );
+    expect(summary()).toHaveTextContent(
+      'The config has errors outside this policy. Fix them in Config, then save again.',
+    );
   });
 
   it('a 413 says to shorten the lists', async () => {
@@ -471,6 +547,7 @@ describe('PolicyEditor', () => {
       /needs token_secret or sessions\.token_secret$/,
     );
     expect(within(summary()).getByText('other token=xxxxx')).toBeInTheDocument();
+    expect(within(summary()).queryByRole('link', { name: 'Config' })).toBeNull();
     expect(summary()).toHaveFocus();
     expect(box('Name')).toHaveValue('mine');
   });

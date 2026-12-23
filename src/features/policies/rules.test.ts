@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REFUSAL_REASONS } from '../../api/contract';
+import { type Policy, REFUSAL_REASONS } from '../../api/contract';
 import { MASK } from '../../lib/redact';
 import { policy } from '../../test/v201';
 import { LIST_LABEL, NO_POLICIES, REASON_TEXT, reasonWords, rulesSummary, tokenText } from './rules';
@@ -49,6 +49,14 @@ describe('rulesSummary', () => {
     );
   });
 
+  it('a setting that this console does not know is counted: it may be a rule', () => {
+    const newer = (o: object) => ({ code: 'p', ...o }) as unknown as Policy;
+    expect(rulesSummary(newer({ zz: 1 }))).toBe('1 unknown setting');
+    expect(rulesSummary(newer({ deny_ips: ['10.0.0.1'], zz: 1, yy: 2 }))).toBe(
+      'Deny 1 address rule · 2 unknown settings',
+    );
+  });
+
   it('No rules with no list, or empty ones', () => {
     expect(rulesSummary(policy('p'))).toBe('No rules');
     expect(rulesSummary(policy('p', { deny_ips: [] }))).toBe('No rules');
@@ -65,7 +73,7 @@ describe('reasonWords', () => {
 });
 
 describe('the fixed texts', () => {
-  it('REASON_TEXT words every refusal reason, and held and unknown_policy', () => {
+  it('REASON_TEXT words every refusal reason, held, unknown_policy and the player limits', () => {
     expect(REASON_TEXT).toEqual({
       ip_denied: 'Address denied',
       ip_not_allowed: 'Address not allowed',
@@ -80,6 +88,9 @@ describe('the fixed texts', () => {
       expired: 'Token expired',
       held: 'Kicked a moment ago',
       unknown_policy: 'Unknown policy',
+      address_limit: 'Too many players from its address',
+      stream_limit: 'Too many players on the stream',
+      server_limit: 'Too many players on the server',
     });
     for (const r of REFUSAL_REASONS) expect(REASON_TEXT[r]).toBeTruthy();
   });

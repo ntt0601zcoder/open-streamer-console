@@ -1,15 +1,16 @@
-import type { Transcode, TranscodeVideo } from '../../../api/contract';
+import type { Dvr, LiveSegments, Push, Transcode, TranscodeVideo } from '../../../api/contract';
 import type { Stream } from '../../../api/queries';
-import { MASK, redactTyped } from '../../../lib/redact';
+import { MASK, redactText, redactTyped } from '../../../lib/redact';
 import { type Unit, unitsFor } from '../../../lib/x13';
 import { ALL_OUTPUTS, type OutputName } from '../../play/urls';
 import { SECTIONS, type SectionId } from '../config/sections';
+import { DEFAULT_SEGMENT_SEC, DEFAULT_WINDOW, liveOf } from '../config/segments';
 import { formatLeaf } from '../config/values';
-import { canonical, clone, protectionLost, setUnit, unitValue, writes } from '../inherit';
+import { canonical, clone, protectionLost, sameDoc, setUnit, unitValue, writes } from '../inherit';
 import { OUTPUT_LABEL } from '../rows';
 import { normalRung } from './codecs';
 import { type CheckContext, effectiveUnit } from './effective';
-import { FIELD_SPECS } from './fields';
+import { FIELD_SPECS, type ObjectPath, specPath, unknownIn, unknownKeys } from './fields';
 
 /**
  * What the review step shows, all pure: the document with no secret in
@@ -46,19 +47,25 @@ const REPLACED = '(replaced)';
 /**
  * doc with no secret shown: a passphrase or header value that is xxxxx
  * stays, any other becomes (replaced); a URL the API sent stays, a typed
- * one goes through redactTyped. A stored document comes back unchanged.
+ * one goes through redactTyped; the texts for people go through redactText,
+ * as the server shows them. A stored document comes back unchanged.
  */
 export function reviewDoc(doc: Stream, known: ReadonlySet<string>): Stream {
   const out = clone(doc) as Stream;
+  if (typeof out.title === 'string') out.title = redactText(out.title);
+  if (typeof out.description === 'string') out.description = redactText(out.description);
+  if (Array.isArray(out.tags)) out.tags = out.tags.map((t) => (typeof t === 'string' ? redactText(t) : t));
   const o = out.outputs as Record<string, unknown> | undefined;
   if (o !== undefined) {
     const p = o.srt_passphrase;
     if (typeof p === 'string' && p !== '' && p !== MASK) o.srt_passphrase = REPLACED;
     else if (p !== undefined && typeof p !== 'string') o.srt_passphrase = REPLACED;
     if (Array.isArray(o.push))
-      o.push = o.push.map((x: { url?: unknown }) =>
-        typeof x?.url === 'string' ? { ...x, url: showUrl(x.url, known) } : x,
-      );
+      o.push = o.push.map((x: { url?: unknown; name?: unknown }) => ({
+        ...x,
+        ...(typeof x?.url === 'string' ? { url: showUrl(x.url, known) } : {}),
+        ...(typeof x?.name === 'string' ? { name: redactText(x.name) } : {}),
+      }));
   }
   if (Array.isArray(out.inputs))
     out.inputs = out.inputs.map((i) => {
@@ -89,24 +96,32 @@ const UNIT_TITLE: Record<Unit, string> = {
   'transcode.watermark': 'Watermark',
   'transcode.video': 'Video',
   dvr: 'Recording (DVR)',
+  live: 'Live segments',
   thumbnail: 'Thumbnail',
   playback_policy: 'Playback policy',
 };
 
 const LABEL = new Map(FIELD_SPECS.map((s) => [s.path, s.label]));
 
-/** Rows matched: first by equal content, then by index; the rest added or removed. */
-function matchRows<T>(before: readonly T[], after: readonly T[]) {
-  const usedB = new Set<number>();
-  const pairs: [number, number][] = [];
-  const left: number[] = [];
-  after.forEach((a, j) => {
-    const i = before.findIndex((b, k) => !usedB.has(k) && canonical(b) === canonical(a));
-    if (i >= 0) {
+/** Rows matched: first the pairs known, then by equal content, by each of keys and by index; the rest added or removed. */
+function matchRows<T>(
+  before: readonly T[],
+  after: readonly T[],
+  keys: readonly ((t: T) => string)[] = [],
+  known: readonly [number, number][] = [],
+) {
+  const usedB = new Set(known.map(([i]) => i));
+  const pairs = [...known];
+  const usedA = new Set(known.map(([, j]) => j));
+  let left = after.map((_, j) => j).filter((j) => !usedA.has(j));
+  for (const key of [canonical as (t: T) => string, ...keys])
+    left = left.filter((j) => {
+      const i = before.findIndex((b, k) => !usedB.has(k) && key(b) === key(after[j] as T));
+      if (i < 0) return true;
       usedB.add(i);
       pairs.push([i, j]);
-    } else left.push(j);
-  });
+      return false;
+    });
   const added: number[] = [];
   for (const j of left) {
     if (j < before.length && !usedB.has(j)) {
@@ -123,6 +138,31 @@ type Value = unknown | typeof UNKNOWN;
 
 const get = (o: unknown, k: string): unknown =>
   o !== null && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
+
+/**
+ * The lines of the keys that this console does not know, of the object at
+ * path: that each came, went or changed. Its value is not said, since
+ * nothing here knows what it holds; the document below shows it as the
+ * server sent it, or as it was typed in the JSON.
+ */
+function unknownLines(path: ObjectPath, b: unknown, a: unknown, prefix = ''): string[] {
+  const was = unknownKeys(b, path) ?? {};
+  const is = unknownKeys(a, path) ?? {};
+  return [...new Set([...Object.keys(was), ...Object.keys(is)])]
+    .filter((k) => canonical(was[k]) !== canonical(is[k]))
+    .map((k) => `${prefix}${k}: ${!Object.hasOwn(was, k) ? 'added' : !Object.hasOwn(is, k) ? 'removed' : 'changed'}`);
+}
+
+/** The units that are objects of fields: the others are lists of rows, or one value. */
+const OBJECT_UNITS: readonly (Unit & ObjectPath)[] = [
+  'outputs',
+  'transcode.audio',
+  'transcode.watermark',
+  'transcode.video',
+  'dvr',
+  'live',
+  'thumbnail',
+];
 
 /**
  * What changes, per section in SECTIONS order, worded as the stream
@@ -156,17 +196,35 @@ export function changeLines(
     if (isNew) return b === undefined || b === false || b === '' ? null : `${label}: ${wb}`;
     return wa === wb ? null : `${label}: ${wa} → ${wb}`;
   };
+  /** A text for people: as the server would show it, and marked when all that changed is what is not shown. */
+  const textLine = (p: 'title' | 'tags'): string | null => {
+    const was = proseOf(base[p]);
+    const is = proseOf(doc[p]);
+    if (canonical(was) === canonical(is)) return null;
+    const wa = formatLeaf(p, was, {});
+    const wb = formatLeaf(p, is, {});
+    const label = LABEL.get(p) ?? p;
+    if (isNew) return `${label}: ${wb}`;
+    return wa === wb ? `${label}: ${wb} (replaced)` : `${label}: ${wa} → ${wb}`;
+  };
   const out: { section: SectionId; lines: string[] }[] = [];
   const done = new Set<Unit>();
 
   for (const sec of SECTIONS) {
     const lines: string[] = [];
     if (sec.id === 'general') {
-      for (const p of ['name', 'template', 'disabled'] as const) {
-        const l = leafLine(LABEL.get(p) ?? p, p, base[p], doc[p], base, doc);
-        if (l !== null) lines.push(l);
-      }
+      const leaf = (p: 'name' | 'template' | 'disabled') => leafLine(LABEL.get(p) ?? p, p, base[p], doc[p], base, doc);
+      const all = [
+        leaf('name'),
+        textLine('title'),
+        descriptionLine(base.description ?? '', doc.description ?? ''),
+        textLine('tags'),
+        leaf('template'),
+        leaf('disabled'),
+      ];
+      lines.push(...all.filter((l) => l !== null), ...unknownLines('', base, doc));
     }
+    if (sec.id === 'transcoder') lines.push(...unknownLines('transcode', base.transcode, doc.transcode, 'transcode.'));
     for (const u of sec.units) {
       const b = before(u);
       const a = after(u);
@@ -175,19 +233,14 @@ export function changeLines(
           lines.push(`${UNIT_TITLE[u]}: written here, no longer inherited from ${t}`);
         if (writes(base, u) && !writes(doc, u)) lines.push(`${UNIT_TITLE[u]}: from ${t} again`);
       }
+      const first = !done.has(u);
       done.add(u);
       if (a === UNKNOWN) continue;
       const hb = setUnit({}, u, b);
       const ha = setUnit({}, u, a);
       if (sec.id === 'inputs') lines.push(...inputLines(b as Input[] | undefined, a as Input[] | undefined, known));
       else if (sec.id === 'push')
-        lines.push(
-          ...pushLines(
-            get(b, 'push') as { url: string }[] | undefined,
-            get(a, 'push') as { url: string }[] | undefined,
-            known,
-          ),
-        );
+        lines.push(...pushLines(get(b, 'push') as Push[] | undefined, get(a, 'push') as Push[] | undefined, known));
       else if (sec.id === 'transcoder' && u === 'transcode.renditions')
         lines.push(...rungLines(b as Rendition[] | undefined, a as Rendition[] | undefined, isNew));
       else
@@ -202,13 +255,28 @@ export function changeLines(
           const key = p === u ? null : p.slice(u.length + 1);
           const vb = key === null ? b : get(b, key);
           const va = key === null ? a : get(a, key);
+          // The default margin's words follow the position: with none written, none changed.
+          if (p.startsWith(`${WM}.margin_`) && vb === undefined && va === undefined) continue;
           const l = leafLine(LABEL.get(p) ?? p, p, vb, va, hb, ha);
           if (l !== null) lines.push(l);
         }
+      const at = first ? OBJECT_UNITS.find((x) => x === u) : undefined;
+      if (at !== undefined) lines.push(...unknownLines(at, b, a, `${at}.`));
     }
     if (lines.length > 0) out.push({ section: sec.id, lines });
   }
   return out;
+}
+
+const WM: Unit = 'transcode.watermark';
+
+/** A text for people, or a list of them, with an empty one read as none. */
+const proseOf = (v: string | string[] | undefined) => (v === undefined || v.length === 0 ? undefined : v);
+
+/** The description's line: that it changed, since the document below shows the text. */
+function descriptionLine(b: string, a: string): string | null {
+  if (a === b) return null;
+  return `Description: ${b === '' ? 'written' : a === '' ? 'removed' : 'changed'}`;
 }
 
 function secretLine(b: unknown, a: unknown): string | null {
@@ -253,27 +321,68 @@ function inputLines(b: Input[] | undefined, a: Input[] | undefined, known: Reado
       else if (hy[n] !== MASK && hy[n] !== hx[n]) lines.push(`${row}, header ${n}: value replaced`);
     }
     for (const n of Object.keys(hx)) if (!(n in hy)) lines.push(`${row}, header ${n}: removed`);
+    lines.push(...unknownLines('inputs[]', x, y, `${row}: `));
   }
   return lines;
 }
 
-function pushLines(
-  b: { url: string }[] | undefined,
-  a: { url: string }[] | undefined,
-  known: ReadonlySet<string>,
-): string[] {
+/** A push row by its URL and name: a switch stays the same row through a move. */
+const pushKey = (p: Push) => canonical([p.url, p.name ?? '']);
+
+/**
+ * Two lists of pushes matched as the server gives their keys back
+ * (spec.KeepPushes): of those that show one URL, first the ones whose name
+ * one entry on each side has, wherever either stands; then the rest in
+ * order, when each side has as many. So a first name, and a switch, is an
+ * edit of its row and never a move. When the counts differ, those of one
+ * name are paired so where they can be, and matchRows takes what is left.
+ */
+function matchPushRows(before: readonly Push[], after: readonly Push[]) {
+  const pairs: [number, number][] = [];
+  const free = (l: readonly Push[], side: 0 | 1, is: (p: Push) => boolean) =>
+    l.flatMap((p, i) => (is(p) && !pairs.some((x) => x[side] === i) ? [i] : []));
+  /** Pairs the entries that is picks, in order, when both sides have as many of them, and at most max. */
+  const pair = (is: (p: Push) => boolean, max = Number.POSITIVE_INFINITY) => {
+    const b = free(before, 0, is);
+    const a = free(after, 1, is);
+    if (a.length === b.length && a.length <= max) pairs.push(...b.map((i, n): [number, number] => [i, a[n] as number]));
+  };
+  for (const url of new Set(after.map((p) => p.url))) {
+    const names = new Set(after.filter((p) => p.url === url).map((p) => p.name ?? ''));
+    const named = (n: string) => (p: Push) => p.url === url && (p.name ?? '') === n;
+    for (const n of names) if (n !== '') pair(named(n), 1);
+    pair((p) => p.url === url);
+    for (const n of names) pair(named(n));
+  }
+  return matchRows(before, after, [pushKey, (p) => p.url], pairs);
+}
+
+/** A push in a line: its number, and its name when it has one. */
+const pushWord = (p: Push | undefined, i: number) =>
+  (p?.name ?? '') === '' ? `Push ${i + 1}` : `Push ${i + 1} (${redactText(p?.name ?? '')})`;
+
+function pushLines(b: Push[] | undefined, a: Push[] | undefined, known: ReadonlySet<string>): string[] {
   const before = b ?? [];
   const after = a ?? [];
-  const { pairs, added, removed } = matchRows(before, after);
+  const { pairs, added, removed } = matchPushRows(before, after);
   const lines: string[] = [];
-  for (const j of added) lines.push(`Push ${j + 1} added: ${showUrl(after[j]?.url ?? '', known)}`);
-  for (const i of removed) lines.push(`Push ${i + 1} removed: ${showUrl(before[i]?.url ?? '', known)}`);
+  for (const j of added)
+    lines.push(
+      `${pushWord(after[j], j)} added${after[j]?.disabled === true ? ', switched off' : ''}: ${showUrl(after[j]?.url ?? '', known)}`,
+    );
+  for (const i of removed) lines.push(`${pushWord(before[i], i)} removed: ${showUrl(before[i]?.url ?? '', known)}`);
   for (const [i, j] of pairs) {
-    const x = before[i]?.url ?? '';
-    const y = after[j]?.url ?? '';
-    if (x === y) {
-      if (i !== j) lines.push(`Push ${i + 1} moved to ${j + 1}`);
-    } else lines.push(`Push ${j + 1}: URL ${showUrl(x, known)} → ${showUrl(y, known)}`);
+    const x = before[i];
+    const y = after[j];
+    const row = `Push ${j + 1}`;
+    if (i !== j) lines.push(`Push ${i + 1} moved to ${j + 1}`);
+    if (x?.url !== y?.url) lines.push(`${row}: URL ${showUrl(x?.url ?? '', known)} → ${showUrl(y?.url ?? '', known)}`);
+    const wa = formatLeaf('outputs.push.0.name', x?.name, {});
+    const wb = formatLeaf('outputs.push.0.name', y?.name, {});
+    if (wa !== wb) lines.push(`${row}: Name: ${wa} → ${wb}`);
+    if ((x?.disabled === true) !== (y?.disabled === true))
+      lines.push(`${pushWord(y, j)}: switched ${y?.disabled === true ? 'off' : 'on'}`);
+    lines.push(...unknownLines('outputs.push[]', x, y, `${row}: `));
   }
   return lines;
 }
@@ -320,6 +429,7 @@ function rungLines(b: Rendition[] | undefined, a: Rendition[] | undefined, isNew
       const wb = formatLeaf(path, y[k], hy);
       if (wa !== wb) lines.push(`${row}: ${LABEL.get(`transcode.renditions[].${k}`) ?? k}: ${wa} → ${wb}`);
     }
+    lines.push(...unknownLines('transcode.renditions[]', x, y, `${row}: `));
   }
   return lines;
 }
@@ -332,6 +442,24 @@ export const REBUILD_LINE =
   'The transcoder restarts with the new settings: every viewer reconnects, and recordings start a new segment.';
 /** The review's line when the transcoder's settings are written out and stay what they were (D9). */
 export const DEFAULTS_LINE = 'No effect on the running stream: these are the defaults.';
+
+/** The review's line when only the texts for people change: nothing that runs reads them (applied: metadata). */
+export const METADATA_LINE =
+  'Only the title, the description or the tags change: nothing that runs is touched, and no viewer notices.';
+/** The review's line when the length of the live segments changes. */
+export const SEGMENT_LINE =
+  'HLS and DASH: the open segment and every later one take the new length, and the playlists list more segments for a minute or so.';
+/** The review's line when only the number of segments listed changes. */
+export const WINDOW_LINE =
+  'HLS and DASH playlists list the new number of segments: a shorter list drops the oldest at once.';
+/** The review's line when the renditions recorded change in a recording that goes on. */
+export const RECORD_LINE =
+  'The recording goes on with the new renditions from the next segment. What is recorded stays as it is.';
+/** The review's lines when the audio's gain changes: applied to the audio that is encoded, and nothing beside a copy. */
+export const GAIN_LINE = 'The audio moves to the new level with no break.';
+export const GAIN_COPY_LINE = "The gain does nothing while the source's audio is copied.";
+/** The review's line when push targets are named or moved, and none starts or stops. */
+export const PUSH_KEPT_LINE = 'No push reconnects.';
 
 /** The review's line when the playback policy changes: the server applies it as it applies the outputs. */
 export const POLICY_LINE =
@@ -352,7 +480,8 @@ const normalVideo = (v: TranscodeVideo | undefined) =>
 /**
  * Whether two transcode blocks differ after D9 normalisation (normalRung
  * on every rung, video defaults left out). A block without a rung runs
- * nothing, and the watermark is not compared: it is applied live. v201
+ * nothing, and neither the watermark nor the audio's gain is compared:
+ * both are applied live. v201
  * false compares the rungs as an older server does, which knows no
  * written default.
  */
@@ -360,9 +489,47 @@ export function transcodeChanged(before: Transcode | undefined, after: Transcode
   const normal = (t: Transcode | undefined) => {
     const rungs = t?.renditions ?? [];
     if (t === undefined || rungs.length === 0) return undefined;
-    return { rungs: v201 ? rungs.map(normalRung) : rungs, audio: setFields(t.audio), video: normalVideo(t.video) };
+    return {
+      rungs: v201 ? rungs.map(normalRung) : rungs,
+      audio: setFields({ ...t.audio, gain_db: 0 }),
+      video: normalVideo(t.video),
+    };
   };
   return canonical(normal(before)) !== canonical(normal(after));
+}
+
+/** The audio's gain that a transcode block writes, 0 for none. */
+const gainOf = (t: Transcode) => t.audio?.gain_db ?? 0;
+
+/**
+ * Whether any push starts or stops between two lists: a URL that is
+ * switched on in one of them only, or a target switched under a URL that
+ * others show too.
+ */
+function pushesTurn(b: readonly Push[], a: readonly Push[]): boolean {
+  const on = (l: readonly Push[]) =>
+    canonical(
+      l
+        .filter((p) => p.disabled !== true)
+        .map((p) => p.url)
+        .sort(),
+    );
+  if (on(b) !== on(a)) return true;
+  return matchPushRows(b, a).pairs.some(
+    ([i, j]) => b[i]?.url === a[j]?.url && (b[i]?.disabled === true) !== (a[j]?.disabled === true),
+  );
+}
+
+/** Whether two documents hold the same title, description and tags (spec.SameMetadata). */
+const sameMetadata = (a: Stream, b: Stream) =>
+  (a.title ?? '') === (b.title ?? '') &&
+  (a.description ?? '') === (b.description ?? '') &&
+  canonical(a.tags ?? []) === canonical(b.tags ?? []);
+
+/** s without the texts for people. */
+function withoutTexts(s: Stream): Stream {
+  const { title: _t, description: _d, tags: _g, ...rest } = s;
+  return rest as Stream;
 }
 
 /** The outputs that carry no AV1, in the server's order: two are MPEG-TS, and RTSP has no payload for it. */
@@ -434,8 +601,15 @@ function norm(unit: Unit, v: unknown, ladder: boolean): unknown {
     case 'audio_language':
     case 'playback_policy':
       return v === '' ? undefined : v;
-    case 'dvr':
-      return (get(v, 'retention_hours') ?? 0) === 0 ? undefined : v;
+    case 'dvr': {
+      if ((get(v, 'retention_hours') ?? 0) === 0) return undefined;
+      const { renditions, ...rest } = v as Dvr;
+      return setFields(renditions === 'all' ? rest : { ...rest, renditions });
+    }
+    case 'live': {
+      const l = liveOf(v as LiveSegments);
+      return l.segment_sec === DEFAULT_SEGMENT_SEC && l.window_segments === DEFAULT_WINDOW ? undefined : l;
+    }
     case 'thumbnail':
       return (get(v, 'interval_sec') ?? 0) === 0 ? undefined : v;
     case 'transcode.renditions':
@@ -446,6 +620,31 @@ function norm(unit: Unit, v: unknown, ladder: boolean): unknown {
       return empty ? undefined : v;
   }
 }
+
+/** The review's line when a setting changes that this console does not know, beside what it does know. */
+export const unknownEffect = (keys: readonly string[]) =>
+  `The server decides what this does: this console does not know ${keys.join(', ')}.`;
+
+/** The keys unknown to this console that differ between two documents, rows as []: a row that only moved changes none. */
+function unknownChanged(b: Stream, a: Stream): string[] {
+  const values = (s: Stream) => {
+    const out = new Map<string, string[]>();
+    for (const u of unknownIn(s)) {
+      const p = specPath(u.path);
+      out.set(p, [...(out.get(p) ?? []), canonical(u.value)].sort());
+    }
+    return out;
+  };
+  const vb = values(b);
+  const va = values(a);
+  return [...new Set([...vb.keys(), ...va.keys()])].filter((p) => canonical(vb.get(p)) !== canonical(va.get(p)));
+}
+
+/** What the running stream does when nothing it runs changes. */
+const NOTHING = 'Nothing changes in how it runs.';
+
+/** The lines that say a save leaves the run alone, which is not known while an unknown setting changes too. */
+const NO_EFFECT: readonly string[] = [NOTHING, METADATA_LINE, DEFAULTS_LINE];
 
 /**
  * What should happen when doc is saved over base (null for a new stream),
@@ -462,7 +661,9 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     ];
   const bOff = base.disabled === true;
   if (bOff && dOff)
-    return ['It stays disabled: nothing runs, and the server checks it against this server only when it is enabled.'];
+    return !sameMetadata(base, doc) && sameDoc(withoutTexts(base), withoutTexts(doc))
+      ? [METADATA_LINE]
+      : ['It stays disabled: nothing runs, and the server checks it against this server only when it is enabled.'];
   if (!bOff && dOff) return ['It stops: its viewers and its publisher are cut off. It stays in the config.'];
   if (bOff && !dOff)
     return ['It starts. The server checks it first (listeners, transcoder, assets) and can refuse it.'];
@@ -490,6 +691,22 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     return [
       `The server decides how this applies: ${doc.template ?? ''}'s values for ${unknown.join(', ')} are read only after the save.`,
     ];
+  const whole = (s: Stream, m: Map<Unit, unknown>) => units.reduce((x, u) => setUnit(x, u, m.get(u)), s);
+  const moved = unknownChanged(whole(base, b), whole(doc, a));
+  const known = knownEffects(base, doc, ctx, units, b, a);
+  if (moved.length === 0) return known;
+  return [...known.filter((l) => !NO_EFFECT.includes(l)), unknownEffect(moved)];
+}
+
+/** effectsOf for a stream that runs, by its units before (b) and after (a), as far as this console knows them. */
+function knownEffects(
+  base: Stream,
+  doc: Stream,
+  ctx: CheckContext,
+  units: readonly Unit[],
+  b: ReadonlyMap<Unit, unknown>,
+  a: ReadonlyMap<Unit, unknown>,
+): string[] {
   const ladderB = norm('transcode.renditions', b.get('transcode.renditions'), true) !== undefined;
   const ladderA = norm('transcode.renditions', a.get('transcode.renditions'), true) !== undefined;
   const nb = (u: Unit) => norm(u, b.get(u), ladderB);
@@ -500,7 +717,7 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
       (u) => (!u.startsWith('transcode.') || u === 'transcode.watermark') && canonical(nb(u)) !== canonical(na(u)),
     ),
   );
-  const block = (m: Map<Unit, unknown>) =>
+  const block = (m: ReadonlyMap<Unit, unknown>) =>
     ({
       renditions: m.get('transcode.renditions'),
       audio: m.get('transcode.audio'),
@@ -508,8 +725,10 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     }) as Transcode;
   if (transcodeChanged(block(b), block(a), ctx.v201 !== false)) return [REBUILD_LINE];
   const rebuild = changed.has('layout') || changed.has('thumbnail');
+  // The gain of a ladder's audio: what else of the block differs has rebuilt the stream above.
+  const gain = ladderA && ladderB && gainOf(block(b)) !== gainOf(block(a));
   const live =
-    changed.has('inputs') || changed.has('audio_language') || changed.has('dvr') || changed.has('transcode.watermark');
+    gain || (['inputs', 'audio_language', 'dvr', 'live', 'transcode.watermark'] as const).some((u) => changed.has(u));
 
   if (rebuild) {
     const out = ['The stream is rebuilt: its viewers reconnect.'];
@@ -526,7 +745,10 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     if (ob.play_auth !== true && oa.play_auth === true) out.push('Viewers without a play token are cut off.');
     const p = oa.srt_passphrase;
     if (typeof p === 'string' && p !== '' && p !== MASK) out.push('SRT players need the new passphrase.');
-    if (canonical(ob.push ?? []) !== canonical(oa.push ?? [])) out.push('Pushes start or stop.');
+    if (canonical(ob.push ?? []) !== canonical(oa.push ?? []))
+      out.push(
+        pushesTurn((ob.push ?? []) as Push[], (oa.push ?? []) as Push[]) ? 'Pushes start or stop.' : PUSH_KEPT_LINE,
+      );
     return out;
   };
   const policyLines = changed.has('playback_policy')
@@ -538,11 +760,21 @@ export function effectsOf(base: Stream | null, doc: Stream, ctx: CheckContext): 
     if (changed.has('dvr')) {
       if (nb('dvr') === undefined) out.push('Recording starts.');
       else if (na('dvr') === undefined) out.push('Recording stops; what was recorded ages out.');
+      else if (ladderA && canonical(get(nb('dvr'), 'renditions')) !== canonical(get(na('dvr'), 'renditions')))
+        out.push(RECORD_LINE);
     }
+    if (changed.has('live'))
+      out.push(
+        liveOf(b.get('live') as LiveSegments).segment_sec === liveOf(a.get('live') as LiveSegments).segment_sec
+          ? WINDOW_LINE
+          : SEGMENT_LINE,
+      );
+    if (gain) out.push(block(a).audio?.copy === true ? GAIN_COPY_LINE : GAIN_LINE);
     return [...out, ...outputLines(), ...policyLines];
   }
   if (changed.has('outputs')) return ['Applied in place: the stream keeps running.', ...outputLines(), ...policyLines];
   if (policyLines.length > 0) return policyLines;
   if (ladderA && canonical(block(b)) !== canonical(block(a))) return [DEFAULTS_LINE];
-  return ['Nothing changes in how it runs.'];
+  if (!sameMetadata(base, doc)) return [METADATA_LINE];
+  return [NOTHING];
 }

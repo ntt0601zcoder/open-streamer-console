@@ -26,7 +26,7 @@ describe('fields', () => {
       'outputs.rtsp',
       'outputs.srt',
     ]);
-    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d', '11', '13', '14']).toContain(s.task);
+    for (const s of FIELD_SPECS) expect(['8b', '8c', '8d', '11', '13', '14', 'W1']).toContain(s.task);
     expect(FIELD_SPECS.find((s) => s.path === 'outputs.srt_passphrase')?.task).toBe('8c');
     expect(FIELD_SPECS.find((s) => s.path === 'transcode.watermark.text')?.task).toBe('8d');
   });
@@ -214,7 +214,7 @@ describe('fields', () => {
         .replace('outputs.push[]', `outputs.push.@${p}`)
         .replace('transcode.renditions[]', `transcode.renditions.@${r}`),
     );
-    expect(keys).toHaveLength(52);
+    expect(keys).toHaveLength(63);
     for (const k of [
       ...keys,
       'transcode',

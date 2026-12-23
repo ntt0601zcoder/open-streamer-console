@@ -11,14 +11,18 @@ import { PlayPanel } from '../features/play/PlayPanel';
 import { deleteStream, kickPublisher, makePermanent, refreshStream } from '../features/streams/actions';
 import { ConfigView } from '../features/streams/config/ConfigView';
 import type { LiveFacts } from '../features/streams/config/values';
+import { Description } from '../features/streams/Description';
 import { DocumentView } from '../features/streams/DocumentView';
 import { HealthBadge } from '../features/streams/HealthBadge';
 import { failedOf, type Health, healthOf, NO_HEALTH, useInputMemos } from '../features/streams/health';
+import { labelsOf, StreamTitle, TagChips } from '../features/streams/labels';
 import { NowCard } from '../features/streams/NowCard';
+import { RestartAction } from '../features/streams/RestartAction';
 import { StateAction } from '../features/streams/StateAction';
 import { StreamEvents } from '../features/streams/StreamEvents';
 import { StreamGone } from '../features/streams/StreamGone';
 import { StreamSessions } from '../features/streams/StreamSessions';
+import { canSwitch, measuring } from '../features/streams/stats';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -43,6 +47,8 @@ interface LiveRead {
   at: number;
   failed: boolean;
   inputsFailed: readonly number[];
+  /** The generation is still measuring at this read (stats.ts). */
+  measuring: boolean;
   health: Health;
 }
 
@@ -57,7 +63,8 @@ interface LiveRead {
  * says runtime): it is shown from /resolved, and an editor may make it
  * permanent or kick its publisher. Editors of a configured stream get
  * Edit, Disable/Enable, Delete and, with a publish:// input, Kick
- * publisher. A viewer gets the DVR link only.
+ * publisher, and on a v2.0.1 server Restart, on a runtime stream too. A
+ * viewer gets the DVR link only.
  */
 export function StreamDetail({ name }: { name: string }) {
   const raw = useStream(name);
@@ -71,6 +78,7 @@ export function StreamDetail({ name }: { name: string }) {
     at: status.dataUpdatedAt,
     failed: status.errorUpdatedAt > status.dataUpdatedAt,
     inputsFailed: failedOf(status.data, memo),
+    measuring: status.data !== undefined && measuring(status.data, status.dataUpdatedAt, memo?.generation),
     health: status.data === undefined ? NO_HEALTH : healthOf(status.data, memo),
   };
 
@@ -126,12 +134,16 @@ function StreamsLink() {
 }
 
 /**
- * The page header: the name, then the lamp, Exhausted or Degraded, how
- * long it has been up (while running only), the Runtime badge and the template; the role's actions at the end, with the
- * DVR link first when the stream records and the role may open that page.
+ * The page header: the title with the name, or the name alone, then the
+ * lamp, Exhausted or Degraded, how long it has been up (while running
+ * only), the Runtime badge and the template, then the description and the
+ * tags, each a link to the streams that have it; the role's actions at the
+ * end, with the DVR link first when the stream records and the role may
+ * open that page.
  */
 function Head({
   name,
+  labels = {},
   state,
   health,
   since,
@@ -141,6 +153,8 @@ function Head({
   children,
 }: {
   name: string;
+  /** The stream's own record: its title, description and tags are read. */
+  labels?: Pick<Stream, 'title' | 'description' | 'tags'>;
   state: LampState;
   health: Health;
   since: string | null | undefined;
@@ -152,11 +166,17 @@ function Head({
   const role = useSession()?.role;
   const dvrHref = `/dvr/${seg(name)}`;
   const dvrLink = dvr && role !== undefined && allowed(dvrHref, role);
+  const { title, tags } = labelsOf(labels);
   return (
     <PageHeader
       pretitle={<StreamsLink />}
-      title={name}
-      titleClassName="font-monospace sd-name"
+      title={
+        // One box: the heading lays its children out in a row.
+        <span>
+          <StreamTitle name={name} title={title} />
+        </span>
+      }
+      titleClassName={title === undefined ? 'font-monospace sd-name' : 'sd-name'}
       actions={
         dvrLink || children !== undefined ? (
           <>
@@ -193,6 +213,8 @@ function Head({
           </span>
         )}
       </div>
+      <Description text={labels.description} />
+      <TagChips tags={tags} links />
     </PageHeader>
   );
 }
@@ -207,12 +229,14 @@ const stateOf = (status: Status | undefined, disabled: boolean): LampState =>
 function Body({
   name,
   raw,
+  etag,
   resolved,
   live,
   runtime,
 }: {
   name: string;
   raw: Stream;
+  etag?: string | undefined;
   resolved: Stream;
   live: LiveRead;
   runtime: boolean;
@@ -240,7 +264,9 @@ function Body({
             statusAt={live.at}
             statusFailed={live.failed}
             failed={live.inputsFailed}
+            measuring={live.measuring}
             resolved={resolved}
+            {...(runtime ? {} : { raw, etag })}
           />
         </div>
       </div>
@@ -287,6 +313,7 @@ function ConfiguredDetail({
     <>
       <Head
         name={name}
+        labels={raw}
         state={stateOf(live.status, raw.disabled === true)}
         health={live.health}
         since={live.status?.since}
@@ -300,6 +327,7 @@ function ConfiguredDetail({
               Edit
             </Link>
             <StateAction name={name} raw={raw} etag={etag} />
+            {canSwitch(live.status) && raw.disabled !== true && <RestartAction name={name} />}
             {readsPublish(resolved) && <KickPublisher name={name} />}
             <Button variant="quiet" icon="trash" onClick={() => setDeleting(true)}>
               Delete
@@ -307,7 +335,7 @@ function ConfiguredDetail({
           </>
         )}
       </Head>
-      <Body name={name} raw={raw} resolved={resolved} live={live} runtime={false} />
+      <Body name={name} raw={raw} etag={etag} resolved={resolved} live={live} runtime={false} />
       {deleting && <DeleteDialog name={name} etag={etag} onDone={() => setDeleting(false)} />}
     </>
   );
@@ -444,6 +472,7 @@ function RuntimeDetail({ name, resolved, live }: { name: string; resolved: Strea
       >
         {can.write && (
           <>
+            {canSwitch(live.status) && <RestartAction name={name} />}
             <KickPublisher name={name} runtime />
             <Button variant="primary" onClick={() => setAsk(true)}>
               Make permanent

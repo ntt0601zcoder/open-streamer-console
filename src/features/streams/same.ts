@@ -16,6 +16,7 @@ const sameList = <T>(a: readonly T[] | undefined, b: readonly T[] | undefined, e
 type StatusPush = NonNullable<Status['pushes']>[number];
 const samePush = (a: StatusPush, b: StatusPush) =>
   a.id === b.id &&
+  a.name === b.name &&
   a.target === b.target &&
   a.state === b.state &&
   a.connects === b.connects &&
@@ -92,6 +93,8 @@ export function sameRow(a: StreamRow, b: StreamRow): boolean {
       a.kind === b.kind &&
       a.disabled === b.disabled &&
       a.template === b.template &&
+      a.title === b.title &&
+      sameList(a.tags, b.tags) &&
       a.state === b.state &&
       a.activeInput === b.activeInput &&
       a.viewers === b.viewers &&

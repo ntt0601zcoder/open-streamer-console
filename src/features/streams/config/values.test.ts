@@ -11,6 +11,7 @@ import {
   INPUT_COLUMNS,
   INPUT_LIVE_COLUMNS,
   type LiveFacts,
+  matchPushes,
   PUSH_COLUMNS,
   RUNG_COLUMNS,
   RUNG_V201_COLUMNS,
@@ -30,6 +31,153 @@ const col = (v: SectionView, id: string) => {
   const at = v.table?.columns.findIndex((c) => c.id === id) ?? -1;
   return v.table?.rows.map((r) => r.cells[at]?.text) ?? [];
 };
+
+describe('the settings server v2.0.1 gained last', () => {
+  const OLD: LiveFacts = { ...NO_LIVE, v201: false };
+  const ladder = [
+    { label: '1080p', height: 1080, bitrate_kbps: 4500 },
+    { label: '480p', height: 480, bitrate_kbps: 1200 },
+  ];
+
+  it('General shows the title, the description and the tags as people wrote them, or None', () => {
+    const v = viewOf(
+      'general',
+      {
+        name: 'cam1',
+        title: 'Cổng trước',
+        description: 'Dòng một\nDòng hai, rtsp://u:secret@cam/1',
+        tags: ['ngoài trời', 'HD'],
+      },
+      NO_LIVE,
+      EP,
+    );
+    expect(row(v, 'title')).toBe('Cổng trước');
+    expect(row(v, 'description')).toBe('Dòng một\nDòng hai, rtsp://xxxxx@cam/1');
+    expect(row(v, 'tags')).toBe('ngoài trời, HD');
+    expect(v.rows.filter((r) => r.prose === true).map((r) => r.path)).toEqual(['title', 'description', 'tags']);
+    const none = viewOf('general', { name: 'cam1' }, NO_LIVE, EP);
+    expect(['title', 'description', 'tags'].map((p) => row(none, p))).toEqual(['None', 'None', 'None']);
+  });
+
+  it('Live segments shows both values and the playlist they make, key frames counted', () => {
+    const s: Stream = { name: 'a', outputs: { hls: true } };
+    const v = viewOf('live', s, NO_LIVE, EP);
+    expect(v.rows.map((r) => r.text)).toEqual(['2 s (default)', '6 (default)', 'About 12 s']);
+    expect(v.notes).toBeUndefined();
+    const long = viewOf(
+      'live',
+      {
+        ...s,
+        outputs: {},
+        live: { segment_sec: 4, window_segments: 12 },
+        transcode: { renditions: ladder, video: { keyframe_interval_sec: 3 } },
+      },
+      NO_LIVE,
+      EP,
+    );
+    expect(long.rows.map((r) => r.text)).toEqual([
+      '4 s',
+      '12',
+      'About 72 s: key frames come every 3 s, so a segment lasts 6 s',
+    ]);
+    expect(long.notes).toEqual(['HLS and DASH are off, and no other output has segments.']);
+  });
+
+  it('DVR says which renditions are recorded, of a stream that records a ladder', () => {
+    const of = (renditions: NonNullable<Stream['dvr']>['renditions'], rungs = ladder) =>
+      row(
+        viewOf(
+          'dvr',
+          {
+            name: 'a',
+            transcode: { renditions: rungs },
+            dvr: { retention_hours: 24, ...(renditions === undefined ? {} : { renditions }) },
+          },
+          NO_LIVE,
+          EP,
+        ),
+        'dvr.renditions',
+      );
+    expect(of(undefined)).toBe('All (default)');
+    expect(of('all')).toBe('All');
+    expect(of('first')).toBe('The first: 1080p');
+    expect(of(['480p'])).toBe('480p');
+    expect(of('first', [])).toBeUndefined();
+    const off = viewOf('dvr', { name: 'a', transcode: { renditions: ladder } }, NO_LIVE, EP);
+    expect(row(off, 'dvr.renditions')).toBeUndefined();
+  });
+
+  it('the gain and the margins: signed, 0 % a distance of its own, and nothing beside a copy or at the centre', () => {
+    const tr = (audio: object) =>
+      row(
+        viewOf('transcoder', { name: 'a', transcode: { renditions: ladder, audio } }, NO_LIVE, EP),
+        'transcode.audio.gain_db',
+      );
+    expect(tr({ gain_db: 3 })).toBe('+3 dB');
+    expect(tr({ gain_db: -2.5 })).toBe('-2.5 dB');
+    expect(tr({})).toBe('0 dB (no change)');
+    expect(tr({ copy: true, gain_db: 3 })).toBe('+3 dB: does nothing beside a copy');
+    const wm = (o: object) => {
+      const v = viewOf(
+        'watermark',
+        { name: 'a', transcode: { renditions: ladder, watermark: { text: 'Cam', ...o } } },
+        NO_LIVE,
+        EP,
+      );
+      return ['x', 'y'].map((k) => row(v, `transcode.watermark.margin_${k}_pct`));
+    };
+    expect(wm({})).toEqual(['2 % of the height (default)', '2 % of the height (default)']);
+    expect(wm({ margin_x_pct: 0, margin_y_pct: 2.5 })).toEqual(['0 % of the width', '2.5 % of the height']);
+    expect(wm({ position: 'c' })).toEqual(['None: it is centred', 'None: it is centred']);
+  });
+
+  it('a push that is switched off is no failure; a status entry goes to the push of its name', () => {
+    const url = 'rtmp://yt.example/live/abxxxxx';
+    const live: LiveFacts = {
+      failed: [],
+      status: status('a', {
+        pushes: [
+          { id: 'p1', target: url, name: 'backup', state: 'disabled', connects: 0, failures: 0 },
+          { id: 'p2', target: url, name: 'main', state: 'publishing', connects: 2, failures: 1 },
+        ],
+      }),
+    };
+    const v = viewOf(
+      'push',
+      {
+        name: 'a',
+        outputs: {
+          push: [
+            { url, name: 'main' },
+            { url, name: 'backup', disabled: true },
+          ],
+        },
+      },
+      live,
+      EP,
+    );
+    expect(col(v, 'name')).toEqual(['main', 'backup']);
+    expect(col(v, 'state')).toEqual(['Publishing', 'Switched off']);
+    expect(col(v, 'connects')).toEqual(['2', '—']);
+    expect(col(v, 'failures')).toEqual(['1', '—']);
+  });
+
+  it('an older server gets none of these rows and columns', () => {
+    const s: Stream = {
+      name: 'a',
+      outputs: { push: [{ url: 'rtmp://h/a/xxxxx' }] },
+      transcode: { renditions: ladder, audio: {}, watermark: { text: 'x' } },
+      dvr: { retention_hours: 1 },
+    };
+    const paths = (['general', 'transcoder', 'watermark', 'dvr'] as const).flatMap((id) =>
+      viewOf(id, s, OLD, EP).rows.map((r) => r.path),
+    );
+    for (const p of ['title', 'description', 'tags', 'transcode.audio.gain_db', 'dvr.renditions'])
+      expect(paths).not.toContain(p);
+    expect(paths.filter((p) => p.includes('margin'))).toEqual([]);
+    expect(viewOf('push', s, OLD, EP).table?.columns.map((c) => c.id)).not.toContain('name');
+  });
+});
 
 describe('the policy card', () => {
   const live = (policies: LiveFacts['policies']): LiveFacts => ({
@@ -101,7 +249,7 @@ describe('viewOf', () => {
       audio_language: '',
       transcode: {
         renditions: [
-          { label: 'hd', height: 720, bitrate_kbps: 2500, encoder: '', preset: '', max_bitrate_kbps: 0, b_frames: 0 },
+          { label: 'hd', height: 720, bitrate_kbps: 2500, encoder: '', preset: '', max_bitrate_kbps: 0 },
           { label: 'nv', height: 480, bitrate_kbps: 900, encoder: 'nvenc', preset: '', b_frames: -1 },
         ],
         audio: { bitrate_kbps: 0, channels: 0, sample_rate: 0 },
@@ -287,7 +435,7 @@ describe('viewOf', () => {
   it('INPUT_COLUMNS, PUSH_COLUMNS and RUNG_COLUMNS carry the FIELD_PATHS of their fields', () => {
     const paths = (cols: readonly { path?: string }[]) => cols.flatMap((c) => c.path?.split(' ') ?? []);
     expect(paths(INPUT_COLUMNS)).toEqual(FIELD_PATHS.filter((p) => p.startsWith('inputs[].')));
-    expect(paths(PUSH_COLUMNS)).toEqual(['outputs.push[].url']);
+    expect(paths(PUSH_COLUMNS).sort()).toEqual(FIELD_PATHS.filter((p) => p.startsWith('outputs.push[].')).sort());
     const rungPaths = FIELD_PATHS.filter((p) => p.startsWith('transcode.renditions[].'));
     expect(paths(RUNG_V201_COLUMNS).sort()).toEqual([...rungPaths].sort());
     // An older server's columns: the fields it has.
@@ -353,6 +501,27 @@ describe('viewOf', () => {
     const v = viewOf('push', s, live, EP);
     expect(col(v, 'state')).toEqual(['Publishing', 'Connecting']);
     expect(col(v, 'connects')).toEqual(['5', '1']);
+  });
+
+  it("a renamed or new push never takes the live state of another one's name", () => {
+    const url = 'rtmp://yt.example/live/abxxxxx';
+    const entry = (name: string, state: string) => ({ id: name, name, target: url, state, connects: 1, failures: 0 });
+    const states = (names: string[], pushes: ReturnType<typeof entry>[]) =>
+      matchPushes(
+        names.map((name) => ({ url, name })),
+        pushes,
+      ).map((r) => [r.name, r.live?.state]);
+    const a = entry('a', 'publishing');
+    const b = entry('b', 'backoff');
+    // Renamed before the status caught up: b keeps its own, and the renamed one takes what is left.
+    expect(states(['c', 'b'], [b, a])).toEqual([
+      ['c', 'publishing'],
+      ['b', 'backoff'],
+    ]);
+    expect(states(['new', 'b'], [b])).toEqual([
+      ['new', undefined],
+      ['b', 'backoff'],
+    ]);
   });
 
   it('outputs: each output on/off with viewers, and a missing listener as a warning', () => {
@@ -453,6 +622,25 @@ describe('viewOf with live statistics (server v2.0.1)', () => {
     const v = viewOf('inputs', TWO, { status: retry, failed: [] }, EP);
     expect(cell(v, 'state', 1)).toMatchObject({ text: 'Retrying', icon: 'warn' });
     expect(cell(v, 'state', 0)?.icon).toBeUndefined();
+  });
+
+  it('an idle input that failed reads Failed, with its own last error; Idle once it has delivered again', () => {
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const st = two({
+      pinned_input: 0,
+      last_error: 'input 0: old news',
+      input_stats: [
+        inputStat(0, { state: 'active' }),
+        inputStat(1, { errors: [{ at, message: 'dial rtmp://u:secret@h/app refused' }] }),
+      ],
+    });
+    expect(cell(viewOf('inputs', TWO, { status: st, failed: [1] }, EP), 'state', 1)).toEqual({
+      text: 'Failed',
+      icon: 'warn',
+      title:
+        'dial rtmp://xxxxx@h/app refused, 3 min ago. Failed when it was last tried, as far as this console has seen.',
+    });
+    expect(cell(viewOf('inputs', TWO, { status: st, failed: [] }, EP), 'state', 1)).toEqual({ text: 'Idle' });
   });
 
   it('loss and errors', () => {
@@ -678,11 +866,14 @@ describe('formatLeaf', () => {
         name: 'a',
         transcode: { renditions: [{ label: 'x', ...rung }] },
       });
-    expect(b(0, {})).toBe('Encoder default (2)');
-    expect(b(0, { profile: 'high' })).toBe('Encoder default (2)');
+    expect(b(undefined, {})).toBe('Encoder default (2)');
+    expect(b(undefined, { profile: 'high' })).toBe('Encoder default (2)');
     expect(b(undefined, { codec: 'h265' })).toBe('Encoder default (2)');
-    expect(b(0, { profile: 'baseline' })).toBe('None (baseline has no B-frames)');
-    expect(b(0, { codec: 'av1' })).toBe('None (AV1 has no B-frames)');
+    expect(b(undefined, { profile: 'baseline' })).toBe('None (baseline has no B-frames)');
+    expect(b(undefined, { codec: 'av1' })).toBe('None (AV1 has no B-frames)');
+    // 0 is written, and means none: never the default.
+    expect(b(0, {})).toBe('None');
+    expect(b(0, { codec: 'av1' })).toBe('None');
     expect(b(-1, { profile: 'baseline' })).toBe('None');
     expect(b(3, {})).toBe('3');
   });

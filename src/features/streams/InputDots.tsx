@@ -2,13 +2,8 @@ import type { JSX } from 'react';
 import type { Status } from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { formatAgo, formatCount } from '../../ui/format';
-import { formatKbps, hasStats, INPUT_STATE_WORD, lossText } from './stats';
-
-/** Whether input i is drawn, and counted, as failed: retrying by its statistics, else (server v2.0.0) seen failing. */
-function isDown(status: Status, i: number, failed: readonly number[]): boolean {
-  const state = status.input_stats?.find((s) => s.index === i)?.state;
-  return state === undefined ? i !== status.active_input && failed.includes(i) : state === 'backoff';
-}
+import { isDown } from './health';
+import { formatKbps, hasStats, inputWord, lossText } from './stats';
 
 /** The words the dots stand for: which input is in use (and pinned, by hand) and the switches, or how many failed. */
 export function inputWords(status: Status, failed: readonly number[]): string {
@@ -26,7 +21,8 @@ export function inputWords(status: Status, failed: readonly number[]): string {
 
 /**
  * Dot i's title, v1's input tooltip: which input and whether it is in use
- * or pinned, its state and rate, its URL (redacted), its packet loss when
+ * or pinned, its state (Failed for an idle one in failed, health.ts's
+ * failedOf) and rate, its URL (redacted), its packet loss when
  * measured, and its recent errors with their age at now (redacted). A
  * v2.0.0 status has no statistics: "Input 1: <url>", with ", failed" for an
  * input seen failing. The title is a convenience for the pointer; the
@@ -44,7 +40,7 @@ export function dotTitle(status: Status, i: number, failed: readonly number[], n
   );
   const lines = [
     `Input ${i + 1}${tags.length > 0 ? ` (${tags.join(', ')})` : ''}`,
-    `${INPUT_STATE_WORD[stat.state]}${stat.bitrate_kbps > 0 ? ` · ${formatKbps(stat.bitrate_kbps)}` : ''}`,
+    `${inputWord(stat.state, failed.includes(i))}${stat.bitrate_kbps > 0 ? ` · ${formatKbps(stat.bitrate_kbps)}` : ''}`,
     url,
   ];
   if (stat.packet_loss !== undefined) lines.push(lossText(stat.packet_loss));
@@ -58,8 +54,8 @@ export function dotTitle(status: Status, i: number, failed: readonly number[], n
  * for the others, a red ring for one seen failing (health.ts). The words
  * beside them carry the meaning, and the group's name holds the same.
  * Each dot's title is dotTitle. With statistics (server v2.0.1) each dot
- * carries its input's state in data-state, and a retrying one is drawn as
- * failed.
+ * carries its input's state in data-state, and a retrying one, or an idle
+ * one that failed, is drawn as failed.
  */
 export function InputDots({
   status,

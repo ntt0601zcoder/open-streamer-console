@@ -1,16 +1,10 @@
 import { type JSX, useEffect, useState } from 'react';
 import { Icon } from '../../ui/icons';
-import { behindLive, liveEdge } from './live';
+import type { LivePoint } from './engines';
+import { behindLive, driftLimit, liveEdge } from './live';
 
 /** How often Go live is checked between timeupdates (a stalled player sends none). */
 const CHECK_MS = 2000;
-
-/** The live edge of v, or null; jsdom and some browsers have no ranges before media. */
-function edgeOf(v: HTMLVideoElement): number | null {
-  const { seekable, buffered } = v;
-  if (seekable === undefined || buffered === undefined) return null;
-  return liveEdge({ seekable, buffered });
-}
 
 /** The bar's play/pause and mute buttons, for the live and DVR bars alike. */
 export function PlayControls(p: {
@@ -74,14 +68,16 @@ export function FullScreenButton({ stage }: { stage: HTMLDivElement | null }): J
 /**
  * The live bar (issue open-streamer#61): play/pause, mute, a Live badge
  * (not while the player reconnects or has given up: onAir false),
- * Go live while the player has drifted more than LIVE_DRIFT_SEC behind the
- * edge, the level hls.js picked for itself from a master ("Auto · 720p"),
+ * Go live while the player has fallen further behind the edge than its engine
+ * keeps itself (driftLimit), which takes it back there, the level hls.js picked for itself from a master ("Auto · 720p"),
  * and full screen where the browser has it. It has no slider, no progress
  * and no key handler: a live source is not seekable here.
  */
 export function LiveBar(p: {
   video: HTMLVideoElement | null;
   stage: HTMLDivElement | null;
+  /** The running engine's live point, asked afresh each time; null while there is none. The same function throughout. */
+  live(): LivePoint | null;
   level?: number | null;
   onAir?: boolean;
   playing: boolean;
@@ -90,25 +86,27 @@ export function LiveBar(p: {
   onPlayPause(): void;
   onMute(): void;
 }): JSX.Element {
-  const { video, stage } = p;
+  const { video, stage, live } = p;
   const [behind, setBehind] = useState(false);
 
   useEffect(() => {
     if (video === null) return;
-    const check = () => setBehind(behindLive(edgeOf(video), video.currentTime));
+    const check = () => {
+      const point = live();
+      setBehind(point !== null && behindLive(liveEdge(video), video.currentTime, driftLimit(point.delay)));
+    };
     video.addEventListener('timeupdate', check);
     const timer = setInterval(check, CHECK_MS);
     return () => {
       video.removeEventListener('timeupdate', check);
       clearInterval(timer);
     };
-  }, [video]);
+  }, [video, live]);
 
   const goLive = () => {
-    if (video === null) return;
-    const edge = edgeOf(video);
-    if (edge === null) return;
-    video.currentTime = edge - 1;
+    const point = live();
+    if (point === null) return;
+    point.go();
     setBehind(false);
   };
 

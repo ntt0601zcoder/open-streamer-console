@@ -5,256 +5,135 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
-### Added
+## v2.0.1 (2026-12-23)
 
-- **HTTP-TS in the page** with mpegts.js, loaded only when it plays, with
-  no worker and its logging off. **RTMP, RTMPS, RTSP, RTSPS and SRT** get
-  a tab too, with their URL, Copy and how to open it in ffplay or VLC; a
-  stream with an SRT passphrase says to add it, never showing it.
-- **DVR in the player.** When the stream records, a DVR tab beside the
-  live protocols plays its last 6 h in the same player, with a seekable
-  timeline: the recorded ranges with their gaps, a playhead, click, drag
-  or the keys to seek, the wall-clock time, and the time under the mouse.
-  At the end of what was asked it goes on when more is recorded, and
-  otherwise says it caught up, with **Go live**. A seek on a stream still
-  recording never lands in the 8 s retention is about to prune. A
-  protected stream's DVR tab reuses the preview's token. Without HLS on,
-  or without an HTTP listener, the tab says why.
-- **The player recovers by itself.** It says **Connecting…** until the
-  picture plays, reconnects after a lost stream (3 s, 5 s, then every 10 s
-  for a minute, only while the tab is visible) with **Retry**, and starts
-  again when the stream comes up. A server that refuses the stream (HTTP
-  401 or 403) is not retried, the reason is in words rather than player
-  codes, and the **Live** badge is hidden until the picture is back. The
-  DVR page says Stopped, with Play again, only once the player gives up.
-  The live bar names the quality hls.js picked (`Auto · 720p`).
-- **Autoplay previews** in Settings, on by default.
-- **The stream editor**: one page with a section nav for every field of a
-  stream: its inputs (each with Advanced options: MPEG-TS program, PIDs to
-  keep and HTTP headers; Move up and Move down for their priority),
-  tracks, outputs (with a hint each, and a warning when the server has no
-  listener for it), play protection (play token, SRT passphrase), push
-  destinations, the transcoder ladder with quality presets (2160p to
-  360p), its audio, the watermark (an image from Assets with a preview, or
-  text with a font and a clock), recording (DVR) and thumbnail, with
-  Reset to template and Advanced (JSON). Header values, the passphrase and
-  push stream keys are write-only: a stored one shows as xxxxx and is kept
-  unless replaced. New stream uses the same page.
-- **Live stats** (Open Streamer v2.0.1), as v1 showed them. The stream page's
-  Now card has the ingest rate with a sparkline and a media summary (the
-  source and each rendition: codec, size, frame rate, bitrate), and its
-  configuration cards the live numbers of the inputs, the tracks and the
-  renditions, with each input's packet loss and recent errors. The list and
-  the grid show the ingest rate, the picture's quality and the ladder. A
-  stream that has just started says `Measuring…`.
-- **Switch input** (Open Streamer v2.0.1). An editor puts a stream on another
-  input by hand, from the stream page or the list, and back to automatic; the
-  page says `pinned`, and why when the input did not take over in time.
-- **Playback policies** (Open Streamer v2.0.1), under Admin: the list, a
-  policy's page with its rules, who names it and its refusals by reason, and
-  an editor with the same Save, review and diff as a stream's. A policy in use
-  cannot be deleted, and the dialog lists who uses it.
-- **Metrics groups.** One press filters the Metrics page to the inputs, the
-  tracks, the transcoders, the sessions, the play refusals or the policies.
-- **Needs attention** names a playback policy that refuses plays because the
-  server's GeoIP database is not available.
-- **Rendition fields** of Open Streamer v2.0.1 in the editor, the review
-  and the stream page: the codec (H.264, H.265 or AV1) with its own
-  encoders, presets, profiles and levels, the width and how the picture
-  fits when both sides are set, and the frame rate. Changing the codec
-  resets what the new one lacks, and says so. On an older server a
-  rendition keeps the controls it had, with a note.
-- **Video settings** of Open Streamer v2.0.1 for the transcoder, one unit
-  of their own in the editor, the review and the stream page: the
-  deinterlacer and the key frame interval of every rendition. Save says
-  when AV1 cannot go out on HTTP-TS, SRT or RTSP, and the review notes
-  that HLS serves AV1 only as fMP4 and that NVENC may cap B-frames. A
-  setting written at its default is no longer shown as a restart, and
-  one that changes says that recordings start a new segment too.
-- **A stream's playback policy** (Open Streamer v2.0.1), a unit of its own
-  that a stream inherits, writes or turns off: a section of the stream
-  editor and a card on the stream page, with the policy's token rule and
-  rules and a link to it. The review says that a change applies at once,
-  and warns when a save leaves, or may leave, the stream without the
-  policy it had.
-- **Playback policies in playback** (Open Streamer v2.0.1). A stream whose
-  policy requires a token previews as a protected one does, on the page and
-  on the DVR page: an editor mints with Play preview, a viewer is told what
-  it needs. A play the policy refuses says so, with the reason when the
-  policy's counts tell. A grid card under a policy never previews by itself
-  and says why. **Sessions** names each token's kind, and **Events** words
-  `session.refused`.
-- **Codec-aware playback** (Open Streamer v2.0.1). The stream page, the DVR
-  tab and page and the grid's previews offer only what this browser can
-  decode, from the codecs the server names: a ladder that mixes H.264 and
-  H.265 keeps HLS (fMP4) and DASH wherever one rendition plays, HLS (TS)
-  needs H.264 throughout (AV1 aside), and HTTP-TS follows the first
-  rendition. When nothing plays, the page names the codec (`This browser
-  cannot play H.265 Main 10.`), and a grid card says `Can't play here`.
-- **Stream health.** **Streams** and the stream page show the last error
-  with the part it came from and how long ago, restarts and rebuilds,
-  uptime, input dots (the active one filled, "Input 2 of 3", the
-  switches) and each push's state. A stream is marked **Exhausted** when
-  every input has failed, or **Degraded** when it runs on a backup input or
-  an encoder fell back.
-- **The stream page**: **Disable** and **Enable** for editors (with a
-  confirm), an uptime badge, the tracks as chips, a viewers sparkline, and
-  cards listing its sessions (its own player among them) and its recent
-  events.
-- **Config:** **Open a file…** loads a local YAML file into the editor
-  (nothing is sent until you apply). A stream's template link opens the
-  Templates tab on that template, each template says how many streams use
-  it, and the tab explains prefixes and `publish_auth`. A link can open the
-  config at a section (`?section=`); a section the file lacks is named,
-  with how to add it.
-- **Sessions** shows counts above the table: how many play, how many
-  publish, and how many on each output.
-- **DVR list** (Library › DVR): the streams that record, template and
-  runtime ones included, each linking to its DVR page.
-- **Assets** shows a preview of each image (read once its row is on
-  screen, on a checkerboard so a white logo shows) and a Copy button on
-  each name; the upload dialog previews a chosen image and says its size
-  before anything is sent. A **VOD** folder starts with a Parent folder
-  row, and says how to watch a file. Sessions, VOD, Assets and the DVR
-  list show placeholder rows while they load.
-- **Webhooks:** an editor's **Edit in Config** opens the config at its
-  `webhooks:` section.
-- **The user menu** lists the server's media listeners by port and app.
-  A server of another major version is marked with a warning ("versions
-  differ") on the menu button and in the menu; a server behind the
-  console in the same major gets a softer note ("This console is newer
-  than the server: some actions may not work."). Its version lines keep
-  the versions as written.
-- **A Streams grid.** **View: Grid** shows the streams as cards (kept in
-  the address, `?view=grid`, and in this browser): a thumbnail, the state
-  with Exhausted or Degraded, the viewers, the last error, protocol and track
-  chips, and Open and Edit. An open stream plays live, muted, in its card
-  while you point at it (a card that moves under a pointer at rest, as the
-  grid is filtered or a stream goes, plays once the pointer moves) or while
-  keyboard focus rests in it (tabbing across the grid plays nothing), one
-  card at a time; with Autoplay previews off,
-  reduced motion or a touch screen, its **Preview** button plays it. A
-  protected stream never plays there and no token is minted. One column on
-  a phone, more as the window widens.
-- **Streams** counts the running streams, those that need attention and
-  all of them in its header, shows **REC** beside the protocols of a stream
-  that is recording, and shows placeholder rows (or cards) while it loads.
-- **A 404 page** for an unknown address, with **Go to the dashboard**.
-- **Reload on a page that fails to load**, as after a console upgrade under an
-  open tab, in place of a blank page.
+A new look, a player that is always there, a full stream editor, and all that
+Open Streamer v2.0.1 adds. An entry marked (v2.0.1) needs a server of that
+version. With a v2.0.0 server the console works as well and leaves those out.
 
 ### Changed
 
-- **New look: a Tabler dashboard.** The console uses Tabler's prebuilt CSS
-  (no Tabler JS) and Tabler Icons. A two-row top bar holds the brand, the
-  server and the user at the top right (at every width), and a light/dark
-  switch that follows the system until you pick one; its second row groups
-  the pages: Dashboard, Streams, **Live** (Sessions, Events, Metrics),
-  **Library** (VOD, DVR, Assets) and **Admin** (Config, Users, Tokens,
-  Webhooks, Settings). Pages open with a page header, and content sits in
-  cards and compact card tables, in both themes. Buttons, forms, tables,
-  dialogs, tabs, alerts, toasts and status lamps (still a shape, a colour
-  and a word) follow Tabler. Settings opens from Admin or the user menu,
-  and Admin › Users opens the config editor's Users panel.
-- **Full width and responsive.** The console fills the window on any
-  screen, from a phone to 2560 px, and the page never scrolls sideways.
-  Below 768 px the navigation folds behind a **Navigation** button, and
-  the server and the user stay in the top bar. A table wider than its card
-  scrolls inside it at any width (and takes keyboard focus while it does);
-  a table that fits keeps its header pinned to the top as the page
-  scrolls. A long stream name wraps, and the stream list fits from 1200 px.
-  Very wide screens set the stream page's configuration three to a row and
-  the metrics two to a row, and keep the editor's fields and event
-  summaries to a readable width. On a phone, dialogs fit the screen,
-  primary buttons are 44 px tall, a page's buttons go under its title, and
-  a review's diff is one unified view that opens at the first change.
-- **The player is always on.** It sits at the top of a stream's page, in a
-  16:9 frame, and an open stream starts at once, muted, with **Unmute**;
-  when the browser refuses, a **Play** button covers the picture. It
-  starts only while the tab is visible and stops after 60 s hidden, so a
-  forgotten tab holds no media session. A **Protocol** selector lists only
-  what the stream serves (HLS fMP4 by default, HLS TS, DASH, HTTP-TS, DVR
-  and the external protocols), with the URL playing now and Copy below the
-  player and every play URL folded under it. Live tabs have a **Live**
-  badge and no seek bar, with **Go live** when the picture has fallen
-  behind. A protected stream mints its 15-minute token only when an editor
-  clicks **Play preview (mints a 15-min token)**, and reuses it for every
-  protocol and DVR seek in the same visit; a viewer is told it needs a
-  play token.
-- **The stream page** shows the stream's whole configuration as read-only
-  cards, each unit marked as its own or inherited, with the live state
-  beside it and the player and a Now card at the top. Editing moves to its
-  own page behind **Edit** (and each card's Edit).
-- **Editing works like a text editor, with a two-step Save, as in v1.** In
-  the stream editor you edit a local draft freely, and nothing is checked
-  while you type. **Save** checks the whole draft and shows every error on
-  its field and in a summary; with none, it shows a review (what changes,
-  what should happen, and a diff of the stored document against yours,
-  secrets hidden), and only **Confirm save** sends it. The config editor
-  works the same way: Save says `Nothing to save.` when nothing changed,
-  otherwise it opens a review with a diff, and nothing is sent until
-  **Apply**. A refusal shows each error on its field (in the config, on its
-  line); while the file on the server's disk is newer, Save is off with the
-  reason beside it.
-- **Dashboard** (was Rundown): four stat cards with sparklines (streams
-  running, viewers, ingest bitrate, transcoders) above Needs attention.
-  Ingest bitrate adds up the active inputs from the status (Open Streamer
-  v2.0.1); on an older server it reads `Not reported` until the server exports
-  `openstreamer_stream_input_bytes_total`.
-- **Sign in** uses Tabler's sign-in card, with the console's version below
-  it.
-- **Streams** shows a thumbnail, the state and the protocols of each
-  stream, reading a thumbnail only while its row is on screen.
-- **Sessions, Events and Metrics** are cards with their filters in the
-  card header; the event families are pills, and each metric family is a
-  card with a compact table (a single value is a small card in a grid).
-- **VOD, DVR and Assets** are under Library: a folder's path is a
-  breadcrumb, and a stream's DVR page shows its facts as stat cards and its
-  timeline, player and ranges as cards.
-- **Tokens, Webhooks and Settings.** Tokens puts the mint form in a card
-  beside how tokens work. Webhooks shows the bus counters as stat cards and
-  the targets in a card table with state badges. Settings picks the theme
-  with a segmented control.
-- **Config Users tab:** the button reads Password (its name is still
-  "Change password of …"), and the side column keeps a third of the row up
-  to 1920 px, so its tables fit. A config or file over the server's 4 MiB
-  gives the exact bytes when both sizes would read 4.0 MiB.
-- **Browser floor** raised to Chrome/Edge 119, Firefox 128 and Safari/iOS
-  16.4, for Tabler's stylesheet (`color-mix()`, relative colours and
-  `:has()`).
-- **The DVR page mints on Play preview.** A protected stream's span no
-  longer mints a token when it starts: an editor presses **Play preview
-  (mints a 15-min token)** once, every span of the visit reuses that token,
-  and **Play again** mints anew only after it expired; **Stop** shows once
-  the span plays. The DVR tab's bar has **Full screen** at its right edge,
-  as the live bar has, and its caught-up notice with **Go live** stays on
-  screen in full screen. Turning **Autoplay previews** off in Settings
-  reaches an open stream page at once.
-- **Thumbnails in the list and the grid** share one on-screen watcher for
-  the whole page, and a stream that has no shot (404) is asked again less
-  often: 2 min, then 4, up to 10, until it has one. The wait outlives a
-  re-render of the row and ends at sign-out.
-- **A grid card that keyboard focus rests in** keeps its preview when the
-  mouse passes over it and away; a card focused by a click still stops when
-  the pointer leaves.
-- **The config editor's subtitle** says the document is as the server
-  sends it, and that what the server masks shows as xxxxx. Its Secrets
-  help says how Open Streamer v2.0.1 masks and keeps users' password
-  hashes, and that an older server shows them.
+- **New look.** The console is a Tabler dashboard, in light and dark. The top
+  bar always shows the server and the user, with a light/dark switch that
+  follows the system until you pick one. The pages are grouped: Dashboard,
+  Streams, **Live** (Sessions, Events, Metrics), **Library** (VOD, DVR,
+  Assets) and **Admin** (Config, Users, Tokens, Policies, Webhooks,
+  Settings).
+- **From a phone to a wide screen.** The console fills the window at any
+  width, and the page never scrolls sideways: a wide table scrolls inside its
+  card. Below 768 px the pages fold behind a **Navigation** button.
+- **The player is always there.** It sits at the top of a stream's page. An
+  open stream starts at once, muted, with **Unmute**; when the browser refuses,
+  a **Play** button covers the picture. **Protocol** lists what the stream
+  serves, with the URL playing now and every other play URL below. A live
+  picture has a **Live** badge, no seek bar, and **Go live** once it has fallen
+  behind. A tab hidden for 60 s stops its player.
+- **A protected stream's token** is minted only when an editor presses **Play
+  preview (mints a 15-min token)**, on the DVR page too. Every protocol and
+  every seek of the visit reuses it.
+- **The stream page** shows the whole configuration in read-only cards, each
+  part marked as the stream's own or inherited, with its live state beside
+  it. **Edit** opens the editor on a page of its own.
+- **Save in two steps**, in the stream editor and the config editor. You edit
+  a draft freely. **Save** checks it and shows each error on its field, or a
+  review: what changes, what will happen, and a diff with the secrets hidden.
+  Only **Confirm save**, or **Apply** in the config, sends it.
+- **Dashboard** (was Rundown). Four cards with sparklines come first: streams
+  running, viewers, ingest bitrate and transcoders. The ingest bitrate needs
+  v2.0.1; an older server shows Not reported. Needs attention follows.
+- **The streams list** shows a thumbnail, the protocols and **REC** while a
+  stream records. Its header counts the streams that run, those that need
+  attention and all of them.
+- **Browsers.** The console needs Chrome or Edge 119, Firefox 128, or Safari
+  16.4 (macOS and iOS).
 
-- **HLS (TS) is not offered** when a rendition is H.265, or when all are
-  AV1: HLS (fMP4) and DASH play those, where the browser decodes them.
+### Added
+
+- **Playback policies** (v2.0.1), under Admin: who may play, by address,
+  country, player, page domain and token. A policy's page shows its rules, who
+  uses it, and its refusals by reason. A stream names a policy in its editor,
+  or inherits one. A play that a policy refuses says so in the player. Needs
+  attention names a policy that refuses plays because the server's GeoIP
+  database is not available.
+- **A stream editor for every field**, for new streams too. Besides what the
+  old form had: MPEG-TS program, PIDs and HTTP headers of an input, the
+  tracks, push destinations, the transcoder ladder with quality presets, its
+  audio, and the watermark. Each part has **Reset to template**, and Advanced
+  (JSON) edits the same draft. Header values, the SRT passphrase and push
+  stream keys are never shown: a stored one stays unless you replace it.
+- **New stream settings** (v2.0.1), in the editor and on the stream page:
+  - renditions in H.264, H.265 or AV1, each with its encoder, preset, profile,
+    level, B-frames, width, fit and frame rate;
+  - the deinterlacer and the key frame interval of the whole ladder;
+  - the length of the live HLS and DASH segments, and how many a playlist
+    lists;
+  - which renditions a recording keeps;
+  - the audio's gain and the watermark's margins.
+- **Titles, descriptions and tags** (v2.0.1). A stream shows its title with its
+  name beside it. The search finds titles and tags, with or without accents,
+  and **Tags** filters the list and the grid.
+- **Live statistics** (v2.0.1). The stream page shows the bitrate, packet loss
+  and recent errors of each input, and the size, frame rate and bitrate of the
+  source and of each rendition. The list and the grid show them in short.
+- **Switch input** (v2.0.1). An editor puts a stream on another input by hand,
+  and back to automatic. The page says when an input did not take over, and
+  why.
+- **Push destinations** (v2.0.1) take a name and a switch. The stream page
+  lists each with its state and last error, and an editor turns one off and on
+  without touching a viewer or another destination.
+- **Restart** (v2.0.1) on the stream page, for editors, after a question that
+  says what viewers notice.
+- **More protocols in the player.** HTTP-TS plays in the page. RTMP, RTMPS,
+  RTSP, RTSPS and SRT show their URL and how to open it in ffplay or VLC.
+- **DVR in the player.** A stream that records has a **DVR** tab with its last
+  6 hours: a timeline of what is recorded, with the gaps, to click, drag or
+  move along with the keys. At its end, **Go live** leads back.
+- **The player recovers by itself.** After a lost stream it tries again for a
+  minute, then offers **Retry**. It starts again when the stream comes up. What
+  went wrong is said in words.
+- **Playback that knows the codecs** (v2.0.1). The console offers only what
+  this browser can decode, and names the codec when nothing plays.
+- **A Streams grid.** **View: Grid** shows the streams as cards. An open stream
+  plays in its card, muted, while you point at it or while keyboard focus rests
+  in it; on a touch screen, its **Preview** button plays it. A protected stream
+  never plays there.
+- **Autoplay previews** in Settings, on by default. Turned off, nothing plays
+  until you ask.
+- **Stream health.** The list, the grid and the stream page show the last error
+  with the part it came from, and a stream is marked **Exhausted** when every
+  input has failed, or **Degraded** when it runs on a backup input or an
+  encoder fell back. In the list and on the stream page, dots show the inputs
+  and which one is in use. An input that failed and is no longer retried shows
+  as failed, with the reason, until it delivers again (v2.0.1).
+- **On the stream page:** **Disable** and **Enable** for editors, the uptime, a
+  sparkline of the viewers, the stream's sessions and its recent events.
+- **Countries** (v2.0.1 with `sessions.geoip_db`): a column and a filter in
+  Sessions, and the country in Events.
+- **Config:** **Open a file…** loads a local YAML file into the editor, and
+  sends nothing until you apply. Each template says how many streams use it.
+- **A DVR list**, under Library: the streams that record, each with a link to
+  its recordings.
+- **Assets** shows a preview of each image, and of one you are about to upload.
+- **Sessions** counts who plays and who publishes, in all and on each output.
+- **Metrics** filters by group with one press: inputs, tracks, transcoders,
+  sessions, refusals or policies.
+- **The user menu** lists the server's media ports, and warns when the server's
+  version does not match the console's.
+- **Settings of a newer server.** A setting that the console does not know, in
+  a stream or a policy, is named in the editor, and a save keeps it.
 
 ### Fixed
 
-- **The config editor's subtitle** no longer says that every secret is
-  masked: it says what the server sends.
-- **Autoplay previews** changed in Settings reaches a stream page that is
-  already open.
-- **Long names.** A 64-character template name wraps in the stream page's
-  header and cards and in the editor on a phone, and an input's long words
-  in the streams list no longer push its menu over the next column.
-- **Contrast.** A disabled stream's badge reads at 4.5:1 in the light theme.
+- **A page that fails to load**, as after a console upgrade under an open tab,
+  offers **Reload** instead of going blank.
+- **No blank page at the start.** An address that changed while the page
+  loaded, with nobody signed in, could leave it blank until a reload. It now
+  always goes to the sign-in.
+- **One key in the browser.** Playing DASH left dash.js's own settings in
+  `localStorage`. The console keeps `osc.prefs` alone.
+- **Long names.** A long template name wraps on the stream page on a phone.
+- **Licence notices.** The site carries the licence of every npm package in it,
+  in `licenses/THIRD-PARTY-NOTICES.txt`.
 
 ## v2.0.0 (2026-12-14)
 
@@ -332,9 +211,6 @@ It works only with a v2 server that answers `GET /api/v1/me`.
   chunk, and still drops a feed after 45 s of silence. After a reset, the
   next reconnect no longer sends the stale resume point, so it brings no
   second reset.
-- **No blank page at the start.** An address that changed while the page
-  loaded, with nobody signed in, could leave it blank until a reload; it
-  now always goes to the sign-in.
 - **Rescued drafts.** Edits kept after an expired or idle sign-out are
   dropped after an hour, or when the same user signs in and lands on
   another page.

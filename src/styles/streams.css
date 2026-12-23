@@ -90,6 +90,97 @@
   overflow-wrap: anywhere;
 }
 
+/* A stream with a title (server v2.0.1): its name beside it, quieter and in mono, as the
+   identifier. A long title breaks anywhere; the name is one word, which goes to the next line
+   whole and breaks only where it is longer than the line. */
+.st-title-name {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--tblr-secondary-color);
+  font-size: 0.8125em;
+  font-weight: var(--tblr-font-weight-normal);
+}
+
+/* The tags: quiet chips in a row, each as long as its words allow. One wider than the row (wide
+   glyphs) ends in an ellipsis, so each box down to its text may be narrower than it. */
+.st-tags {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-name .st-tags {
+  max-width: 22rem;
+  margin-top: 0.25rem;
+}
+
+.st-tags > li {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.badge.st-tag {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--tblr-bg-surface-tertiary);
+  border-color: transparent;
+}
+
+.st-tag bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On the stream page a tag opens the list: a 24 px target (WCAG 2.5.8). */
+a.badge.st-tag {
+  min-height: 1.5rem;
+}
+
+a.badge.st-tag:hover {
+  color: var(--tblr-link-hover-color);
+  border-color: currentColor;
+}
+
+/* The tag filter's panel: a hint, then a box per tag and its count at the end. */
+.tag-filter > .dropdown-menu {
+  width: max-content;
+  min-width: 14rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.tag-filter-hint {
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.dropdown-item.tag-filter-item {
+  gap: 0.5rem;
+  white-space: normal;
+}
+
+.tag-filter-item .form-check-input {
+  flex: none;
+}
+
+.tag-filter-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-filter-count {
+  font-variant-numeric: tabular-nums;
+}
+
 /* The line under a cell's main value: the template, a stopped stream's last error. */
 .st-sub {
   max-width: 28ch;
@@ -346,6 +437,18 @@
   gap: 0.25rem;
 }
 
+/* A target's name may be long (64 characters): cut before its state, never the state. */
+.push-word {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.push-word bdi {
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .badge.push-chip[data-state="connected"] {
   --tblr-badge-color: var(--tblr-body-color);
 }
@@ -356,6 +459,51 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* The Now card's push targets: a switch and the name on a line, the URL and the state under it. */
+.push-targets {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.push-switch.form-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+  margin: 0;
+  padding: 0;
+}
+
+.push-switch.form-switch .form-check-input {
+  float: none;
+  flex: none;
+  margin: 0;
+}
+
+.push-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--tblr-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.push-facts {
+  font-size: 0.8125rem;
+}
+
+.push-url {
+  display: block;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.push-target[data-off] .push-url {
+  color: var(--tblr-secondary-color);
 }
 
 .push-error {
@@ -555,6 +703,7 @@
 
 .stream-card-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 0.375rem;
   padding: 0.75rem 1rem;
@@ -657,6 +806,16 @@
   letter-spacing: 0;
 }
 
+/* Tabler's page header is a column that wraps, so its row grew with its longest word (a tag, which
+   never wraps). In one line the row is as wide as the page, and what it holds may be narrower. */
+.sd .page-header {
+  flex-wrap: nowrap;
+}
+
+.sd .page-header .row > .col {
+  min-width: 0;
+}
+
 .page-title.sd-name {
   font-size: 1.5rem;
   overflow-wrap: anywhere;
@@ -696,6 +855,36 @@
 
 .sd-template a.font-monospace {
   color: var(--tblr-link-color);
+}
+
+/* The description as its operator broke its lines; a long one shows its first ones. */
+.sd-description {
+  max-width: var(--measure);
+  margin-top: 0.75rem;
+}
+
+.sd-description p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sd-description p[data-folded] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+/* Tabler's button link is its bare primary, under 4.5:1 on the page; the link colour is AA. */
+.sd-description .btn {
+  min-height: 1.5rem;
+  padding-inline: 0;
+  color: var(--tblr-link-color);
+}
+
+.page-header .st-tags {
+  margin-top: 0.75rem;
 }
 
 .sd-runtime-note {
@@ -986,6 +1175,19 @@
 
 .sc-card .datagrid {
   --tblr-datagrid-item-width: 11rem;
+}
+
+/* A text people wrote: its line breaks as written. A description takes the whole row. */
+.sc-prose {
+  white-space: pre-line;
+}
+
+.sc-wide {
+  grid-column: 1 / -1;
+}
+
+.sc-wide .sc-prose {
+  max-width: 72ch;
 }
 
 .sc-empty {
