@@ -1,10 +1,6 @@
 # Where api/openapi.json comes from. scripts/api-types.mjs generates
 # src/api/schema.ts from it; `npm run api:check` fails on any drift.
-# PROVISIONAL until the server's v2.0.2 sign-in is in its main: the file is
-# this commit's with POST and DELETE /api/v1/signin written as POST
-# /api/v1/login and POST /api/v1/logout, the names it will have. Copy the
-# merged file, set its commit and delete these lines.
 repo: github.com/ntt0601zcoder/open-streamer
-ref: feat/v2.0.2-session, routes renamed
-commit: f349a77979c7c41e4bf1820faa8c99b6ccfd462b
+ref: login merge (v2.0.2)
+commit: 8f4428824825bda6b3948ed0cb6696e49a53468d
 path: internal/api/openapi.json

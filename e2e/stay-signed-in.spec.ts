@@ -106,8 +106,14 @@ test('a session the server ended goes to sign-in, open or reloaded, and comes ba
   // Open: the page's own polling, or its event feed, finds out.
   await signIn(page, 'viewer');
   await go(page, '/sessions?stream=cam1');
+  // A second tab says the same reason, whichever of the two finds out first.
+  const second = await page.context().newPage();
+  await second.goto(`${consoleUrl()}#/streams`);
+  await expect(user(second)).toHaveText(viewer.user);
   await end(await keptToken(page));
   await expect(refused).toBeVisible({ timeout: 45_000 });
+  await expect(second.getByText('You were signed out: the server no longer accepts your sign-in.')).toBeVisible();
+  await second.close();
   expect(await isKept(page)).toBe(false);
   await fillSignIn(page, viewer, { address: null });
   await expect(page).toHaveURL(/#\/sessions\?stream=cam1$/, { timeout: 30_000 });

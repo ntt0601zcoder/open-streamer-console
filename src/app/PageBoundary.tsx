@@ -7,9 +7,9 @@ import { Button } from '../ui/Button';
  * console: its code is gone from the server after a console upgrade, or
  * the network dropped. It says so and offers Reload, which comes back to
  * the address: signed in, or, from a server without login (v2.0.1 and
- * older), after signing in again. The top bar and the navigation stay, and another address (at) tries
- * again. A part that an editor loads later has a boundary of its own
- * (ui/LazyPart.tsx), so its draft stays.
+ * older), after signing in again. The top bar and the navigation stay, and
+ * another address (at) tries again. A part that an editor loads later has a
+ * boundary of its own (ui/LazyPart.tsx), so its draft stays.
  */
 export class PageBoundary extends Component<{ at: string; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };

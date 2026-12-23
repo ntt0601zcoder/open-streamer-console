@@ -272,8 +272,7 @@ and your session cross the network in clear."
   then opens the address you asked for. When the server gives no answer, the
   session stays, and **Continue as alice** on the sign-in page tries again.
 - **Sign out**, in the user menu at the top right, ends the session on the server
-  and in every tab of this browser
-  on that server. Other servers stay signed in.
+  and in every tab of this browser on that server. Other servers stay signed in.
 - **Switch server**, beside it, leaves the session as it is. The sign-in page shows
   **Continue as alice** for each server you are still signed in to, and **Use
   another account** for a new sign-in.

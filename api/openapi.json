@@ -1088,7 +1088,7 @@
                   "id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{1,64}$",
-                    "description": "An ID the token carries and its sessions show as token_id; absent for none."
+                    "description": "An ID the token carries and its sessions show as token_id; absent for none. The token holds it in clear, so an ID that holds a sign-in token of this API is refused."
                   },
                   "action": {
                     "type": "string",
@@ -1116,7 +1116,7 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest",
-            "description": "bad_request: a body that is neither empty nor one JSON object of at most 4096 bytes with ttl_sec, id and action only, a ttl_sec below 0, over 86400 or over sessions.max_token_ttl_sec, an id that is not 1 to 64 of A-Z a-z 0-9 _ -, an action other than play and publish, or a write without X-Requested-By."
+            "description": "bad_request: a body that is neither empty nor one JSON object of at most 4096 bytes with ttl_sec, id and action only, a ttl_sec below 0, over 86400 or over sessions.max_token_ttl_sec, an id that is not 1 to 64 of A-Z a-z 0-9 _ - or that holds a sign-in token, an action other than play and publish, or a write without X-Requested-By."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
