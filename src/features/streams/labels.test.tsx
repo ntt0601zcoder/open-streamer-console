@@ -57,6 +57,16 @@ describe('TagChips', () => {
     expect(list.lastElementChild?.querySelector('[title]')).toHaveAttribute('title', 'd, e');
   });
 
+  it('a chip that its card cuts short has the whole tag in its title', () => {
+    const { container, rerender } = render(<TagChips tags={['放送局の生中継']} />);
+    expect(container.querySelector('.st-tag')).toHaveAttribute('title', '放送局の生中継');
+    rerender(<TagChips tags={['放送局の生中継']} links />);
+    expect(screen.getByRole('link', { name: '放送局の生中継' })).toHaveAttribute(
+      'title',
+      'Streams tagged 放送局の生中継',
+    );
+  });
+
   it('is nothing without tags', () => {
     const { container } = render(<TagChips tags={undefined} max={3} />);
     expect(container).toBeEmptyDOMElement();

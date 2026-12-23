@@ -1,7 +1,5 @@
-import { Fragment } from 'react';
-import { Button } from '../../../ui/Button';
+import { Fragment, type ReactNode } from 'react';
 import { Icon } from '../../../ui/icons';
-import type { EditorModel } from './model';
 
 const Keys = ({ keys }: { keys: readonly string[] }) =>
   keys.map((k, i) => (
@@ -12,26 +10,33 @@ const Keys = ({ keys }: { keys: readonly string[] }) =>
   ));
 
 /**
- * The note on the settings that the form has no control for, since the
- * server is newer than this console: it names the stream's own, says that a
- * save keeps them, and leads to the JSON, where they can be changed; and
- * those of its template, which the stream does not hold. Nothing when the
- * form knows every key.
+ * The note on the settings that a form has no control for, since the
+ * server is newer than this console: it names the stream's or policy's own
+ * (keys) and says that a save keeps them, with children, which leads to
+ * where they can be changed; and those of a stream's template (given), which
+ * the stream does not hold. Nothing when the form knows every key.
  */
-export function UnknownKeys({ model }: { model: EditorModel }) {
-  const { unknown: own, unknownInherited: given } = model;
-  if (own.length === 0 && given.length === 0) return null;
+export function UnknownKeys({
+  of,
+  keys,
+  given = [],
+  children,
+}: {
+  of: 'stream' | 'policy';
+  keys: readonly string[];
+  given?: readonly string[];
+  children: ReactNode;
+}) {
+  if (keys.length === 0 && given.length === 0) return null;
   return (
     <div className="banner editor-unknown" data-tone="info">
       <Icon name="info" />
       <div className="banner-body">
-        {own.length > 0 && (
+        {keys.length > 0 && (
           <p>
-            {own.length === 1
-              ? 'This stream has a setting that this console does not know: '
-              : 'This stream has settings that this console does not know: '}
-            <Keys keys={own} />
-            {own.length === 1
+            {`This ${of} has ${keys.length === 1 ? 'a setting' : 'settings'} that this console does not know: `}
+            <Keys keys={keys} />
+            {keys.length === 1
               ? '. The form keeps it as it is, and a save sends it back.'
               : '. The form keeps them as they are, and a save sends them back.'}
           </p>
@@ -48,9 +53,7 @@ export function UnknownKeys({ model }: { model: EditorModel }) {
           </p>
         )}
       </div>
-      {own.length > 0 && (
-        <Button onClick={model.toJson}>{own.length === 1 ? 'Edit it as JSON' : 'Edit them as JSON'}</Button>
-      )}
+      {keys.length > 0 && children}
     </div>
   );
 }

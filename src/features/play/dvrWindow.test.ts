@@ -12,7 +12,7 @@ import {
   dvrWindow,
   lastEnd,
   NOTHING_YET,
-  PRUNE_MARGIN_MS,
+  pruneMargin,
   READ_FAILED,
   READING,
   recordsDvr,
@@ -112,18 +112,30 @@ describe('seekTarget', () => {
     expect(seekTarget([], ms(5))).toBeNull();
   });
 
-  it('Home on a recording at its retention floor starts 8 s in', () => {
-    // Retention prunes the oldest end while it records: a seek never lands in its first 8 s.
-    expect(PRUNE_MARGIN_MS).toBe(8000);
-    expect(seekTarget(r, ms(0), true)).toBe(ms(0) + 8000);
-    expect(seekTarget(r, ms(-10), true)).toBe(ms(0) + 8000);
-    expect(seekTarget(r, ms(0) + 3000, true)).toBe(ms(0) + 8000);
+  it('Home on a recording at its retention floor starts past the segments about to be pruned', () => {
+    // Retention prunes the oldest end while it records, a whole segment at a time: a seek never lands there.
+    const m = pruneMargin(2);
+    expect(m).toBe(12_000);
+    expect(seekTarget(r, ms(0), m)).toBe(ms(0) + 12_000);
+    expect(seekTarget(r, ms(-10), m)).toBe(ms(0) + 12_000);
+    expect(seekTarget(r, ms(0) + 3000, m)).toBe(ms(0) + 12_000);
     // Past the floor, or a stopped recording (nothing prunes it under the player), nothing moves.
-    expect(seekTarget(r, ms(30), true)).toBe(ms(30));
+    expect(seekTarget(r, ms(30), m)).toBe(ms(30));
     expect(seekTarget(r, ms(0))).toBe(ms(0));
     // A first range shorter than the margin is about to go: the next range's start.
     const short = [{ from: at(0), to: new Date(T0 + 5000).toISOString() }, ...r.slice(1)];
-    expect(seekTarget(short, ms(0), true)).toBe(ms(70));
+    expect(seekTarget(short, ms(0), m)).toBe(ms(70));
+  });
+
+  it('the margin follows the segments: what a seek lands in outlives the next prune', () => {
+    // Pruned at least every 10 s, a segment once its end is past the retention: when the oldest segment is
+    // read, its end may be passed already, and the next prune takes whatever ends in the 10 s after that.
+    for (const sec of [1, 2, 4, 6, 10, 12]) {
+      const landed = Math.floor(((seekTarget(r, ms(0), pruneMargin(sec)) as number) - ms(0)) / 1000 / sec);
+      const end = (landed + 1) * sec;
+      expect(end, `segments of ${sec} s`).toBeGreaterThan(sec + 10);
+    }
+    expect(pruneMargin(10)).toBe(20_000);
   });
 });
 

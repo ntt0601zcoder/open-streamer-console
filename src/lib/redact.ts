@@ -175,6 +175,8 @@ const NETWORK_SCHEMES = new Set([
   'rtmps+insecure',
   'rtsp+insecure',
   'rtsps+insecure',
+  'http+insecure',
+  'https+insecure',
 ]);
 /** The RTMP family (redact.rtmpFamily): rtmp, rtmps, either with +insecure. */
 const rtmpFamily = (scheme: string) => /^rtmps?(\+insecure)?$/i.test(scheme);

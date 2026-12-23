@@ -165,6 +165,26 @@ describe('redactText', () => {
   });
 });
 
+/** The server's redact.NetworkScheme, copied from internal/redact/redact.go of v2.0.1. */
+const NETWORK_SCHEMES_SERVER = [
+  'rtmp',
+  'rtmps',
+  'rtsp',
+  'rtsps',
+  'srt',
+  'udp',
+  'http',
+  'https',
+  'copy',
+  'file',
+  'rtmp+insecure',
+  'rtmps+insecure',
+  'rtsp+insecure',
+  'rtsps+insecure',
+  'http+insecure',
+  'https+insecure',
+];
+
 describe('redactTyped', () => {
   it("an rtmp URL's stream key is cut to 2 characters: rtmp://h/live/abcdef reads rtmp://h/live/abxxxxx; a key of 2 characters reads xxxxx", () => {
     expect(redactTyped('rtmp://h/live/abcdef')).toBe('rtmp://h/live/abxxxxx');
@@ -230,6 +250,15 @@ describe('redactTyped', () => {
   it('rtsp:/user:pw@h/x reads rtsp:xxxxx', () => {
     expect(redactTyped('rtsp:/user:pw@h/x')).toBe('rtsp:xxxxx');
   });
+
+  it.each(NETWORK_SCHEMES_SERVER)(
+    '%s: is a network scheme, as on the server: nothing after a missing // shows',
+    (scheme) => {
+      expect(redactTyped(`${scheme}:user:s3cret@host/x.m3u8`)).toBe(`${scheme}:xxxxx`);
+      // A host that no URL has: the server shows nothing past the scheme.
+      expect(redactTyped(`${scheme}://ho st/x?sig=abc`)).toBe(`${scheme}://xxxxx`);
+    },
+  );
 
   it("rtmps+insecure and RTMP in capitals are cut too; an http URL's last segment is not", () => {
     expect(redactTyped('rtmps+insecure://h/live/abcdef')).toBe('rtmps+insecure://h/live/abxxxxx');

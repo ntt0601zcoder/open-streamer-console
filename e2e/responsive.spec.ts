@@ -20,6 +20,8 @@ import {
   streams,
   test,
   VOD_FILE,
+  WIDE_TAG,
+  wideTagPath,
 } from './fixtures';
 
 /**
@@ -89,16 +91,16 @@ const PAGES: {
   {
     // A title, sixteen tags and the tag filter's panel (server v2.0.1).
     name: 'the stream list with titles and tags, the tag filter open',
-    path: () => `/streams?tag=HD`,
+    path: () => wideTagPath('list'),
     before: (p) => serveLabels(p, streams.open()),
     open: (p) => p.getByRole('button', { name: 'Tags: 1' }).click(),
-    ready: (p) => p.getByRole('checkbox', { name: /^thể thao/ }),
+    ready: (p) => p.getByRole('checkbox', { name: WIDE_TAG }),
   },
   {
     name: 'the stream grid with titles and tags',
-    path: () => '/streams?view=grid&tag=HD',
+    path: () => wideTagPath('grid'),
     before: (p) => serveLabels(p, streams.open()),
-    ready: (p) => p.locator('.stream-card .st-tags'),
+    ready: (p) => p.locator(`.stream-card[data-name="${streams.open()}"] .st-tags`),
   },
   {
     // The title, the description, the tags, the push destinations' switches and the sessions' countries.
@@ -147,6 +149,13 @@ const PAGES: {
     ready: (p) => p.getByRole('slider', { name: 'Recording position' }),
   },
   { name: 'sessions', path: () => '/sessions', ready: (p) => p.getByRole('table', { name: 'Sessions' }) },
+  {
+    // The Country filter, with the longest name a country has as an option.
+    name: 'sessions with a country',
+    path: () => '/sessions',
+    before: (p) => serveLabels(p, streams.open()),
+    ready: (p) => p.getByRole('combobox', { name: 'Country' }),
+  },
   { name: 'events', path: () => '/events', ready: (p) => p.getByRole('table', { name: 'Events, newest first' }) },
   { name: 'metrics', path: () => '/metrics', ready: (p) => p.locator('.mx-family .mx-table').first() },
   { name: 'VOD', path: () => '/vod', ready: (p) => p.getByRole('table', { name: 'VOD mounts' }) },
@@ -388,6 +397,38 @@ for (const size of WIDTHS) {
         await expect(nav.getByRole('button', { name: 'Library' })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(widths.inner);
       });
+    }
+  });
+}
+
+/**
+ * A tag of 32 wide glyphs is cut inside what holds it: its card, its row or
+ * the page's header, whose other parts keep their place.
+ */
+for (const size of WIDTHS) {
+  test(`${size.width} px: a tag wider than its card is cut inside it`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await serveLabels(page, streams.open());
+    const name = streams.open();
+    for (const [path, holder] of [
+      [wideTagPath('grid'), `.stream-card[data-name="${name}"]`],
+      [wideTagPath('list'), `tr[data-name="${name}"] td.st-name`],
+      [`/streams/${name}`, '.page-header'],
+    ] as const) {
+      await go(page, path);
+      const box = page.locator(holder);
+      const chip = box.locator('.st-tag').first();
+      await expect(chip).toHaveText(WIDE_TAG, { timeout: 20_000 });
+      const out = await box.evaluate((el) => {
+        const css = getComputedStyle(el);
+        const right = el.getBoundingClientRect().right - Number.parseFloat(css.paddingRight);
+        return [...el.querySelectorAll('.st-tag, .stream-card-viewers')]
+          .map((e) => ({ text: e.textContent, over: Math.round(e.getBoundingClientRect().right - right) }))
+          .filter((e) => e.over > 0);
+      });
+      expect(out, `${path}: past the edge of ${holder}`).toEqual([]);
+      await expect(chip, `${path}: the whole tag`).toHaveAttribute('title', new RegExp(WIDE_TAG));
+      await fits(page, path);
     }
   });
 }

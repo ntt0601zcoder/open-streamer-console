@@ -404,7 +404,8 @@ How edits are saved:
   One that comes from the template stays there until its unit is edited in the
   stream. **Advanced (JSON)** shows and changes the stream's own, and the
   review says which of them a save changes or removes. The checks at Save pass
-  over them: the server judges them.
+  over them: the server judges them. A playback policy keeps such settings
+  too: its page and its form name them, and **Config** shows and changes them.
 - Passwords set in the users panel are hashed in the browser (PBKDF2-SHA-256,
   600000 iterations). Only the hash goes into the config.
 
@@ -535,9 +536,12 @@ it (below it on a narrow screen).
     to open it: `ffplay "<url>"`, or VLC's Media → Open Network Stream. A
     stream with an SRT passphrase says to add it; the console never shows it.
 - **The live bar** has play/pause, mute, a **Live** badge and full screen,
-  and nothing to seek with. **Go live** shows when the picture has fallen more
-  than 10 s behind the live edge. While hls.js picks the quality of a master
-  playlist by itself, the bar says which (`Auto · 720p`).
+  and nothing to seek with. A player keeps itself about three segments behind
+  the live edge (6 s with segments of 2 s, 30 s with 10 s). **Go live** shows
+  when the picture has fallen more than one segment further than that, and at
+  least 10 s behind, and takes it back to where the player keeps itself.
+  While hls.js picks the quality of a master playlist by itself, the bar says
+  which (`Auto · 720p`).
 - **Connecting and reconnecting.** The player says **Connecting…** until the
   picture plays. When the stream is lost (a network error, a missing
   playlist) it says **Reconnecting…** with the reason, and tries again after
@@ -556,8 +560,8 @@ it (below it on a narrow screen).
   seek, or use the keys (arrows 10 s, Page Up/Down 60 s, Home and End), and
   read the wall-clock time beside it; a mouse over the bar shows the time
   under it. It starts 5 minutes before the end. While the stream records, a
-  seek never lands in the recording's first 8 s, which retention is about to
-  prune.
+  seek never lands in the recording's first seconds, which retention is about
+  to prune: 10 s and a segment (12 s with segments of 2 s).
   At the end of what it was asked for it goes on when more is recorded, and
   otherwise says it caught up, with **Go live**. The live tabs keep their
   **Live** badge and no seek bar. For anything older than 6 h, **Open the

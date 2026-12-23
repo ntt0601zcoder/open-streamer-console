@@ -15,10 +15,11 @@ import { Icon } from '../../ui/icons';
 import { SecretField } from '../../ui/SecretField';
 import { useSaveBarHeight } from '../../ui/useSaveBarHeight';
 import { SwitchField, TextField } from '../streams/editor/sections/controls';
+import { UnknownKeys } from '../streams/editor/UnknownKeys';
 import { LIST_KEYS, type ListKey, prettyPolicy } from './draft';
 import { PolicyEditHead } from './PolicyEditHead';
 import { NoPolicies, NoSuchPolicy, noSuchPolicy } from './PolicyNotes';
-import { LIST_LABEL } from './rules';
+import { LIST_LABEL, unknownIn } from './rules';
 import { type PolicyEdit, type PolicyReview, usePolicyEdit } from './usePolicyEdit';
 import './policies.css';
 
@@ -106,6 +107,11 @@ function Editor({ stored }: { stored: Versioned<Policy> | null }) {
         ) : (
           <>
             <Summary m={m} ref={summary} />
+            <UnknownKeys of="policy" keys={Object.keys(m.draft.unknown ?? {})}>
+              <Link href="/config" className="btn">
+                Open Config
+              </Link>
+            </UnknownKeys>
             {/* No edit while a save is checked or sent: what is reviewed is what is written. */}
             <div className="editor-column" inert={m.busy}>
               <PolicyCard m={m} />
@@ -394,6 +400,8 @@ function Review({ m, review, titleRef }: { m: PolicyEdit; review: PolicyReview; 
   const confirm = m.isNew ? 'Create policy' : 'Confirm save';
   const a = before === null ? '{}' : prettyPolicy(before);
   const b = prettyPolicy(after);
+  // Kept, since no control changes them; the diff shows them on both sides.
+  const unknown = Object.keys(unknownIn(after));
   // The stored secret is known only as the mask: any other value is a change.
   const endsSecret = (before?.token_secret ?? '') !== '' && after.token_secret !== before?.token_secret;
   return (
@@ -409,6 +417,13 @@ function Review({ m, review, titleRef }: { m: PolicyEdit; review: PolicyReview; 
           <p className="m-0">The token secret changes: both sides show it as xxxxx.</p>
         ) : (
           a === b && <p className="m-0">What changes is hidden: both sides show it as xxxxx.</p>
+        )}
+        {unknown.length > 0 && (
+          <p className="m-0">
+            {unknown.length === 1
+              ? `${unknown[0]} stays as it is: this console does not know it.`
+              : `${unknown.join(', ')} stay as they are: this console does not know them.`}
+          </p>
         )}
         <DiffView
           a={a}

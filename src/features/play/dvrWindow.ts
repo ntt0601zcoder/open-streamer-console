@@ -15,17 +15,25 @@ import { NEEDS_TOKEN } from './usePreviewToken';
 
 /** The bar shows at most the last 6 h, the longest range /dvr/ plays. */
 export const DVR_WINDOW_MS = MAX_DUR_SEC * 1000;
-/** A seek at or past the end lands this far before it, so something plays. */
+/**
+ * A seek at or past the end lands this far before it, so something plays:
+ * the server lists whole segments, so at least the last one does, however
+ * long it is.
+ */
 export const END_BACKOFF_MS = 10_000;
 /** The first play starts this far before the window's end. */
 export const DVR_START_BACK_MS = 5 * 60_000;
 /** At the end, playback continues only when at least this much more is recorded. */
 export const CONTINUE_MIN_MS = 30_000;
+/** How often retention prunes a recording (the server's R-DV14), in seconds. */
+const PRUNE_EVERY_SEC = 10;
 /**
- * While it records, retention prunes the recording's oldest end: a seek
- * never lands in its first 8 s, so the segment it asks for is still there.
+ * How far into a recording that goes on a seek must land, whose segments
+ * last segmentSec: retention prunes its oldest end, whole segments at a
+ * time, and may be about to. Past the first segment and what the next prune
+ * takes after it, the segment that the seek asks for is still there.
  */
-export const PRUNE_MARGIN_MS = 8_000;
+export const pruneMargin = (segmentSec: number): number => (segmentSec + PRUNE_EVERY_SEC) * 1000;
 
 /** The one request the engine plays; seq makes each one new, even to the same point. */
 export type DvrPlay = Selection & { seq: number };
@@ -64,15 +72,15 @@ export function continueAt(ranges: Ranges, t: number): number | null {
 /**
  * Where a seek the user asks for lands: t inside a range, the next range's
  * start from a gap or before the first, and 10 s before the last end at or
- * past it (never before the last range's start). While recording, never
- * within PRUNE_MARGIN_MS of the first range's start. Null with no ranges.
+ * past it (never before the last range's start). Never within margin ms of
+ * the first range's start: pruneMargin while it records, 0 once nothing
+ * prunes it. Null with no ranges.
  */
-export function seekTarget(ranges: Ranges, t: number, recording = false): number | null {
+export function seekTarget(ranges: Ranges, t: number, margin = 0): number | null {
   const first = ranges[0];
   const last = ranges[ranges.length - 1];
   if (first === undefined || last === undefined) return null;
-  const floor = recording ? Date.parse(first.from) + PRUNE_MARGIN_MS : Number.NEGATIVE_INFINITY;
-  const at = continueAt(ranges, Math.max(t, floor));
+  const at = continueAt(ranges, Math.max(t, Date.parse(first.from) + margin));
   if (at !== null) return at;
   return Math.max(Date.parse(last.from), Date.parse(last.to) - END_BACKOFF_MS);
 }

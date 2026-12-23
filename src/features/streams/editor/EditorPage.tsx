@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
+import { Button } from '../../../ui/Button';
 import { PageHeader } from '../../../ui/PageHeader';
 import { SECTIONS, sectionOf } from '../config/sections';
 import { EditorDialogs } from '../SaveFlow';
@@ -174,7 +175,11 @@ export function EditorPage({ model, banner }: { model: EditorModel; banner?: Rea
                   </p>
                 ) : (
                   <>
-                    <UnknownKeys model={model} />
+                    <UnknownKeys of="stream" keys={model.unknown} given={model.unknownInherited}>
+                      <Button onClick={model.toJson}>
+                        {model.unknown.length === 1 ? 'Edit it as JSON' : 'Edit them as JSON'}
+                      </Button>
+                    </UnknownKeys>
                     <GeneralSection model={model} />
                     <InputsSection model={model} />
                     <TracksSection model={model} />

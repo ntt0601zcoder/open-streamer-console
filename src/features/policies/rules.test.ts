@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REFUSAL_REASONS } from '../../api/contract';
+import { type Policy, REFUSAL_REASONS } from '../../api/contract';
 import { MASK } from '../../lib/redact';
 import { policy } from '../../test/v201';
 import { LIST_LABEL, NO_POLICIES, REASON_TEXT, reasonWords, rulesSummary, tokenText } from './rules';
@@ -46,6 +46,14 @@ describe('rulesSummary', () => {
     });
     expect(rulesSummary(all)).toBe(
       'Deny 1 address rule · Allow 1 address rule · Deny CN · Allow VN · Deny 1 player · Allow 1 player · 1 page domain',
+    );
+  });
+
+  it('a setting that this console does not know is counted: it may be a rule', () => {
+    const newer = (o: object) => ({ code: 'p', ...o }) as unknown as Policy;
+    expect(rulesSummary(newer({ zz: 1 }))).toBe('1 unknown setting');
+    expect(rulesSummary(newer({ deny_ips: ['10.0.0.1'], zz: 1, yy: 2 }))).toBe(
+      'Deny 1 address rule · 2 unknown settings',
     );
   });
 

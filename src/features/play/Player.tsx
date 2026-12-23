@@ -2,7 +2,7 @@ import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { redactText } from '../../lib/redact';
 import { Icon } from '../../ui/icons';
 import { chooseEngine, detectSupport, noEngineText, type PlayType } from './choose';
-import { type Fail, type Handle, refused, startDash, startHls, startHttpTs } from './engines';
+import { type Fail, type Handle, refused, startDash, startHls, startHttpTs, startNative } from './engines';
 import { FullScreenButton, LiveBar, PlayControls } from './LiveBar';
 import { retryDelay } from './live';
 import { useActiveWhileVisible } from './useVisibility';
@@ -180,8 +180,10 @@ export function Player(p: {
     const ac = new AbortController();
     const url = src.url;
     const key = restartKey;
+    let failed = false;
     const fail: Fail = (m, retry = true, status) => {
       if (ac.signal.aborted) return;
+      failed = true;
       const text = redactText(m);
       setReason(text);
       setWasRefused(refused(status));
@@ -225,24 +227,13 @@ export function Player(p: {
 
     if (engine === 'native') {
       // Only an open stream gets here (chooseEngine): its URL holds no token.
-      const onNativeError = () => fail(NATIVE_FAILED);
-      v.addEventListener('error', onNativeError);
-      v.src = url;
-      handle.current = {
-        stop: () => {
-          v.removeEventListener('error', onNativeError);
-          v.removeAttribute('src');
-          v.load();
-        },
-        playingDate: () => null,
-        autoLevel: () => null,
-      };
+      handle.current = startNative(v, url, () => fail(NATIVE_FAILED));
       autoplay();
     } else {
       const start = engine === 'hls.js' ? startHls : engine === 'dash.js' ? startDash : startHttpTs;
       start(v, url, fail, ac.signal).then(
         (h) => {
-          if (ac.signal.aborted) {
+          if (ac.signal.aborted || failed) {
             h.stop();
             return;
           }
@@ -361,6 +352,8 @@ export function Player(p: {
     if (at === null || at === document.body || at.classList.contains('player-mute'))
       stage?.querySelector<HTMLElement>('.player-retry')?.focus();
   }, [phase, stage]);
+
+  const livePoint = useCallback(() => handle.current?.live() ?? null, []);
 
   const play = () => {
     video?.play().then(
@@ -481,7 +474,7 @@ export function Player(p: {
         {p.overlay}
         {bar === 'live' && (
           <div className="player-bar">
-            <LiveBar video={video} stage={stage} level={level} onAir={!trouble} {...controls} />
+            <LiveBar video={video} stage={stage} live={livePoint} level={level} onAir={!trouble} {...controls} />
           </div>
         )}
         {bar === 'dvr' && (

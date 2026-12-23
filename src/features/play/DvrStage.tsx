@@ -13,6 +13,7 @@ import {
   dvrReadText,
   dvrWindow,
   lastEnd,
+  pruneMargin,
   READING,
   seekTarget,
 } from './dvrWindow';
@@ -47,13 +48,15 @@ export function DvrStage(p: {
   host: string;
   endpoints: Endpoints;
   pageHttps: boolean;
+  /** How long the stream's segments last, in seconds. */
+  segmentSec: number;
   resumeAt?: number | null;
   onPlayhead?(ms: number): void;
   onGoLive?(): void;
   /** The stream's playback policy: it hears the player, and says why a play was refused. */
   policy: PlaybackPolicy;
 }): JSX.Element {
-  const { name, as, needsToken, token, host, endpoints, pageHttps } = p;
+  const { name, as, needsToken, token, host, endpoints, pageHttps, segmentSec } = p;
   const now = useNow(NOW_MS);
   const anchor = Math.ceil(now / ANCHOR_MS) * ANCHOR_MS;
   const range = useMemo<DvrRange>(
@@ -97,9 +100,9 @@ export function DvrStage(p: {
   useEffect(() => {
     if (play !== null || info === undefined || winFrom === undefined || winTo === undefined) return;
     const at = resumeAt != null && resumeAt >= winFrom && resumeAt <= winTo ? resumeAt : winTo - DVR_START_BACK_MS;
-    const t = seekTarget(info.ranges, at, info.recording);
+    const t = seekTarget(info.ranges, at, info.recording ? pruneMargin(segmentSec) : 0);
     if (t !== null) start(selectionOf(t, winTo));
-  }, [play, info, winFrom, winTo, resumeAt, start]);
+  }, [play, info, winFrom, winTo, resumeAt, segmentSec, start]);
 
   /** A seek the user asked for: End (or past the end) reads /dvr afresh first; anything else plays at once. */
   const seek = useCallback(
@@ -113,7 +116,7 @@ export function DvrStage(p: {
       const resolve = (i: DvrInfo, at: number) => {
         const w = dvrWindow(i, Date.now());
         if (w === null) return;
-        const target = seekTarget(i.ranges, Math.min(at, w.to), i.recording);
+        const target = seekTarget(i.ranges, Math.min(at, w.to), i.recording ? pruneMargin(segmentSec) : 0);
         if (target !== null) start(selectionOf(target, w.to));
       };
       if (end !== null && t >= end) {
@@ -124,7 +127,7 @@ export function DvrStage(p: {
         });
       } else resolve(cur, t);
     },
-    [start],
+    [segmentSec, start],
   );
 
   const onTime = useCallback((ms: number) => {
