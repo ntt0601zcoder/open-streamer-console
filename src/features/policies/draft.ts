@@ -91,11 +91,17 @@ export function toPolicy(d: PolicyDraft): Policy {
   return { ...p, ...d.unknown };
 }
 
-/** The value of key, one that this console does not know, with its texts redacted and what its name says is a secret hidden. */
+/**
+ * The value of key, one that this console does not know, with its texts
+ * redacted and what its name says is a secret hidden: a text, a number, or a
+ * whole object, whose own keys may say nothing of it.
+ */
 function shown(key: string, v: unknown): unknown {
   if (Array.isArray(v)) return v.map((x) => shown(key, x));
-  if (v !== null && typeof v === 'object')
+  if (v !== null && typeof v === 'object') {
+    if (secretName(key) && Object.keys(v).length > 0) return MASK;
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shown(k, x)]));
+  }
   if (typeof v !== 'string' && typeof v !== 'number') return v;
   if (v !== '' && secretName(key)) return MASK;
   return typeof v === 'string' ? redactText(v) : v;

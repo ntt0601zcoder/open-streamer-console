@@ -715,6 +715,50 @@ describe('Player', () => {
     expect(video.currentTime).toBe(70);
   });
 
+  it.each([
+    // what the video knows once its metadata is read (null: no live edge yet), then where Go live lands at 160
+    ['the delay of its metadata, read while paused', 60, 130],
+    ['three segments of the longest setting and one more, when nothing told it before', null, 120],
+  ])(
+    "a browser's own HLS player that waited for Play a long time does not take the wait for its delay: %s",
+    async (_, edge, lands) => {
+      withMse(false);
+      vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue('maybe');
+      vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'));
+      render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
+      const video = screen.getByLabelText('P') as HTMLVideoElement;
+      const play = await screen.findByRole('button', { name: 'Play' });
+      setProp(video, 'currentTime', 30);
+      if (edge !== null) setProp(video, 'seekable', ranges([0, edge]));
+      fireEvent(video, new Event('loadedmetadata'));
+      // Play, 100 s later: the picture goes on from where it stood.
+      fireEvent.click(play);
+      setProp(video, 'seekable', ranges([0, 160]));
+      // The bar may read the engine before the engine reads the first of them.
+      for (let i = 0; i < 2; i++) fireEvent(video, new Event('timeupdate'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Go live' }));
+      expect(video.currentTime).toBe(lands);
+    },
+  );
+
+  it("a browser's own HLS player that jumps to its live position after its metadata keeps the delay it has there", async () => {
+    withMse(false);
+    vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue('maybe');
+    render(<Player src={{ type: 'hls', url: OPEN_URL }} needsToken={false} label="P" bar="live" />);
+    const video = screen.getByLabelText('P') as HTMLVideoElement;
+    await screen.findByRole('button', { name: 'Pause' });
+    const at = (edge: number, current: number, event: string) => {
+      setProp(video, 'seekable', ranges([0, edge]));
+      setProp(video, 'currentTime', current);
+      fireEvent(video, new Event(event));
+    };
+    at(36, 0, 'loadedmetadata');
+    at(36, 30, 'timeupdate');
+    at(100, 50, 'timeupdate');
+    fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
+    expect(video.currentTime).toBe(94);
+  });
+
   it('no Go live before the engine knows its live position, nor once it has stopped', async () => {
     const { at } = await livePlayer('hls', OPEN_URL);
     const h = fakes.state.hls[0] as FakeHls;

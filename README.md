@@ -178,8 +178,8 @@ sides pass are in `contract/servers-cases.json`.
 
 A console on another origin, such as `osconsole` or the embedded console of
 another server, may call a server's API only from an origin listed in that
-server's `server.api.cors`. CORS is off by default. Like every `server` key, a
-change takes a restart.
+server's `server.api.cors`. CORS is off by default. Like every `server.api`
+key, a change takes a restart.
 
 The full block, with each default:
 
@@ -401,8 +401,8 @@ How edits are saved:
   are and sends them back with a save, each with the input, push, rendition or
   unit it belongs to. Turning on **Copy** for a rendition or the audio, or
   turning the watermark **Off**, clears that block, these settings with it.
-  One that comes from the template stays there until its unit is edited in the
-  stream. **Advanced (JSON)** shows and changes the stream's own, and the
+  One that comes from the template stays there; one that is inside a unit is
+  copied into the stream when that unit is edited. **Advanced (JSON)** shows and changes the stream's own, and the
   review says which of them a save changes or removes. The checks at Save pass
   over them: the server judges them. A playback policy keeps such settings
   too: its page and its form name them, and **Config** shows and changes them.
@@ -421,54 +421,56 @@ the tab's memory only, so you sign in again and come back to the same address.
 
 ## With Open Streamer v2.0.1
 
-A v2.0.1 server gives the console more to show and to do:
+A v2.0.1 server gives the console more to show and to do. With a v2.0.0 server
+these parts stay hidden.
 
-- **Live stats.** The active input's bitrate, each input's state, rate, packet
-  loss and recent errors, the tracks, and each rendition's size, frame rate,
-  bitrate and speed: on the stream page, and in short in the list, the grid
-  and the dashboard.
-- **The input switch.** An editor puts a stream on another input by hand
-  (**Switch input**, on the stream page, and in the list from 1200 px wide), and
-  back to automatic. An input that does not take over in time says why.
+What an editor can do:
+
 - **Playback policies** (Admin › Policies): who may play, by address, country,
   player, page domain and token. A stream or a template names one; the player
   says which policy refused a play, and why when the policy's counts tell.
-- **The rendition fields.** H.264, H.265 or AV1 with their encoders, presets,
-  profiles and levels, the width and the fit, the frame rate, the
-  deinterlacer and the key frame interval.
-- **A stream's other settings**, each a field of the editor and a line of the
-  stream page. A title, a description and tags, for people: the name stays the
-  identifier, no template gives them, and an edit touches nothing that runs.
-  The length of the live HLS and DASH segments and how many a playlist lists,
-  with the seconds that makes. The renditions a recording keeps. The audio's
-  gain and the watermark's margins. A name and a switch for each push
-  destination: the URLs of two may look the same, since only the start of a
-  stream key is shown, and a name then keeps each key with its destination.
-- **Codec-aware playback.** The player offers only what this browser decodes,
-  and names the codec when nothing plays.
-- **Titles, descriptions and tags.** The list, the grid and the stream page
-  show a stream's title with its name beside it; the name stays the identifier,
-  in every address and question. The search finds the name, the title, the tags
+- **Renditions.** H.264, H.265 or AV1 with their encoders, presets, profiles
+  and levels, the width and the fit, and the frame rate. The deinterlacer and
+  the key frame interval are the whole ladder's.
+- **A stream's other settings.** The length of the live HLS and DASH segments
+  and how many a playlist lists, with the seconds that makes. The renditions a
+  recording keeps. The audio's gain and the watermark's margins.
+- **Titles, descriptions and tags**, for people: the name stays the identifier,
+  in every address and question, no template gives them, and an edit touches
+  nothing that runs. The list, the grid and the stream page show a stream's
+  title with its name beside it. The search finds the name, the title, the tags
   and the template, with or without accents. **Tags** filters the list to the
   streams with every ticked tag and keeps them in the address (`?tag=a&tag=b`);
   a tag on the stream page opens the list filtered by it.
-- **Restart.** An editor ends a stream's run and starts it again with the same
-  configuration, after a question that says what viewers notice.
-- **Push destinations.** The stream page's Now card lists them by name, with their
-  state. An editor switches one off, and on again, after a question; its URL
-  and key stay in the config, and no viewer and no other one is
+- **Push destinations** take a name and a switch. The URLs of two may look the
+  same, since only the start of a stream key is shown: a name then keeps each
+  key with its destination. The stream page's Now card lists them with their
+  state. An editor switches one off there, and on again, after a question; its
+  URL and key stay in the config, and no viewer and no other destination is
   touched. When they come from a template, the question says that the stream
   then writes its own outputs.
-- **Countries.** With `sessions.geoip_db` set, Sessions and Events name the
-  country of each viewer's address. The filter works on the sessions listed,
-  the first 1000.
+- **The input switch.** An editor puts a stream on another input by hand
+  (**Switch input**, on the stream page, and in the list from 1200 px wide),
+  and back to automatic. The page says why when an input does not take over in
+  time.
+- **Restart.** An editor ends a stream's run and starts it again with the same
+  configuration, after a question that says what viewers notice.
+
+What the pages show:
+
+- **Live stats.** Each input's state, rate, packet loss and recent errors, the
+  tracks, and each rendition's size, frame rate, bitrate and speed: on the
+  stream page, and in short in the list, the grid and the dashboard.
 - **Failed inputs.** The server does not retry a failed input while another
   plays by hand or above it, and calls it idle. The console shows it as failed,
   with the reason, until it sees it deliver again. A console opened after the
   input recovered cannot know that it did: it shows it as failed until it is in
   use or on standby, or until the stream starts a new run.
-
-With a v2.0.0 server these parts stay hidden.
+- **Codec-aware playback.** The player offers only what this browser decodes,
+  and names the codec when nothing plays.
+- **Countries.** With `sessions.geoip_db` set, Sessions and Events name the
+  country of each viewer's address. The filter works on the sessions listed,
+  the first 1000.
 
 The Config page shows the document as the server sends it, to editors only:
 secrets, and with v2.0.1 users' password hashes too, as `xxxxx`, but the server's
@@ -477,9 +479,8 @@ are. Show the page only to people who may see those.
 
 ## Look and feel
 
-The console is a Tabler dashboard (R-CN15, as amended on 2026-12-14). It uses
-Tabler's prebuilt CSS only: no Tabler or Bootstrap JS, and its icons are
-Tabler Icons copied into the source.
+The console is a Tabler dashboard. It uses Tabler's prebuilt CSS only: no
+Tabler or Bootstrap JS, and its icons are Tabler Icons copied into the source.
 
 - **The top bar.** The brand, then at the right the server you are signed in
   to (its name or address, with a 4 px stripe for how you picked it: blue for
@@ -550,8 +551,9 @@ it (below it on a narrow screen).
   refuses the stream (HTTP 401 or 403, on HLS, DASH and HTTP-TS alike), it
   says **Couldn't play**, with **Retry**; the **Live** badge is hidden while
   it reconnects or has given up. A stalled picture is left to the player
-  libraries, which nudge it on by themselves. A stream that comes up while its page is open (its state turns
-  running) starts playing again without a click. None of this mints a token.
+  libraries, which nudge it on by themselves. A stream that comes up while its
+  page is open (its state turns running) starts playing again without a click.
+  None of this mints a token.
 - **DVR**, beside the live protocols when the stream records (its
   `dvr.retention_hours` is above 0), plays the last 6 h of the recording in
   the same player over `/dvr/<name>/index.m3u8`. It needs HLS on and an HTTP

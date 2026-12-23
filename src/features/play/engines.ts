@@ -308,24 +308,35 @@ export async function startHttpTs(
   };
 }
 
+/** The most a browser's own HLS player is taken to keep behind the edge: three of the longest segments (10 s) and one more. */
+const NATIVE_DELAY_MAX = 40;
+
 /**
  * Plays url as the browser's own HLS player does, with no library. It says
  * nothing of where it plays live, so its live point is the delay that it
- * started with. fail is told of any error of video's.
+ * started with: read with its metadata, and again at its first timeupdate,
+ * when it may have moved to its live position. The smaller counts, and at
+ * most NATIVE_DELAY_MAX, so a video that waited for Play does not take the
+ * wait for its delay. fail is told of any error of video's.
  */
 export function startNative(video: HTMLVideoElement, url: string, fail: () => void): Handle {
   let delay: number | null = null;
-  const onTime = () => {
+  const measure = () => {
     const edge = liveEdge(video);
     if (edge === null) return;
-    delay = Math.max(0, edge - video.currentTime);
-    video.removeEventListener('timeupdate', onTime);
+    delay = Math.min(delay ?? NATIVE_DELAY_MAX, Math.max(0, edge - video.currentTime));
   };
+  const onTime = () => {
+    measure();
+    if (delay !== null) video.removeEventListener('timeupdate', onTime);
+  };
+  video.addEventListener('loadedmetadata', measure, { once: true });
   video.addEventListener('timeupdate', onTime);
   video.addEventListener('error', fail);
   video.src = url;
   return {
     stop: () => {
+      video.removeEventListener('loadedmetadata', measure);
       video.removeEventListener('timeupdate', onTime);
       video.removeEventListener('error', fail);
       video.removeAttribute('src');

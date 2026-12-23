@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { type Stream, useAssets, useV201 } from '../../../api/queries';
-import { UNITS, type Unit } from '../../../lib/x13';
+import { type Unit, unitAt } from '../../../lib/x13';
 import { SECTIONS, type SectionId, sectionOf } from '../config/sections';
 import { canonical, inheritedUnits, planSave, protectionLost, sameDoc, setUnit, unitValue, writes } from '../inherit';
 import { type Against, type Pin, type PutOutcome, prettyJson, type StreamEditor, useStreamEditor } from '../SaveFlow';
@@ -582,12 +582,16 @@ function useModel(
 
   const unknown = useMemo(() => {
     const paths = (s: Stream | undefined) => unknownIn(s ?? {}).map((u) => specPath(u.path));
-    const own = new Set(paths(base));
-    // The template's: what /resolved holds and the record does not, in no unit that the draft writes itself.
-    const written = (p: string) =>
-      UNITS.some((u) => writes(doc, u) && (p.startsWith(`${u}.`) || p.startsWith(`${u}[]`)));
-    const given = tplChanged ? [] : paths(resolved).filter((p) => !own.has(p) && !written(p));
-    return { own: [...new Set(paths(doc))], inherited: [...new Set(given)] };
+    const own = new Set(paths(doc));
+    const stored = new Set(paths(base));
+    // The template's: what /resolved holds and neither the record nor the draft does, in no unit that the draft writes itself.
+    const given = tplChanged
+      ? []
+      : paths(resolved).filter((p) => {
+          const unit = unitAt(p);
+          return !stored.has(p) && !own.has(p) && (unit === undefined || !writes(doc, unit));
+        });
+    return { own: [...own], inherited: [...new Set(given)] };
   }, [doc, base, resolved, tplChanged]);
 
   return {
