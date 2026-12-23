@@ -37,7 +37,8 @@ version. With a v2.0.0 server the console works as well and leaves those out.
   review: what changes, what will happen, and a diff with the secrets hidden.
   Only **Confirm save**, or **Apply** in the config, sends it.
 - **Dashboard** (was Rundown). Four cards with sparklines come first: streams
-  running, viewers, ingest bitrate and transcoders. Needs attention follows.
+  running, viewers, ingest bitrate and transcoders. The ingest bitrate needs
+  v2.0.1; an older server shows Not reported. Needs attention follows.
 - **The streams list** shows a thumbnail, the protocols and **REC** while a
   stream records. Its header counts the streams that run, those that need
   attention and all of them.
@@ -100,7 +101,8 @@ version. With a v2.0.0 server the console works as well and leaves those out.
   with the part it came from, and a stream is marked **Exhausted** when every
   input has failed, or **Degraded** when it runs on a backup input or an
   encoder fell back. In the list and on the stream page, dots show the inputs
-  and which one is in use.
+  and which one is in use. An input that failed and is no longer retried shows
+  as failed, with the reason, until it delivers again (v2.0.1).
 - **On the stream page:** **Disable** and **Enable** for editors, the uptime, a
   sparkline of the viewers, the stream's sessions and its recent events.
 - **Countries** (v2.0.1 with `sessions.geoip_db`): a column and a filter in
