@@ -32,6 +32,12 @@ const PRUNE_EVERY_SEC = 10;
  * last segmentSec: retention prunes its oldest end, whole segments at a
  * time, and may be about to. Past the first segment and what the next prune
  * takes after it, the segment that the seek asks for is still there.
+ *
+ * segmentSec is what the settings say. A source that is not transcoded has
+ * key frames nobody here knows: when they are further apart than segment_sec,
+ * so are its segments, and the margin may end inside the first one. The
+ * server deletes what it served lately only after a grace (R-DV14), which
+ * softens that.
  */
 export const pruneMargin = (segmentSec: number): number => (segmentSec + PRUNE_EVERY_SEC) * 1000;
 

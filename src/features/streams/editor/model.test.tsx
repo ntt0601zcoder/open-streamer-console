@@ -534,6 +534,37 @@ describe('the editor model', { timeout: 20_000 }, () => {
     expect(given()).toBeNull();
   });
 
+  it("a template's unknown key in no unit only stays in the template, and one the draft holds as well is the stream's alone", async () => {
+    const given = () => screen.queryByText(/^The template gives this stream /);
+    const one = await openEditor({ resolved: { ...RESOLVED, zz_mode: 'low' } as unknown as Stream });
+    expect(given()).toHaveTextContent(/ does not know: zz_mode\. It stays in the template\.$/);
+    one.unmount();
+    signOut('user');
+    const two = await openEditor({
+      resolved: { ...RESOLVED, zz_mode: 'low', transcode: { zz_gpu: 1 } } as unknown as Stream,
+    });
+    expect(given()).toHaveTextContent(/ does not know: zz_mode, transcode\.zz_gpu\. They stay in the template\.$/);
+    two.unmount();
+    signOut('user');
+    const { u } = await openEditor({
+      resolved: {
+        ...RESOLVED,
+        zz_mode: 'low',
+        transcode: { zz_gpu: 1 },
+        dvr: { retention_hours: 24, zz_tier: 'cold' },
+      } as unknown as Stream,
+    });
+    expect(given()).toHaveTextContent(
+      /\. They stay in the template, and dvr\.zz_tier is copied here if you edit the block it is in\.$/,
+    );
+    await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+    typeJson({ ...RAW, zz_mode: 'high' } as unknown as Stream);
+    await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect(screen.getByText(/^This stream has a setting /)).toHaveTextContent('does not know: zz_mode. The form');
+    expect(given()).not.toHaveTextContent('zz_mode');
+    expect(given()).toHaveTextContent('transcode.zz_gpu');
+  });
+
   it('a stored unknown key taken out of the outputs, or of a push, marks the card that shows them', async () => {
     const url = 'rtmp://h/a';
     const raw = { ...OWN, outputs: { hls: true, zz: 1, push: [{ url, zz: 1 }] } } as unknown as Stream;

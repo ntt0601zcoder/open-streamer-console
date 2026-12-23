@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { unitAt } from '../../../lib/x13';
 import { Icon } from '../../../ui/icons';
 
 const Keys = ({ keys }: { keys: readonly string[] }) =>
@@ -8,6 +9,25 @@ const Keys = ({ keys }: { keys: readonly string[] }) =>
       <span className="font-monospace">{k}</span>
     </Fragment>
   ));
+
+/** Where the template's keys are and whether an edit copies them: it copies a unit whole, and only what is in one. */
+function Stays({ given }: { given: readonly string[] }) {
+  const copied = given.filter((k) => unitAt(k) !== undefined);
+  const stay = given.length === 1 ? '. It stays in the template' : '. They stay in the template';
+  if (copied.length === 0) return `${stay}.`;
+  const how =
+    copied.length === 1
+      ? 'is copied here if you edit the block it is in.'
+      : 'are copied here if you edit the block they are in.';
+  if (copied.length === given.length) return `${stay}, and ${how}`;
+  return (
+    <>
+      {`${stay}, and `}
+      <Keys keys={copied} />
+      {` ${how}`}
+    </>
+  );
+}
 
 /**
  * The note on the settings that a form has no control for, since the
@@ -47,9 +67,7 @@ export function UnknownKeys({
               ? 'The template gives this stream a setting that this console does not know: '
               : 'The template gives this stream settings that this console does not know: '}
             <Keys keys={given} />
-            {given.length === 1
-              ? '. It stays in the template, and is copied here if you edit the block it is in.'
-              : '. They stay in the template, and are copied here if you edit the block they are in.'}
+            <Stays given={given} />
           </p>
         )}
       </div>

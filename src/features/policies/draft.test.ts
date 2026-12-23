@@ -127,6 +127,8 @@ describe('a policy goes through the form unchanged', () => {
       zz_hook: { url: 'https://u:hunter2@h/x', signing_key: 'abc9', list: ['token=abc9'], on: false, max: 3 },
       zz_secret: 'abc9',
       zz_tokens: ['abc9', 12345],
+      zz_secret_from: { value: 'abc9', rotate: { days: 3 } },
+      zz_keys_by_secret: [{ value: 'abc9' }, {}],
       deny_ips: ['10.0.0.0/8'],
     } as unknown as Policy;
     const text = prettyPolicy(p);
@@ -136,6 +138,8 @@ describe('a policy goes through the form unchanged', () => {
       zz_hook: { url: 'https://xxxxx@h/x', signing_key: MASK, list: ['token=xxxxx'], on: false, max: 3 },
       zz_secret: MASK,
       zz_tokens: [MASK, MASK],
+      zz_secret_from: MASK,
+      zz_keys_by_secret: [MASK, {}],
     });
     expect(Object.keys(JSON.parse(text))[1]).toBe('deny_ips');
   });

@@ -401,8 +401,8 @@ How edits are saved:
   are and sends them back with a save, each with the input, push, rendition or
   unit it belongs to. Turning on **Copy** for a rendition or the audio, or
   turning the watermark **Off**, clears that block, these settings with it.
-  One that comes from the template stays there until its unit is edited in the
-  stream. **Advanced (JSON)** shows and changes the stream's own, and the
+  One that comes from the template stays there; one that is inside a unit is
+  copied into the stream when that unit is edited. **Advanced (JSON)** shows and changes the stream's own, and the
   review says which of them a save changes or removes. The checks at Save pass
   over them: the server judges them. A playback policy keeps such settings
   too: its page and its form name them, and **Config** shows and changes them.
