@@ -1,12 +1,36 @@
-import { api, bindSession, type Credential, retryAfterOf } from './client';
+import { readPrefs } from '../lib/prefs';
+import {
+  allSessions,
+  dropSession,
+  endOf,
+  isSessionToken,
+  type KeptSession,
+  parseSession,
+  readSession,
+  sessionKey,
+  writeSession,
+} from '../lib/sessionStore';
+import { api, bindSession, type Credential, REQUESTED_BY, retryAfterOf } from './client';
 import type { components } from './schema';
 import { anySignal } from './signals';
 
 /**
- * The in-memory session (R-CN7). The Basic credential is the one `let`
- * below: never exported, never stored, never logged. It reaches the client
- * only through the binding made at load. Closing the tab or reloading
- * signs out.
+ * The session (R-CN7 as amended 2026-12-23). The password goes to the
+ * server once, to POST /api/v1/login, and is dropped; the login session's
+ * token it answers goes with every call as Authorization: Bearer. The
+ * token is kept in this browser, one entry per server (sessionStore.ts), so
+ * a reload, a new tab and a restart of the browser stay signed in
+ * (resumeSession). Every tab of a server shares its entry: when it goes, or
+ * becomes another user's, each tab signs out; when the same user signed in
+ * again elsewhere, each tab takes the new token.
+ *
+ * A server without login (v2.0.0, v2.0.1) answers 404 to it. There the
+ * Basic credential is held in this tab's memory alone and goes with every
+ * call, and closing the tab or reloading signs out.
+ *
+ * Either way the credential is the one `let` below: never exported, never
+ * logged, never in a URL. It reaches the client only through the binding
+ * made at load.
  */
 
 export type Role = 'viewer' | 'editor' | 'token';
@@ -28,7 +52,7 @@ export interface Session {
   endpoints: components['schemas']['Endpoints'];
 }
 
-export type SignInErrorKind = 'credentials' | 'throttled' | 'unreachable' | 'mixed-content' | 'unsupported';
+export type SignInErrorKind = 'credentials' | 'throttled' | 'unreachable' | 'mixed-content' | 'unsupported' | 'ended';
 
 /** Why a sign-in failed; message is the text R-CN7 gives the user. */
 export class SignInError extends Error {
@@ -43,21 +67,47 @@ export class SignInError extends Error {
   }
 }
 
-export type SignOutReason = 'user' | 'expired' | 'idle' | 'switch';
+/**
+ * Why a session ended in this tab:
+ * - user: Sign out. The entry goes, and the server ends the login session.
+ * - idle: nobody was active for the idle limit. The same.
+ * - expired: the server refused the credential, or the session's end passed.
+ * - elsewhere: another tab of this browser signed out, or in as another user.
+ * - switch: Switch server. This tab leaves; a kept login session stays, for
+ *   the other tabs and for coming back.
+ */
+export type SignOutReason = 'user' | 'expired' | 'idle' | 'switch' | 'elsewhere';
 
 export const SIGN_IN_TIMEOUT_MS = 10_000;
+const LOGIN_PATH = '/api/v1/login';
+const LOGOUT_PATH = '/api/v1/logout';
+const ME_PATH = '/api/v1/me';
 
-// The one place the Basic credential lives: a new object per sign-in.
-let credential: Credential | null = null;
+interface Held extends Credential {
+  /** The login session's token, or null where the server has no login. */
+  readonly token: string | null;
+  /** Whether the browser keeps the token. It is false when storage is refused: the session then ends with its tab. */
+  readonly kept: boolean;
+}
+
+// The one place the credential lives: a new object per sign-in.
+let credential: Held | null = null;
 let session: Session | null = null;
 // Each signIn and signOut takes the next number; a sign-in commits only if
 // no later one (or a sign-out) began while it waited.
 let attempt = 0;
 const listeners = new Set<(s: Session | null, reason?: SignOutReason) => void>();
 
+// Signs out when the login session's end passes with the page open.
+let endTimer: ReturnType<typeof setTimeout> | undefined;
+
 bindSession({
   current: () => credential,
   expired: () => signOut('expired'),
+  renewed: (cred) => {
+    if (cred === credential) recheck();
+    return credential !== null && credential !== cred && credential.base === cred.base && credential.user === cred.user;
+  },
 });
 
 function notify(reason?: SignOutReason) {
@@ -140,63 +190,59 @@ function superseded(): DOMException {
   return new DOMException('A later sign-in or sign-out replaced this sign-in.', 'AbortError');
 }
 
-/**
- * Signs in to server with GET /api/v1/me (R-CN7): Basic, credentials
- * 'omit', cache 'no-store', redirect 'error', a 10 s timeout and no X-Requested-By. On 200
- * the credential is kept in memory and the session is published, unless a
- * later signIn or a signOut began meanwhile: then nothing changes and it
- * rejects with an AbortError. signal cancels it the same way, with its
- * own reason.
- */
-export async function signIn(
-  server: ServerChoice,
-  user: string,
-  password: string,
-  signal?: AbortSignal,
-): Promise<Session> {
+/** One sign-in or resume: gone answers why it no longer counts, or null while it does. */
+interface Attempt {
+  gone(): unknown;
+  signal: AbortSignal | undefined;
+}
+
+/** Begins an attempt, which replaces any earlier one still waiting. */
+function begin(signal: AbortSignal | undefined): Attempt {
   const mine = ++attempt;
-  const stale = () => {
+  const gone = () => {
     if (signal?.aborted) return signal.reason ?? superseded();
     return mine === attempt ? null : superseded();
   };
-  if (signal?.aborted) throw signal.reason ?? superseded();
-  // An https: page's browser refuses an http: server as mixed content,
-  // except a loopback one, which it treats as potentially trustworthy:
-  // exactly the servers cleartext names.
-  if (location.protocol === 'https:' && cleartext(server.url)) {
-    throw new SignInError(
-      'mixed-content',
-      "This console is served over HTTPS, so the browser won't connect to an http:// server.",
-    );
-  }
-  const header = basic(user, password);
+  if (signal?.aborted) throw gone();
+  return { gone, signal };
+}
+
+/**
+ * One request of an attempt: credentials 'omit', cache 'no-store', redirect
+ * 'error' and a 10 s timeout. Only a write says X-Requested-By.
+ */
+async function ask(
+  a: Attempt,
+  server: ServerChoice,
+  method: 'GET' | 'POST',
+  path: string,
+  authorization: string,
+): Promise<Response> {
   const timeout = AbortSignal.timeout(SIGN_IN_TIMEOUT_MS);
-  let res: Response;
   try {
-    res = await fetch(`${server.url}/api/v1/me`, {
-      method: 'GET',
-      headers: { Authorization: header },
+    return await fetch(server.url + path, {
+      method,
+      headers: { Authorization: authorization, ...(method === 'GET' ? {} : { 'X-Requested-By': REQUESTED_BY }) },
       credentials: 'omit',
       cache: 'no-store',
-      // The API never redirects: a 30x must not take the password to another origin (m5).
+      // The API never redirects: a 30x must not take the credential to another origin (m5).
       redirect: 'error',
-      signal: signal === undefined ? timeout : anySignal([signal, timeout]),
+      signal: a.signal === undefined ? timeout : anySignal([a.signal, timeout]),
     });
   } catch {
-    const why = stale();
+    const why = a.gone();
     if (why !== null) throw why;
     throw unreachable(server);
   }
-  const before = stale();
-  if (before !== null) {
-    void res.body?.cancel().catch(() => {});
-    throw before;
-  }
+}
+
+/** Throws what a refused res means; a 401 is refused's. */
+function accept(server: ServerChoice, res: Response, refused: () => SignInError): void {
   switch (res.status) {
     case 200:
-      break;
+      return;
     case 401:
-      throw new SignInError('credentials', "That user name and password don't match.");
+      throw refused();
     case 429: {
       const n = retryAfterOf(res.headers.get('Retry-After'));
       throw new SignInError(
@@ -210,23 +256,235 @@ export async function signIn(
     default:
       throw new SignInError('unreachable', `${serverLabel(server)} answered ${res.status}. Try again later.`);
   }
-  let me: unknown;
+}
+
+/** Drops res unread and throws when the attempt is gone. */
+function current(a: Attempt, res: Response): void {
+  const why = a.gone();
+  if (why === null) return;
+  discard(res);
+  throw why;
+}
+
+function discard(res: Response) {
+  void res.body?.cancel().catch(() => {});
+}
+
+/** The JSON of a 200; a body that is cut off or is not JSON is some other web server's. */
+async function documentOf(a: Attempt, res: Response): Promise<unknown> {
   try {
-    me = await res.json();
+    return await res.json();
   } catch {
-    const why = stale();
+    const why = a.gone();
     if (why !== null) throw why;
-    // A body that is cut off or is not JSON: some other web server.
     throw unsupported();
   }
-  const after = stale();
-  if (after !== null) throw after;
+}
+
+const wrongPassword = () => new SignInError('credentials', "That user name and password don't match.");
+
+/** What a kept session that no longer counts says; the login page asks for the password. */
+export const SESSION_ENDED = 'That session has ended. Sign in with your password.';
+const ended = () => new SignInError('ended', SESSION_ENDED);
+
+/**
+ * Signs in to server (R-CN7): POST /api/v1/login with Basic, or, where the
+ * server has no login, GET /api/v1/me with it. On 200 the credential is held
+ * and the session is published, unless a later signIn or a signOut began
+ * meanwhile: then nothing changes and it rejects with an AbortError. signal
+ * cancels it the same way, with its own reason.
+ */
+export async function signIn(
+  server: ServerChoice,
+  user: string,
+  password: string,
+  signal?: AbortSignal,
+): Promise<Session> {
+  const a = begin(signal);
+  // An https: page's browser refuses an http: server as mixed content,
+  // except a loopback one, which it treats as potentially trustworthy:
+  // exactly the servers cleartext names.
+  if (location.protocol === 'https:' && cleartext(server.url)) {
+    throw new SignInError(
+      'mixed-content',
+      "This console is served over HTTPS, so the browser won't connect to an http:// server.",
+    );
+  }
+  const header = basic(user, password);
+  let res = await ask(a, server, 'POST', LOGIN_PATH, header);
+  // A path no route has: 404 from the servers before v2.0.2, which ask for no credential there.
+  if (res.status === 404 || res.status === 405) {
+    discard(res);
+    current(a, res);
+    res = await ask(a, server, 'GET', ME_PATH, header);
+    current(a, res);
+    accept(server, res, wrongPassword);
+    const me = await documentOf(a, res);
+    const why = a.gone();
+    if (why !== null) throw why;
+    const s = sessionOf(server, me);
+    if (s === null) throw unsupported();
+    const old = readSession(server.url);
+    if (old !== null) dropSession(server.url, old.token);
+    return publish(s, { base: server.url, user: s.user, authorization: header, token: null, kept: false });
+  }
+  if (res.status !== 200) current(a, res);
+  accept(server, res, wrongPassword);
+  const doc = await documentOf(a, res);
+  const { token, expires_at, me } = (typeof doc === 'object' && doc !== null ? doc : {}) as Record<string, unknown>;
+  if (!isSessionToken(token)) throw a.gone() ?? unsupported();
+  const why = a.gone();
+  const expires = typeof expires_at === 'string' ? Date.parse(expires_at) : Number.NaN;
+  const s = sessionOf(server, me);
+  if (why !== null || s === null || Number.isNaN(expires)) {
+    // Nobody will use this login session: it must not live on.
+    revoke(server.url, token);
+    throw why ?? unsupported();
+  }
+  const old = readSession(server.url);
+  const kept = writeSession(server.url, { token, user: s.user, expires, active: Date.now() });
+  // The one this replaces is nobody's now: the other tabs take the new one, or sign out.
+  if (old !== null && old.token !== token) revoke(server.url, old.token);
+  return publish(s, bearer(server.url, s.user, token, kept), expires);
+}
+
+/**
+ * Signs in to server with the session this browser keeps for it, once GET
+ * /api/v1/me has answered. One that ended (its end, the idle limit, a 401) is
+ * dropped and rejects with 'ended'; any other failure rejects as signIn's
+ * does, and the entry stays, for another try.
+ */
+export async function resumeSession(server: ServerChoice, signal?: AbortSignal): Promise<Session> {
+  const a = begin(signal);
+  sweepSessions();
+  const kept = readSession(server.url);
+  if (kept === null) throw ended();
+  const res = await ask(a, server, 'GET', ME_PATH, `Bearer ${kept.token}`);
+  current(a, res);
+  accept(server, res, () => {
+    dropSession(server.url, kept.token);
+    return ended();
+  });
+  const me = await documentOf(a, res);
+  const why = a.gone();
+  if (why !== null) throw why;
   const s = sessionOf(server, me);
   if (s === null) throw unsupported();
-  credential = { base: server.url, authorization: header };
+  // Another tab may have signed out while this one waited.
+  if (readSession(server.url)?.token !== kept.token) throw ended();
+  return publish(s, bearer(server.url, s.user, kept.token, true), kept.expires);
+}
+
+function bearer(base: string, user: string, token: string, kept: boolean): Held {
+  return { base, user, authorization: `Bearer ${token}`, token, kept };
+}
+
+/** Holds cred until expires, if it has an end. */
+function hold(cred: Held | null, expires?: number) {
+  credential = cred;
+  if (endTimer !== undefined) clearTimeout(endTimer);
+  endTimer = undefined;
+  // The server's clock and this one may differ: an end already past is left to the server's 401.
+  const left = expires === undefined ? 0 : expires - Date.now();
+  if (left > 0) endTimer = setTimeout(() => signOut('expired'), Math.min(left, 2 ** 31 - 1));
+}
+
+function publish(s: Session, cred: Held, expires?: number): Session {
+  hold(cred, expires);
   session = s;
   notify();
   return s;
+}
+
+/**
+ * Ends a login session on the server, without waiting: POST /api/v1/logout,
+ * safe to repeat, and sent even as the page closes. When it cannot reach the
+ * server, the session, whose token nobody holds, ends there by its limits.
+ */
+function revoke(base: string, token: string): void {
+  fetch(base + LOGOUT_PATH, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'X-Requested-By': REQUESTED_BY },
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    keepalive: true,
+    signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
+  }).then(discard, () => {});
+}
+
+/** Drops the session kept for the server at url, and ends it there. */
+export function forgetSession(url: string): void {
+  const kept = readSession(url);
+  if (kept !== null && dropSession(url, kept.token)) revoke(url, kept.token);
+}
+
+/**
+ * Drops every kept session that no longer counts, whatever its server, and
+ * ends the idle ones on theirs. Returns why each one ended, by address.
+ */
+export function sweepSessions(): Map<string, 'expired' | 'idle'> {
+  const out = new Map<string, 'expired' | 'idle'>();
+  const { idleMinutes } = readPrefs();
+  const now = Date.now();
+  for (const { url, kept } of allSessions()) {
+    const why = endOf(kept, now, idleMinutes);
+    if (why === null || !dropSession(url, kept.token)) continue;
+    if (why === 'idle') revoke(url, kept.token);
+    out.set(url, why);
+  }
+  return out;
+}
+
+/** Tells the listeners why the session a page was opened with ended before it could be used. */
+export function reportEnded(reason: 'expired' | 'idle'): void {
+  if (session === null) notify(reason);
+}
+
+/** Whether this tab's session is still there after a reload. */
+export function survivesReload(): boolean {
+  return credential?.kept === true;
+}
+
+/** When a user was last active in any tab on this session, in Unix ms; null when the session is this tab's alone. */
+export function sharedActivity(): number | null {
+  return credential?.kept === true ? (readSession(credential.base)?.active ?? null) : null;
+}
+
+/** Tells every tab on this session that its user was active at Unix ms at. */
+export function shareActivity(at: number): void {
+  if (credential?.kept !== true) return;
+  const kept = readSession(credential.base);
+  if (kept !== null && kept.token === credential.token && kept.active < at)
+    writeSession(credential.base, { ...kept, active: at });
+}
+
+/** Follows the entry this tab's session is kept in, now that it is now; before is what it was, when known. */
+function follow(now: KeptSession | null, before: KeptSession | null) {
+  if (credential === null || !credential.kept || now?.token === credential.token) return;
+  if (now !== null && now.user === credential.user) {
+    // The same user signed in again in another tab.
+    hold(bearer(credential.base, now.user, now.token, true), now.expires);
+    void refreshSession();
+    return;
+  }
+  // An entry that went because its time was up went for that in every tab.
+  const why = now === null && before !== null ? endOf(before, Date.now(), readPrefs().idleMinutes) : null;
+  signOut(why ?? 'elsewhere');
+}
+
+/** follow, from what is stored now: a page that was frozen heard no storage event. */
+function recheck() {
+  if (credential?.kept === true) follow(readSession(credential.base), null);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (credential === null || (e.key !== null && e.key !== sessionKey(credential.base))) return;
+    follow(parseSession(e.newValue), parseSession(e.oldValue));
+  });
+  window.addEventListener('pageshow', recheck);
+  document.addEventListener('visibilitychange', recheck);
 }
 
 function unsupported(): SignInError {
@@ -237,16 +495,41 @@ function unsupported(): SignInError {
 }
 
 /**
- * Drops the credential and the session, and tells every listener why. It
- * also drops a sign-in still waiting. Signed out already, it notifies no one.
+ * Drops the credential and the session, and tells every listener why (see
+ * SignOutReason for what becomes of a kept one). It also drops a sign-in
+ * still waiting. Signed out already, it notifies no one.
  */
 export function signOut(reason: SignOutReason): void {
   // A sign-in still waiting is dropped too.
   attempt++;
   if (session === null && credential === null) return;
-  credential = null;
+  const held = credential;
+  hold(null);
   session = null;
+  if (held !== null && held.token !== null) leave(held.base, held.token, held.kept, reason);
   notify(reason);
+}
+
+/** What a sign-out does with the login session. */
+function leave(base: string, token: string, kept: boolean, reason: SignOutReason) {
+  switch (reason) {
+    case 'user':
+    case 'idle':
+      dropSession(base, token);
+      revoke(base, token);
+      // The user is as long away from the servers no tab is on.
+      if (reason === 'idle') sweepSessions();
+      return;
+    case 'expired':
+      dropSession(base, token);
+      return;
+    case 'switch':
+      // Kept, it is there to come back to; else this tab was its only holder.
+      if (!kept) revoke(base, token);
+      return;
+    case 'elsewhere':
+      return;
+  }
 }
 
 // Each refreshSession takes the next number; only the latest commits.
@@ -278,7 +561,7 @@ export async function refreshSession(): Promise<void> {
   const mine = ++refreshes;
   let me: unknown;
   try {
-    me = (await api<unknown>('/api/v1/me')).data;
+    me = (await api<unknown>(ME_PATH)).data;
   } catch {
     return;
   }

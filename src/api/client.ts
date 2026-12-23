@@ -3,7 +3,7 @@ import { anySignal } from './signals';
 
 /**
  * The API client (R-CN7). Every request carries the session's
- * Authorization, credentials 'omit', cache 'no-store' and redirect
+ * Authorization (a header, never the URL), credentials 'omit', cache 'no-store' and redirect
  * 'error' (a redirect is a network failure, so unreachable), and a timeout
  * from AbortSignal.timeout: 10 s for a read, 30 s for a write, none for an
  * upload. A timeout or a network failure is ApiError code 'unreachable'. A
@@ -54,6 +54,7 @@ export const REQUESTED_BY = 'open-streamer-console';
 export interface Credential {
   /** scheme://host:port. */
   readonly base: string;
+  readonly user: string;
   readonly authorization: string;
 }
 
@@ -67,6 +68,11 @@ export interface SessionBinding {
   current(): Credential | null;
   /** Ends the session after a 401. */
   expired(): void;
+  /**
+   * After a 401 to cred: whether the same user has signed in again, in
+   * another tab, so that current() is now a newer credential to try.
+   */
+  renewed(cred: Credential): boolean;
 }
 
 let binding: SessionBinding | null = null;
@@ -96,7 +102,8 @@ function credentials(): Credential {
  * the request went: a late answer to an ended sign-in never ends the next.
  */
 function expireIfCurrent(status: number, cred: Credential) {
-  if (status === 401 && binding !== null && binding.current() === cred) binding.expired();
+  if (status !== 401 || binding === null || binding.renewed(cred)) return;
+  if (binding.current() === cred) binding.expired();
 }
 
 /** The ApiError of a response that is not 2xx; a 401 to cred also ends the session. */
@@ -117,10 +124,19 @@ async function errorOf(res: Response, cred: Credential): Promise<ApiError> {
 }
 
 /**
- * One authorized fetch. A caller's abort is passed on as it is; any other
- * failure to get a response is 'unreachable'.
+ * One authorized fetch, sent once more when a 401 met a credential that
+ * another tab had replaced (the server did nothing for it). A caller's
+ * abort is passed on as it is; any other failure to get a response is
+ * 'unreachable'.
  */
 async function send(path: string, init: RequestInit, timeoutMs: number | null, caller?: AbortSignal) {
+  const first = await sendOnce(path, init, timeoutMs, caller);
+  if (first.res.status !== 401 || binding?.renewed(first.cred) !== true) return first;
+  void first.res.body?.cancel().catch(() => {});
+  return sendOnce(path, init, timeoutMs, caller);
+}
+
+async function sendOnce(path: string, init: RequestInit, timeoutMs: number | null, caller?: AbortSignal) {
   const cred = credentials();
   const headers = new Headers(init.headers);
   headers.set('Authorization', cred.authorization);

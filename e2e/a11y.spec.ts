@@ -6,6 +6,7 @@ import {
   expect,
   fillSettings,
   go,
+  hasLogin,
   inputSwitches,
   maybe,
   menu,
@@ -547,6 +548,16 @@ test.describe("the open stream's recent events, more than its list shows", () =>
     await expect(list).toHaveAttribute('tabindex', '0');
     await noSeriousViolation(page, `/streams/${name} (recent events)`);
   });
+});
+
+test('axe: the sign-in page that offers a kept session', async ({ page }) => {
+  test.skip(!(await hasLogin()), 'the server has no login: it is older than v2.0.2');
+  await menu(page, 'Switch server');
+  await expect(page.getByRole('button', { name: `Continue as ${creds('editor').user}` })).toBeVisible();
+  await noSeriousViolation(page, 'the sign-in page with a kept session');
+  await page.getByRole('button', { name: 'Use another account' }).click();
+  await expect(page.getByLabel('User name', { exact: true })).toBeFocused();
+  await noSeriousViolation(page, 'the sign-in page');
 });
 
 for (const pg of PAGES) {

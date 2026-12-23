@@ -9,8 +9,8 @@ import { requestLeave } from './leaveGuard';
 import { ThemeToggle } from './ThemeToggle';
 import { CONSOLE_VERSION, listenerParts, versionNote } from './version';
 
-/** R-CN7's cleartext warning, judged by the server the password goes to. */
-export const CLEARTEXT_WARNING = 'Not encrypted: your password crosses the network in clear.';
+/** R-CN7's cleartext warning, judged by the server the password goes to, and then the session's token with every call. */
+export const CLEARTEXT_WARNING = 'Not encrypted: your password and your session cross the network in clear.';
 
 /** The feed states the operator should see, with Task 6's texts; the rest say nothing. */
 const FEED_NOTICE: Partial<Record<FeedState, string>> = {

@@ -12,7 +12,10 @@ import {
   test,
 } from './fixtures';
 
-/** R-CN7's sign-in, the slate, reload and sign-out, and the idle timer on Playwright's clock (R3-3). */
+/**
+ * R-CN7's sign-in, the slate and sign-out, and the idle timer on Playwright's
+ * clock (R3-3). What a reload does is in stay-signed-in.spec.ts.
+ */
 test.use({ who: 'none' });
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -25,7 +28,7 @@ test('a wrong password gives R-CN7 text and empties the password', async ({ page
   await expect(page.locator('.slate')).toHaveCount(0);
 });
 
-test('the slate, then a reload and sign-out', async ({ page }) => {
+test('the slate, then sign-out', async ({ page }) => {
   const editor = creds('editor');
   await signIn(page, 'editor');
   // The slate shows the server, the role and the user.
@@ -34,21 +37,11 @@ test('the slate, then a reload and sign-out', async ({ page }) => {
   await expect(page.locator('.role-chip')).toHaveText('editor');
   await expect(page.locator('.slate-username')).toHaveText(editor.user);
 
-  // A reload signs out (credentials live in memory only), with the server and user filled in.
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await expect(page.getByLabel('Server', { exact: true })).toHaveValue(new RegExp(`${escapeRe(serverAddress())}$`));
-  await expect(page.getByLabel('User name', { exact: true })).toHaveValue(editor.user);
-  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
-  await expect(page.locator('.slate')).toHaveCount(0);
-
-  // Sign out drops the session: the shell goes, and a route leads back to sign-in.
-  await page.getByLabel('Password', { exact: true }).fill(editor.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.slate-username')).toHaveText(editor.user);
+  // Sign out drops the session: the shell goes, with the server and user filled in, and a route leads back to sign-in.
   await menu(page, 'Sign out');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page.locator('.slate')).toHaveCount(0);
+  await expect(page.getByLabel('Server', { exact: true })).toHaveValue(new RegExp(`${escapeRe(serverAddress())}$`));
   await expect(page.getByLabel('User name', { exact: true })).toHaveValue(editor.user);
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
   await go(page, '/streams');

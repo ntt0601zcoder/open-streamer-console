@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writePrefs } from '../lib/prefs';
-import { signInForTest } from '../test/http';
+import { readSession, writeSession } from '../lib/sessionStore';
+import { json, loginDoc, mockFetch, SERVER, signInForTest, tokenOf } from '../test/http';
 import { holdActivity } from './activity';
-import { startIdleTimer } from './idle';
-import { currentSession, onSession, type SignOutReason, signOut } from './session';
+import { SHARE_MS, startIdleTimer } from './idle';
+import { currentSession, onSession, type SignOutReason, signIn, signOut } from './session';
 
 let reasons: (SignOutReason | undefined)[];
 let off: () => void;
@@ -115,6 +116,81 @@ describe('startIdleTimer', () => {
     vi.advanceTimersByTime(1);
     expect(currentSession()).toBeNull();
     expect(reasons).toEqual(['idle']);
+    stop();
+  });
+});
+
+describe('the timer of a kept session', () => {
+  const MIN = 60_000;
+  /** Another tab's input at Unix ms at. */
+  const otherTab = (at: number) => {
+    const kept = readSession(SERVER.url);
+    if (kept !== null) writeSession(SERVER.url, { ...kept, active: at });
+  };
+  const activeNow = () => readSession(SERVER.url)?.active;
+
+  beforeEach(async () => {
+    signOut('user');
+    mockFetch((url) => (url.endsWith('/login') ? json(200, loginDoc()) : new Response(null, { status: 204 })));
+    await signIn(SERVER, 'alice', 'correct horse');
+    reasons.length = 0;
+    writePrefs({ recent: [], idleMinutes: 15, autoplay: true });
+  });
+
+  it('counts input in every tab', () => {
+    const stop = startIdleTimer();
+    vi.advanceTimersByTime(10 * MIN);
+    otherTab(Date.now());
+    // A server left with Switch server, that no tab is on.
+    const left = 'http://10.0.0.6:8081';
+    writeSession(left, { token: tokenOf('2'), user: 'alice', expires: Date.now() + 86_400_000, active: Date.now() });
+    vi.advanceTimersByTime(15 * MIN - 1);
+    expect(currentSession()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(reasons).toEqual(['idle']);
+    expect(readSession(SERVER.url)).toBeNull();
+    expect(readSession(left)).toBeNull();
+    stop();
+  });
+
+  it('tells the other tabs of its input, at most every SHARE_MS', () => {
+    const stop = startIdleTimer();
+    const start = activeNow() ?? 0;
+    vi.advanceTimersByTime(SHARE_MS - 1);
+    window.dispatchEvent(new Event('pointermove'));
+    expect(activeNow()).toBe(start);
+    vi.advanceTimersByTime(1);
+    window.dispatchEvent(new Event('pointermove'));
+    expect(activeNow()).toBe(start + SHARE_MS);
+    stop();
+  });
+
+  it('goes on over a reload: it starts from the last input, not from the page load', () => {
+    otherTab(Date.now());
+    vi.setSystemTime(Date.now() + 10 * MIN);
+    const stop = startIdleTimer();
+    vi.advanceTimersByTime(5 * MIN - 1);
+    expect(currentSession()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(reasons).toEqual(['idle']);
+    stop();
+  });
+
+  it('a limit just turned on counts from now, for every tab', () => {
+    vi.setSystemTime(Date.now() + 3 * 60 * MIN);
+    const stop = startIdleTimer(true);
+    expect(activeNow()).toBe(Date.now());
+    vi.advanceTimersByTime(14 * MIN);
+    expect(currentSession()).not.toBeNull();
+    stop();
+  });
+
+  it('an upload in flight keeps the other tabs signed in', () => {
+    const stop = startIdleTimer();
+    const release = holdActivity();
+    vi.advanceTimersByTime(60 * MIN);
+    expect(Date.now() - (activeNow() ?? 0)).toBeLessThanOrEqual(MIN);
+    release();
     stop();
   });
 });

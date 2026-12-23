@@ -80,7 +80,8 @@ export function Settings({ open, onClose }: { open: boolean; onClose(): void }) 
             ))}
           </select>
           <p className="field-hint" id={idleHint}>
-            With no pointer or key input for this long, the console signs out.
+            With no pointer or key input for this long, in any tab, the console signs out. Time with the browser closed
+            counts.
           </p>
         </div>
         <div className="field">

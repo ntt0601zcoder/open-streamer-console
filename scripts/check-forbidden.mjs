@@ -11,7 +11,10 @@ import ts from 'typescript';
 
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const TEST = /\.test\.[a-z]+$/;
+// The two files that touch localStorage, and what the first argument of a setItem in
+// each must be: the prefs' one key, and the key of a server's login session (R-CN7).
 const PREFS = 'src/lib/prefs.ts';
+const SESSIONS = 'src/lib/sessionStore.ts';
 
 // Each rule's key is an identifier every match of it holds. A comment cannot split an
 // identifier, so a file whose raw text holds no rule's key cannot match after its
@@ -21,8 +24,20 @@ export const SRC_RULES = [
   {
     key: 'localStorage',
     re: /\blocalStorage\b/,
-    msg: 'localStorage is used only by src/lib/prefs.ts',
-    skip: (p) => p === PREFS,
+    msg: 'localStorage is used only by src/lib/prefs.ts and src/lib/sessionStore.ts',
+    skip: (p) => p === PREFS || p === SESSIONS,
+  },
+  {
+    key: 'localStorage',
+    re: /\blocalStorage\s*(?:\.\s*setItem\s*\((?!PREFS_KEY,)|\[|\.\s*[A-Za-z_$]+\s*=[^=])/,
+    msg: 'prefs.ts writes osc.prefs alone: localStorage.setItem(PREFS_KEY, …)',
+    skip: (p) => p !== PREFS,
+  },
+  {
+    key: 'localStorage',
+    re: /\blocalStorage\s*(?:\.\s*setItem\s*\((?!sessionKey\(url\),)|\[|\.\s*[A-Za-z_$]+\s*=[^=])/,
+    msg: "sessionStore.ts writes a server's session alone: localStorage.setItem(sessionKey(url), …)",
+    skip: (p) => p !== SESSIONS,
   },
   { key: 'sessionStorage', re: /\bsessionStorage\b/, msg: 'sessionStorage is never used' },
   { key: 'indexedDB', re: /\bindexedDB\b/, msg: 'IndexedDB is never used' },

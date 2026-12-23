@@ -8,15 +8,16 @@ import { Login } from '../pages/Login';
 import { Icon } from '../ui/icons';
 import { ToastProvider } from '../ui/Toasts';
 import { splitHash, useHashRoute } from './hashLocation';
-import { restartIdle, stopIdle } from './idleControl';
+import { startIdle, stopIdle } from './idleControl';
 import { clearKeptRoute } from './kept';
 import { settleRescues, useLeaveGuardHost } from './leaveGuard';
 import { Nav } from './Nav';
 import { PageBoundary } from './PageBoundary';
 import { Go, GoAfterSignIn, RequireRole, ToLogin } from './RequireRole';
+import { useRestoring } from './restore';
 import { landingFor, matchPath } from './routes';
 import { Settings } from './Settings';
-import { Slate, SlateNotices } from './Slate';
+import { addressOf, Mark, Slate, SlateNotices } from './Slate';
 
 const APP_NAME = 'Open Streamer console';
 
@@ -49,6 +50,7 @@ function Root() {
 
 function Screen() {
   const session = useSession();
+  const restoring = useRestoring();
   const [location] = useLocation();
 
   // Keyed by who is signed in, not by the session object: refreshSession
@@ -56,7 +58,7 @@ function Screen() {
   const who = session === null ? null : `${session.server.url}\n${session.user}`;
   useEffect(() => {
     if (who === null) stopIdle();
-    else restartIdle();
+    else startIdle();
   }, [who]);
 
   const onLogin = location === '/login';
@@ -64,9 +66,27 @@ function Screen() {
     if (onLogin && session === null) document.title = `Sign in · ${APP_NAME}`;
   }, [onLogin, session]);
 
+  if (session === null && restoring !== null) return <Restoring server={restoring} />;
   if (onLogin) return session === null ? <Login /> : <GoAfterSignIn role={session.role} server={session.server.url} />;
   if (session === null) return <ToLogin />;
   return <Shell session={session} />;
+}
+
+/** While a kept session is checked: the sign-in page's brand and one line, which shows only when it takes a moment. */
+function Restoring({ server }: { server: string }) {
+  return (
+    <main className="login page page-center" id="content">
+      <div className="container container-tight py-4 text-center">
+        <span className="navbar-brand login-brand">
+          <Mark />
+          <span>Open Streamer</span>
+        </span>
+        <p className="login-restoring" role="status">
+          Signing in to {addressOf(server)}…
+        </p>
+      </div>
+    </main>
+  );
 }
 
 /**

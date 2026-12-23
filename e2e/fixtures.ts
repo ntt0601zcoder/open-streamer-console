@@ -104,9 +104,12 @@ export async function fillSignIn(page: Page, c: Creds, opts: { address?: string 
   await expect(picker).not.toHaveValue('', { timeout: 15_000 });
   const address = opts.address === undefined ? (mode() === 'standalone' ? serverAddress() : null) : opts.address;
   if (address !== null) {
+    // The picker, not yet the fields: a server this browser is signed in to shows none.
     if ((await picker.inputValue()) !== 'other') await picker.selectOption('other');
     await page.getByLabel('Address', { exact: true }).fill(address);
   }
+  const another = page.getByRole('button', { name: 'Use another account' });
+  if (await another.isVisible()) await another.click();
   await page.getByLabel('User name', { exact: true }).fill(c.user);
   await page.getByLabel('Password', { exact: true }).fill(c.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -114,12 +117,10 @@ export async function fillSignIn(page: Page, c: Creds, opts: { address?: string 
 
 /**
  * Signs page in as who at url (the console by default) and waits for the
- * top bar's user. A 429 (another worker's sign-in at the same moment, R-CN7's
- * limiter) is tried again with Playwright's own retry intervals.
- */
-/**
- * Signs page in as who at url, retrying a throttled or slow sign-in within
- * window ms (60 s; a long test under a full parallel run may give more).
+ * top bar's user; a page this browser keeps signed in needs nothing typed. A
+ * 429 (another worker's sign-in at the same moment, R-CN7's limiter) is tried
+ * again with Playwright's own retry intervals, within window ms (60 s; a
+ * long test under a full parallel run may give more).
  */
 export async function signIn(
   page: Page,
@@ -132,6 +133,8 @@ export async function signIn(
   const slate = page.locator('.slate-username');
   await expect(async () => {
     // A sign-in slower than one try's wait still signs in: the form is gone, and there is nothing to fill.
+    // So does a session this browser keeps, once the page has checked it.
+    await expect(slate.or(page.getByRole('heading', { name: 'Sign in' }))).toBeVisible({ timeout: 30_000 });
     if (await slate.isVisible()) return;
     await fillSignIn(page, c);
     const error = page.locator('.login-form .banner[data-tone="error"]');
@@ -144,7 +147,35 @@ export async function signIn(
   await expect(slate).toHaveText(c.user);
 }
 
-/** Moves the signed-in page to an in-app route by its hash, as a link would: a reload would sign out. */
+/**
+ * Whether the server has POST /api/v1/login (v2.0.2). Without it the console
+ * holds the password in the tab's memory, and a reload signs out.
+ */
+export async function hasLogin(): Promise<boolean> {
+  const res = await fetch(`${serverUrl()}/api/v1/login`, { method: 'POST' });
+  await res.body?.cancel();
+  return res.status !== 404 && res.status !== 405;
+}
+
+/** A login session's token, wherever it shows. */
+export const SESSION_TOKEN = /ossi_[A-Za-z0-9_-]{43}/;
+
+/** The key of the one entry in localStorage that holds the session of the server at url. */
+export const sessionKey = (url = serverUrl()) => `osc.session:${url}`;
+
+/** The session this browser keeps for the server at url, as stored, or null. */
+export function keptSession(page: Page, url?: string): Promise<string | null> {
+  return page.evaluate((k) => window.localStorage.getItem(k), sessionKey(url));
+}
+
+/** Reloads the page and signs in again where the server has no login; the address stays as it was. */
+export async function reload(page: Page, who: Exclude<Who, 'none'>, window?: number): Promise<void> {
+  const url = page.url();
+  await page.reload();
+  await signIn(page, who, url, window);
+}
+
+/** Moves the signed-in page to an in-app route by its hash, as a link would. */
 export async function go(page: Page, path: string): Promise<void> {
   await page.evaluate((h) => {
     location.hash = h;
@@ -276,6 +307,7 @@ export async function mediaOrigin(other: OtherEditor): Promise<string> {
 function scanner(sentinels: readonly string[], allowed: Set<string>, problems: string[]) {
   return (where: string, text: string) => {
     for (const s of sentinels) if (text.includes(s)) problems.push(`${where} holds a sentinel`);
+    if (SESSION_TOKEN.test(text)) problems.push(`${where} holds a login session's token`);
     for (const m of text.matchAll(/token=([^&\s"'<>#\\]*)/g)) {
       const v = m[1] ?? '';
       let decoded = v;
@@ -301,6 +333,9 @@ async function watch(context: BrowserContext, scan: (where: string, text: string
   context.on('page', attach);
   // M-22: the message's own text, not its source location.
   context.on('console', (msg) => scan(`a console ${msg.type()} message`, msg.text()));
+  context.on('request', (r) => {
+    if (SESSION_TOKEN.test(r.url())) scan('a request URL', r.url());
+  });
   // Every src a <video> is given, whenever it is given.
   await context.exposeFunction('__oscNoteVideoSrc', (src: string) => scan('a <video> src', src));
   await context.addInitScript(() => {
@@ -326,8 +361,10 @@ async function watch(context: BrowserContext, scan: (where: string, text: string
 
 /**
  * At the end: the URL, both storages, the whole document and every video's
- * src, of every open page. The console keeps one localStorage key and no
- * sessionStorage, and neither may a player's library keep more.
+ * src, of every open page. The console keeps osc.prefs and, for each server
+ * it is signed in to, one osc.session: entry with its four fields, and no
+ * sessionStorage; neither may a player's library keep more. A login
+ * session's token may be in the token field of such an entry and nowhere else.
  */
 async function finalScan(
   context: BrowserContext,
@@ -339,11 +376,28 @@ async function finalScan(
     scan('the page URL', p.url());
     const seen = await p
       .evaluate(() => {
+        /** The entry's text less its token, or null when it is not exactly a kept session. */
+        const keptEntry = (k: string, v: string): string | null => {
+          if (!/^osc\.session:https?:\/\/[^/?#@]+$/.test(k)) return null;
+          try {
+            const { token, user, expires, active, ...more } = JSON.parse(v) as Record<string, unknown>;
+            const ok =
+              /^ossi_[A-Za-z0-9_-]{43}$/.test(String(token)) &&
+              typeof user === 'string' &&
+              typeof expires === 'number' &&
+              typeof active === 'number' &&
+              Object.keys(more).length === 0;
+            return ok ? JSON.stringify({ user, expires, active }) : null;
+          } catch {
+            return null;
+          }
+        };
         const dump = (s: Storage) => {
           const out: string[] = [];
           for (let i = 0; i < s.length; i++) {
             const k = s.key(i) ?? '';
-            out.push(`${k}=${s.getItem(k) ?? ''}`);
+            const v = s.getItem(k) ?? '';
+            out.push(`${k}=${(s === window.localStorage ? keptEntry(k, v) : null) ?? v}`);
           }
           return out.join('\n');
         };
@@ -352,7 +406,9 @@ async function finalScan(
         let keys: string[] = [];
         try {
           keys = [
-            ...Object.keys(window.localStorage).filter((k) => k !== 'osc.prefs'),
+            ...Object.keys(window.localStorage).filter(
+              (k) => k !== 'osc.prefs' && keptEntry(k, window.localStorage.getItem(k) ?? '') === null,
+            ),
             ...Object.keys(window.sessionStorage).map((k) => `${k} (session)`),
           ];
           local = dump(window.localStorage);
@@ -367,7 +423,8 @@ async function finalScan(
       })
       .catch(() => null);
     if (seen === null) continue;
-    for (const k of seen.keys) problems.push(`the browser storage holds the key ${k}, not osc.prefs alone`);
+    for (const k of seen.keys)
+      problems.push(`the browser storage holds the key ${k}, which is not osc.prefs or a kept session`);
     scan('localStorage', seen.local);
     scan('sessionStorage', seen.session);
     scan('the document', seen.html);

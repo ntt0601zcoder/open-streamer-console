@@ -154,7 +154,7 @@ class Tab {
     private readonly s: Soak,
   ) {}
 
-  /** Loads the console and signs in again, as a reload does: the console keeps the password in memory only. */
+  /** Loads the console and signs in, unless the browser still keeps the session (server v2.0.2). */
   async open(): Promise<void> {
     this.isOpen = false;
     try {
@@ -183,6 +183,9 @@ class Tab {
     await page.goto(this.s.url);
     const name = userName(page, this.s.who.user);
     await expect(async () => {
+      await expect(name.or(page.getByRole('heading', { name: 'Sign in', exact: true }))).toBeVisible({
+        timeout: 30_000,
+      });
       if (await name.isVisible()) return;
       await fillSignIn(page, this.s.who, { address: this.s.address });
       // A refusal, such as the limiter's 429, is tried again.
@@ -409,7 +412,8 @@ test.describe('for seconds', () => {
       await context.unroute('**');
       n = await sampled(n, '');
 
-      // A reload signs out.
+      // The browser forgets the session: a reload then signs out, as it always does on a server without login.
+      await context.pages()[0]?.evaluate(() => window.localStorage.clear());
       await context.pages()[0]?.reload();
       n = await sampled(n, 'signed-out');
       await sampled(n, '');

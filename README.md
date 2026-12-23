@@ -229,9 +229,14 @@ and the methods the console uses in server.api.cors), then restart it."
    (standalone), a recently typed address, or **Other address…** to type one.
 2. Type your **User name** and **Password**, and press **Sign in**.
 
-The console calls `GET <server>/api/v1/me` with Basic auth, no cookies and a
-10 s timeout. `/me` says who you are, your role, the streams you may mint
-for, the server's version and its media ports.
+The console sends the password once, to `POST <server>/api/v1/login`, with no
+cookies and a 10 s timeout, and drops it. The server (v2.0.2 or newer) answers
+a login session: a token, which goes with every later call as
+`Authorization: Bearer`, and what `GET /api/v1/me` says: who you are, your
+role, the streams you may mint for, the server's version and its media ports.
+
+A server without `/api/v1/login` (v2.0.0, v2.0.1) is asked `GET /api/v1/me`
+with the password instead: see "An older server" below.
 
 What a failure says:
 
@@ -245,7 +250,7 @@ What a failure says:
 **Cleartext.** When the password would cross the network in clear (an
 `http://` server whose host is not `127.0.0.0/8`, `::1` or `localhost`), the
 login form and a notice under the top bar say "Not encrypted: your password
-crosses the network in clear."
+and your session cross the network in clear."
 
 **An https console and an http server.**
 
@@ -262,21 +267,32 @@ crosses the network in clear."
 
 **Sessions.**
 
-- Your password lives in this tab's memory only. Reloading or closing the tab
-  signs out.
-- Each tab signs in on its own.
-- **Sign out** and **Switch server** are in the user menu at the top right. Both drop the
-  password and every cached answer. Switch server signs out first.
-- If the server stops accepting your password (it was changed, or the user
-  removed), the console signs out with "You were signed out: the server no
-  longer accepts your password." After you sign in again it returns to the
-  page you were on.
+- You stay signed in after a reload, in a new tab and after a restart of the
+  browser. The console first checks the kept session with `GET /api/v1/me`,
+  then opens the address you asked for. When the server gives no answer, the
+  session stays, and **Continue as alice** on the sign-in page tries again.
+- **Sign out**, in the user menu at the top right, ends the session on the server
+  and in every tab of this browser
+  on that server. Other servers stay signed in.
+- **Switch server**, beside it, leaves the session as it is. The sign-in page shows
+  **Continue as alice** for each server you are still signed in to, and **Use
+  another account** for a new sign-in.
+- One browser has one session for each server address: signing in as another
+  user there signs the other tabs out.
+- The server ends a session after 12 hours without a use, 7 days after the
+  sign-in, when it restarts, and when your password, role or stream list
+  changes. An open page is a use. The console then says "You were signed out:
+  the server no longer accepts your sign-in." After you sign in again it
+  returns to the page you were on.
+- **An older server** (v2.0.0, v2.0.1) has no login sessions. There the password
+  stays in the tab's memory and is stored nowhere: each tab signs in on its
+  own, and a reload, a closed tab or Switch server signs out.
 - The top bar always shows the server you are signed in to and your user
   name. The user menu shows the console's version and the server's.
 
 ## What the browser keeps
 
-One `localStorage` key, `osc.prefs`, with conveniences only:
+In `localStorage`, two kinds of entry. `osc.prefs` holds conveniences only:
 
 - the last server address and the last user name;
 - up to 5 recently typed addresses (each removable from the picker);
@@ -285,10 +301,19 @@ One `localStorage` key, `osc.prefs`, with conveniences only:
 - the idle setting and the Autoplay previews setting;
 - the Streams page's view (list or grid).
 
-Never a password, a header value or a token. The console uses no
-`sessionStorage`, no IndexedDB and no cookies. CI checks this, in the
-source (`npm run check-forbidden`) and in the browser after every
-end-to-end test, players included.
+`osc.session:<server address>`, one for each server you are signed in to,
+holds that login session: its token, the user's name, when it ends, and when
+you were last active. It goes when you sign out, when the session ends, when
+the server refuses it, and with the inactivity limit. Whoever can read this
+browser's profile can use the token until then, so sign out on a shared
+machine.
+
+Never a password, a header value, or a play or publish token. The session's
+token is never in a URL. The console uses no `sessionStorage`, no IndexedDB
+and no cookies. A tab's history state holds the address of its server, so
+that a reload stays on it. CI checks the storage in the source
+(`npm run check-forbidden`) and in the browser after every end-to-end test,
+players included.
 
 ## Sign out after inactivity
 
@@ -298,9 +323,12 @@ Turn it on in **Settings** (Admin › Settings, or the user menu): **Sign out af
 with Off, 15 min, 30 min, 60 min or 120 min. It applies at once and is kept in
 this browser.
 
-When it is on, that many minutes without pointer, key or wheel input sign out
-**this tab only**. Other tabs keep their own sessions and timers. The login
-page then says "You were signed out after 30 minutes without activity."
+When it is on, that many minutes without pointer, key or wheel input in any
+tab of a server sign out of it, in every tab. The time goes on over a reload
+and with the browser closed: a browser opened after the limit starts signed
+out. An upload in flight counts as input. The login page then says "You were
+signed out after 30 minutes without activity." With an older server (v2.0.0,
+v2.0.1) each tab counts alone.
 
 ## Roles
 
@@ -417,8 +445,9 @@ notice under the top bar says "Live updates paused: too many open feeds" and the
 retries.
 
 **A page that fails to load**, such as one opened after the console was
-upgraded under an open tab, says so and offers **Reload**. The password is in
-the tab's memory only, so you sign in again and come back to the same address.
+upgraded under an open tab, says so and offers **Reload**. You come back to the
+same address, still signed in (with a server older than v2.0.2, after signing
+in again).
 
 ## With Open Streamer v2.0.1
 
@@ -643,9 +672,13 @@ no HTTPS (server.http.tls_listen)."
 
 [SECURITY.md](SECURITY.md) has the details. In short:
 
-- **Passwords** live in the tab's memory only, and go to the server you picked
-  and nowhere else. The console never logs.
-- **Tokens** are shown once, in the mint dialog, and never go into the page
+- **Passwords** go once to the server you picked and nowhere else, and are never
+  stored. With a server older than v2.0.2 the password stays in the tab's
+  memory. The console never logs.
+- **A login session's token** is kept in `localStorage`, for the API of its
+  server alone. Any script on the console's origin could read it, which the
+  Content-Security-Policy below is there to stop.
+- **Play and publish tokens** are shown once, in the mint dialog, and never go into the page
   URL, storage or a `<video src>`. Two limits remain: the browser's devtools
   print a failed request's URL, token included, and the in-page player's
   token is readable through Resource Timing by scripts on the console's
@@ -688,7 +721,7 @@ The npm scripts:
 | `npm run fmt`             | Formats with Biome.                                                                                                                                                                                                          |
 | `npm test`                | Vitest with coverage (80 % of lines).                                                                                                                                                                                        |
 | `npm run check-deps`      | Fails on a direct dependency not in `deps.allow`, or a version that is not exact.                                                                                                                                            |
-| `npm run check-forbidden` | Fails on storage other than `osc.prefs`, cookies, `innerHTML`, `eval`, logging, a second browser context in a spec, and any import of Tabler's JS, Bootstrap or Popper.                                                      |
+| `npm run check-forbidden` | Fails on storage other than `osc.prefs` and the login sessions, cookies, `innerHTML`, `eval`, logging, a second browser context in a spec, and any import of Tabler's JS, Bootstrap or Popper.                               |
 | `npm run budget`          | Fails when the entry chunk is over 200 KiB gzip, another chunk over 450 KiB, or the entry's CSS over 110 KiB.                                                                                                                |
 | `npm run api:types`       | Regenerates `src/api/schema.ts` from `api/openapi.json`.                                                                                                                                                                     |
 | `npm run api:check`       | `api:types`, then fails if `src/api/schema.ts` changed.                                                                                                                                                                      |
@@ -748,7 +781,7 @@ pushes to them, and in every run of `release.yml`, which calls it:
   branch, and the ladder and codec tests with it, on CPU encoders. A skipped
   test fails the job.
 - `e2e-older-server`: the `main` project against server v2.0.0, which the
-  console must still work with.
+  console must still work with, and where no password and no token is stored.
 
 A pull request into `release` runs `release-gate` alone
 (`.github/workflows/release-gate.yml`), never `ci.yml`.
