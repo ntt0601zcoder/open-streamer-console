@@ -13,7 +13,7 @@ import { onSession, type SignOutReason } from '../api/session';
  *   (clearKeptRoute); the reason is cleared by the next sign-in.
  */
 let kept: string | null = null;
-// The server the route was kept on; null when unknown (a reload signs out with no session to name).
+// The server the route was kept on; null when unknown (this page has had no session).
 let keptServer: string | null = null;
 // The server of the latest session, kept after it ends so a route kept then can name it.
 let lastServer: string | null = null;

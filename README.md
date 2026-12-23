@@ -295,7 +295,8 @@ and your session cross the network in clear."
 In `localStorage`, two kinds of entry. `osc.prefs` holds conveniences only:
 
 - the last server address and the last user name;
-- up to 5 recently typed addresses (each removable from the picker);
+- up to 5 recently typed addresses. **Forget this address**, in the picker,
+  removes one and signs out of its server;
 - the theme (System, Light or Dark), set in Settings or with the light/dark
   switch in the top bar;
 - the idle setting and the Autoplay previews setting;
@@ -327,8 +328,9 @@ When it is on, that many minutes without pointer, key or wheel input in any
 tab of a server sign out of it, in every tab. The time goes on over a reload
 and with the browser closed: a browser opened after the limit starts signed
 out. An upload in flight counts as input. The login page then says "You were
-signed out after 30 minutes without activity." With an older server (v2.0.0,
-v2.0.1) each tab counts alone.
+signed out after 30 minutes without activity." The time counts from the moment
+you turn the limit on. With an older server (v2.0.0, v2.0.1) each tab counts
+alone.
 
 ## Roles
 

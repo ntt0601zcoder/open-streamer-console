@@ -3,6 +3,7 @@ import {
   allSessions,
   dropSession,
   endOf,
+  expireSession,
   isSessionToken,
   type KeptSession,
   parseSession,
@@ -311,7 +312,17 @@ export async function signIn(
     );
   }
   const header = basic(user, password);
-  let res = await ask(a, server, 'POST', LOGIN_PATH, header);
+  // signal stops the request only until it is answered: a login session that
+  // the answer opened must be read, to be ended (opened).
+  const unanswered = new AbortController();
+  const cancel = () => unanswered.abort(signal?.reason);
+  signal?.addEventListener('abort', cancel);
+  let res: Response;
+  try {
+    res = await ask({ ...a, signal: unanswered.signal }, server, 'POST', LOGIN_PATH, header);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
   // A path no route has: 404 from the servers before v2.0.2, which ask for no credential there.
   if (res.status === 404 || res.status === 405) {
     discard(res);
@@ -330,6 +341,20 @@ export async function signIn(
   }
   if (res.status !== 200) current(a, res);
   accept(server, res, wrongPassword);
+  return signal === undefined ? opened(a, server, res) : Promise.race([opened(a, server, res), aborted(signal)]);
+}
+
+/** Rejects with signal's reason once it aborts. */
+function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const stop = () => reject(signal.reason ?? superseded());
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
+/** Holds the login session that a 200 of login opened, or ends it when the sign-in is gone. */
+async function opened(a: Attempt, server: ServerChoice, res: Response): Promise<Session> {
   const doc = await documentOf(a, res);
   const { token, expires_at, me } = (typeof doc === 'object' && doc !== null ? doc : {}) as Record<string, unknown>;
   if (!isSessionToken(token)) throw a.gone() ?? unsupported();
@@ -362,7 +387,7 @@ export async function resumeSession(server: ServerChoice, signal?: AbortSignal):
   const res = await ask(a, server, 'GET', ME_PATH, `Bearer ${kept.token}`);
   current(a, res);
   accept(server, res, () => {
-    dropSession(server.url, kept.token);
+    expireSession(server.url, kept.token);
     return ended();
   });
   const me = await documentOf(a, res);
@@ -459,7 +484,7 @@ export function shareActivity(at: number): void {
     writeSession(credential.base, { ...kept, active: at });
 }
 
-/** Follows the entry this tab's session is kept in, now that it is now; before is what it was, when known. */
+/** Follows the entry this tab's session is kept in, now that it is now; before is the last it was, when known. */
 function follow(now: KeptSession | null, before: KeptSession | null) {
   if (credential === null || !credential.kept || now?.token === credential.token) return;
   if (now !== null && now.user === credential.user) {
@@ -481,7 +506,12 @@ function recheck() {
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (credential === null || (e.key !== null && e.key !== sessionKey(credential.base))) return;
-    follow(parseSession(e.newValue), parseSession(e.oldValue));
+    const { base, token } = credential;
+    const [now, before] = [parseSession(e.newValue), parseSession(e.oldValue)];
+    // A token never comes back: an entry with it now is this tab's own write (shareActivity), as another removed it.
+    if (now === null && token !== null && before?.token === token) dropSession(base, token);
+    // What is stored, not the event's value: the event may be late, and older than this tab's sign-in.
+    follow(readSession(base), now ?? before);
   });
   window.addEventListener('pageshow', recheck);
   document.addEventListener('visibilitychange', recheck);
@@ -521,7 +551,7 @@ function leave(base: string, token: string, kept: boolean, reason: SignOutReason
       if (reason === 'idle') sweepSessions();
       return;
     case 'expired':
-      dropSession(base, token);
+      expireSession(base, token);
       return;
     case 'switch':
       // Kept, it is there to come back to; else this tab was its only holder.

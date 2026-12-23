@@ -163,9 +163,22 @@ export const SESSION_TOKEN = /ossi_[A-Za-z0-9_-]{43}/;
 /** The key of the one entry in localStorage that holds the session of the server at url. */
 export const sessionKey = (url = serverUrl()) => `osc.session:${url}`;
 
-/** The session this browser keeps for the server at url, as stored, or null. */
-export function keptSession(page: Page, url?: string): Promise<string | null> {
-  return page.evaluate((k) => window.localStorage.getItem(k), sessionKey(url));
+/** Whether this browser keeps a session for the server at url: what a test asserts on. */
+export function isKept(page: Page, url?: string): Promise<boolean> {
+  return page.evaluate((k) => window.localStorage.getItem(k) !== null, sessionKey(url));
+}
+
+/**
+ * The token this browser keeps for the server, to call the server with.
+ * Never pass it to expect(): a failure prints the value.
+ */
+export async function keptToken(page: Page): Promise<string> {
+  const token = await page.evaluate(
+    (k) => (JSON.parse(window.localStorage.getItem(k) ?? '{}') as { token?: string }).token,
+    sessionKey(),
+  );
+  if (token === undefined) throw new Error('e2e: this browser keeps no session');
+  return token;
 }
 
 /** Reloads the page and signs in again where the server has no login; the address stays as it was. */

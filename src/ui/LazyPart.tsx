@@ -1,4 +1,5 @@
 import { Component, type ReactNode, Suspense } from 'react';
+import { survivesReload } from '../api/session';
 import { Icon } from './icons';
 
 interface Props {
@@ -14,8 +15,8 @@ interface Props {
  * editor that holds a draft. When it fails (the code is gone from the
  * server after a console upgrade, or the network dropped) it says so in
  * its own place: the page's boundary (app/PageBoundary.tsx) would take the
- * editor away, and the draft with it. Like there, a reload signs out (the
- * password is in memory only).
+ * editor away, and the draft with it. Like there, a reload stays signed in,
+ * except from a server without login (v2.0.1 and older).
  */
 export class LazyPart extends Component<Props, { failed: boolean }> {
   override state = { failed: false };
@@ -35,7 +36,8 @@ export class LazyPart extends Component<Props, { failed: boolean }> {
           <div className="banner-body">
             <p>
               {what} didn't load. The console may have been upgraded since you opened it, or the connection dropped. Any
-              edits are kept here; reloading gets it again, but loses them and asks you to sign in.
+              edits are kept here; reloading gets it again, but loses them
+              {survivesReload() ? '.' : ' and asks you to sign in.'}
             </p>
           </div>
         </div>

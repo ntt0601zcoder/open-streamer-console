@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
   consoleUrl,
   creds,
@@ -6,7 +6,8 @@ import {
   fillSignIn,
   go,
   hasLogin,
-  keptSession,
+  isKept,
+  keptToken,
   menu,
   mode,
   serverAddress,
@@ -31,12 +32,19 @@ test.use({ who: 'none' });
 const user = (page: Page) => page.locator('.slate-username');
 const heading = (page: Page) => page.getByRole('heading', { name: 'Sign in' });
 
-/** Status of GET /api/v1/me with the token of a stored entry. */
-async function meWith(request: APIRequestContext, entry: string | null): Promise<number> {
-  const { token } = JSON.parse(entry ?? '{}') as { token: string };
-  const res = await request.get(`${serverUrl()}/api/v1/me`, { headers: { Authorization: `Bearer ${token}` } });
-  return res.status();
+/**
+ * The status of a call with a login session's token. It is Node's fetch, as
+ * a call of Playwright's that fails prints its headers.
+ */
+async function callWith(token: string, method: 'GET' | 'POST', path: string): Promise<number> {
+  const res = await fetch(serverUrl() + path, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'X-Requested-By': 'openstreamer-console-e2e' },
+  });
+  await res.body?.cancel();
+  return res.status;
 }
+const meWith = (token: string) => callWith(token, 'GET', '/api/v1/me');
 
 test('a reload and a new tab stay signed in, at the address, and the password is sent once', async ({ page }) => {
   const editor = creds('editor');
@@ -67,10 +75,10 @@ test('a reload and a new tab stay signed in, at the address, and the password is
   expect(await page.evaluate(() => Object.keys(window.localStorage).sort())).toEqual(['osc.prefs', sessionKey()]);
 });
 
-test('Sign out in one tab signs out the other, and ends the session on the server', async ({ page, request }) => {
+test('Sign out in one tab signs out the other, and ends the session on the server', async ({ page }) => {
   await signIn(page, 'viewer');
-  const entry = await keptSession(page);
-  expect(await meWith(request, entry)).toBe(200);
+  const token = await keptToken(page);
+  expect(await meWith(token)).toBe(200);
   const second = await page.context().newPage();
   await second.goto(`${consoleUrl()}#/streams`);
   await expect(user(second)).toHaveText(creds('viewer').user);
@@ -81,41 +89,39 @@ test('Sign out in one tab signs out the other, and ends the session on the serve
   await expect(heading(page)).toBeVisible();
   await expect(second.getByText('You were signed out in another tab.')).toBeVisible();
   await expect(second.locator('.slate')).toHaveCount(0);
-  expect(await keptSession(second)).toBeNull();
-  expect(await meWith(request, entry)).toBe(401);
+  expect(await isKept(second)).toBe(false);
+  expect(await meWith(token)).toBe(401);
   await second.reload();
   await expect(heading(second)).toBeVisible();
 });
 
 test('a session the server ended goes to sign-in, open or reloaded, and comes back to the address', async ({
   page,
-  request,
 }) => {
   const viewer = creds('viewer');
   /** Ends the session behind the console's back, as its limits do. */
-  const end = async () => {
-    const { token } = JSON.parse((await keptSession(page)) ?? '{}') as { token: string };
-    const res = await request.post(`${serverUrl()}/api/v1/logout`, {
-      headers: { Authorization: `Bearer ${token}`, 'X-Requested-By': 'openstreamer-console-e2e' },
-    });
-    expect(res.status()).toBe(204);
-  };
+  const end = async (token: string) => expect(await callWith(token, 'POST', '/api/v1/logout')).toBe(204);
   const refused = page.getByText('You were signed out: the server no longer accepts your sign-in.');
 
   // Open: the page's own polling, or its event feed, finds out.
   await signIn(page, 'viewer');
   await go(page, '/sessions?stream=cam1');
-  await end();
+  await end(await keptToken(page));
   await expect(refused).toBeVisible({ timeout: 45_000 });
-  expect(await keptSession(page)).toBeNull();
+  expect(await isKept(page)).toBe(false);
   await fillSignIn(page, viewer, { address: null });
   await expect(page).toHaveURL(/#\/sessions\?stream=cam1$/, { timeout: 30_000 });
 
-  // At load: the check with /me.
-  await end();
-  await page.reload();
+  // At load: the check with /me. No page is open as the session ends, or its
+  // own polling could find out first, and take the reason with it.
+  await expect(user(page)).toHaveText(viewer.user);
+  const token = await keptToken(page);
+  const address = page.url();
+  await page.goto('about:blank');
+  await end(token);
+  await page.goto(address);
   await expect(refused).toBeVisible();
-  expect(await keptSession(page)).toBeNull();
+  expect(await isKept(page)).toBe(false);
 });
 
 test('an entry past its end, or idle for longer than the limit, starts signed out', async ({ page }) => {
@@ -133,7 +139,7 @@ test('an entry past its end, or idle for longer than the limit, starts signed ou
   await back('expires', 8 * 86_400_000);
   await page.reload();
   await expect(heading(page)).toBeVisible();
-  expect(await keptSession(page)).toBeNull();
+  expect(await isKept(page)).toBe(false);
 
   await signIn(page, 'viewer');
   await menu(page, 'Settings');
@@ -146,7 +152,7 @@ test('an entry past its end, or idle for longer than the limit, starts signed ou
   await back('active', 16 * 60_000);
   await page.reload();
   await expect(page.getByText('You were signed out after 15 minutes without activity.')).toBeVisible();
-  expect(await keptSession(page)).toBeNull();
+  expect(await isKept(page)).toBe(false);
 });
 
 test('the server away at a reload: the session stays, and Continue as takes it up', async ({ page }) => {
@@ -204,6 +210,6 @@ test('two servers: each keeps its own session, and Switch server goes back witho
   await menu(second, 'Sign out');
   await expect(heading(second)).toBeVisible();
   await expect(user(page)).toHaveText(viewer.user);
-  expect(await keptSession(page)).toBeNull();
-  expect(await keptSession(page, `http://${other}`)).not.toBeNull();
+  expect(await isKept(page)).toBe(false);
+  expect(await isKept(page, `http://${other}`)).toBe(true);
 });

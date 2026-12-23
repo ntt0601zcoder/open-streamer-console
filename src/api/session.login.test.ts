@@ -175,6 +175,37 @@ describe('signIn with login', () => {
     expect(currentSession()).toBeNull();
   });
 
+  it('one cancelled while its answer is read rejects at once, and is ended when the rest comes', async () => {
+    let finish = () => {};
+    const { calls } = mockFetch((url, init) => {
+      if (pathOf(url) !== '/api/v1/login') return new Response(null, { status: 204 });
+      // As a browser does, an abort of the request cuts its body off.
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          const text = new TextEncoder().encode(JSON.stringify(loginDoc(T1)));
+          c.enqueue(text.slice(0, 10));
+          init.signal?.addEventListener('abort', () => c.error(init.signal?.reason));
+          finish = () => {
+            c.enqueue(text.slice(10));
+            c.close();
+          };
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    const ac = new AbortController();
+    const p = signIn(SERVER, 'alice', PASSWORD, ac.signal).catch((x: unknown) => x);
+    await new Promise((r) => setTimeout(r, 0));
+    ac.abort('cancelled');
+    expect(await p).toBe('cancelled');
+    expect(logouts(calls)).toHaveLength(0);
+    finish();
+    await vi.waitFor(() => expect(logouts(calls)).toHaveLength(1));
+    expect(auth(logouts(calls)[0])).toBe(`Bearer ${T1}`);
+    expect(localStorage.length).toBe(0);
+    expect(currentSession()).toBeNull();
+  });
+
   it('a browser that refuses storage keeps the session in the tab, and ends it on Switch server', async () => {
     const { calls } = server();
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -254,6 +285,19 @@ describe('sign-out with a kept session', () => {
     }
   });
 
+  it('only the idle sign-out ends the idle sessions of the servers no tab is on', async () => {
+    const { calls } = server();
+    await signIn(SERVER, 'alice', PASSWORD);
+    writePrefs({ recent: [], idleMinutes: 15, autoplay: true });
+    writeSession(OTHER.url, kept({ token: T2, active: Date.now() - 16 * 60_000 }));
+    signOut('user');
+    expect(readSession(OTHER.url)?.token).toBe(T2);
+    await signIn(SERVER, 'alice', PASSWORD);
+    signOut('idle');
+    expect(readSession(OTHER.url)).toBeNull();
+    expect(logouts(calls).map((c) => [c.url, auth(c)])).toContainEqual([`${OTHER.url}/api/v1/logout`, `Bearer ${T2}`]);
+  });
+
   it('a 401 drops the entry, with no logout', async () => {
     const { calls } = server(T1, () => json(401, {}));
     await signIn(SERVER, 'alice', PASSWORD);
@@ -315,6 +359,63 @@ describe('the other tabs of a server', () => {
     writeSession(SERVER.url, kept({ active: Date.now() - 15 * 60_000 }));
     elsewhere(null);
     expect(reasons).toEqual(['idle']);
+  });
+
+  it('one the server refused in another tab says so here too', async () => {
+    // What the other tab writes, as this tab hears it.
+    const heard: { oldValue: string | null; newValue: string | null }[] = [];
+    const watch = (run: () => void) => {
+      const set = Storage.prototype.setItem;
+      const remove = Storage.prototype.removeItem;
+      const spies = [
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k, v) {
+          if (k === KEY) heard.push({ oldValue: this.getItem(k), newValue: v });
+          set.call(this, k, v);
+        }),
+        vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, k) {
+          if (k === KEY) heard.push({ oldValue: this.getItem(k), newValue: null });
+          remove.call(this, k);
+        }),
+      ];
+      run();
+      for (const s of spies) s.mockRestore();
+    };
+    server();
+    await signIn(SERVER, 'alice', PASSWORD);
+    watch(() => signOut('expired'));
+    expect(localStorage.length).toBe(0);
+    // This tab: all of them at once, or one by one, whatever the storage already holds.
+    for (const events of [heard, heard.slice(-1)]) {
+      reasons.length = 0;
+      server();
+      await signIn(SERVER, 'alice', PASSWORD);
+      localStorage.clear();
+      for (const e of events) window.dispatchEvent(new StorageEvent('storage', { key: KEY, ...e }));
+      expect(reasons).toEqual(['expired']);
+    }
+  });
+
+  it('a late event of an earlier session leaves a fresh sign-in alone', async () => {
+    server(T2);
+    await signIn(SERVER, 'alice', PASSWORD);
+    const old = JSON.stringify(kept());
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, oldValue: old, newValue: null }));
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: KEY, oldValue: null, newValue: JSON.stringify(kept({ user: 'bob' })) }),
+    );
+    expect(reasons).toEqual([]);
+    expect(currentSession()).not.toBeNull();
+    expect(readSession(SERVER.url)?.token).toBe(T2);
+  });
+
+  it('an entry this tab wrote back as another removed it goes too', async () => {
+    server();
+    await signIn(SERVER, 'alice', PASSWORD);
+    // The removal comes after this tab's own write of when its user was active.
+    const entry = localStorage.getItem(KEY);
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, oldValue: entry, newValue: null }));
+    expect(reasons).toEqual(['elsewhere']);
+    expect(localStorage.length).toBe(0);
   });
 
   it('another user signs this tab out and keeps their own entry', async () => {

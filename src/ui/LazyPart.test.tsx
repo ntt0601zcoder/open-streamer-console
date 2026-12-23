@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { signIn, signOut, survivesReload } from '../api/session';
 import { PageBoundary } from '../app/PageBoundary';
+import { json, loginDoc, mockFetch, SERVER } from '../test/http';
 import { CodeEditor } from './CodeEditor';
 import { DiffView } from './DiffView';
 
@@ -50,5 +52,21 @@ describe('a part of a page whose code does not load', () => {
     expect(alert).not.toHaveTextContent('http');
     expect(screen.queryByText("This page didn't load")).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('typed');
+  });
+
+  it('says nothing of signing in when a reload stays signed in', async () => {
+    mockFetch((url) => (url.endsWith('/login') ? json(200, loginDoc()) : new Response(null, { status: 204 })));
+    await signIn(SERVER, 'alice', 'correct horse');
+    expect(survivesReload()).toBe(true);
+    try {
+      render(<Page part={<DiffView a="{}" b="{}" aLabel="Stored" bLabel="Yours" language="json" />} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/Any edits are kept here; reloading gets it again, but loses them\.$/);
+      expect(alert).not.toHaveTextContent('sign in');
+    } finally {
+      signOut('user');
+      localStorage.clear();
+    }
   });
 });

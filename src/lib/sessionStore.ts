@@ -80,6 +80,22 @@ export function dropSession(url: string, token: string): boolean {
   return true;
 }
 
+/**
+ * Drops token's entry because its server refused it. Its end is written
+ * first, so that the removal another tab hears of says why (its old value).
+ */
+export function expireSession(url: string, token: string): boolean {
+  const kept = readSession(url);
+  if (kept === null || kept.token !== token) return false;
+  writeSession(url, { ...kept, expires: Math.min(kept.expires, Date.now()) });
+  return dropSession(url, token);
+}
+
+/** Counts the user of every entry as active at now: nobody noted it while there was no idle limit. */
+export function touchSessions(now: number): void {
+  for (const { url, kept } of allSessions()) if (kept.active < now) writeSession(url, { ...kept, active: now });
+}
+
 /** Every entry, by server address. An entry that cannot be read is dropped here. */
 export function allSessions(): { url: string; kept: KeptSession }[] {
   const out: { url: string; kept: KeptSession }[] = [];

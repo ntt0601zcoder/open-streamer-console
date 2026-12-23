@@ -145,6 +145,23 @@ describe('a page opened with a kept session', () => {
 });
 
 describe('the login page and the other servers', () => {
+  it('Forget this address signs out of its server too', async () => {
+    writeSession(EDGE2, kept({ token: tokenOf('2') }));
+    writePrefs({ lastServerUrl: EDGE2, recent: [EDGE2], idleMinutes: 0, autoplay: true });
+    const { calls } = mockFetch((url) => {
+      if (pathOf(url).endsWith('/config.json')) return json(200, { ...LIST, servers: LIST.servers.slice(0, 1) });
+      if (pathOf(url) === '/api/v1/logout') return new Response(null, { status: 204 });
+      return Promise.reject(new TypeError('Failed to fetch'));
+    });
+    await act(() => open('#/login'));
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Forget this address' }));
+    expect(readSession(EDGE2)).toBeNull();
+    const out = calls.filter((c) => pathOf(c.url) === '/api/v1/logout');
+    expect(out.map((c) => [c.url, headerOf(c.init, 'Authorization')])).toEqual([
+      [`${EDGE2}/api/v1/logout`, `Bearer ${tokenOf('2')}`],
+    ]);
+  });
+
   it('Use another account shows the form; another server has its own', async () => {
     writeSession(SERVER.url, kept());
     serve(() => Promise.reject(new TypeError('Failed to fetch')));

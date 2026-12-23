@@ -7,7 +7,7 @@ import {
   fillSignIn,
   go,
   hasLogin,
-  keptSession,
+  isKept,
   need,
   type OtherEditor,
   streams,
@@ -246,7 +246,7 @@ test.describe('a changed password', () => {
       await signedOut(page);
       await expect(page.getByText(/^You were signed out/)).toBeVisible();
       await signedOut(tab);
-      expect(await keptSession(page)).toBeNull();
+      expect(await isKept(page)).toBe(false);
 
       await fillSignIn(page, { user: name, password: first }, { address: null });
       await expect(
