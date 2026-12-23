@@ -5,6 +5,11 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## v2.0.2 (2026-12-23)
+
+The console stays signed in. This needs server v2.0.2; with an older server the
+console works as v2.0.1 did.
+
 ### Changed
 
 - **You stay signed in** (server v2.0.2) after a reload, in a new tab and after
