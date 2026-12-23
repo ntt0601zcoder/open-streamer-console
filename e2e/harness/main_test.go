@@ -301,4 +301,15 @@ func TestCheckFlagsHostPathsAndDroppedSecrets(t *testing.T) {
 	if h.check() == 0 {
 		t.Error("a host path in the output passed the check")
 	}
+
+	token := "ossi_" + strings.Repeat("a", 43)
+	q := &proc{name: "openstreamer"}
+	q.write([]byte("msg=request token=" + token + "\n"))
+	h.procs = []*proc{q}
+	if h.check() == 0 {
+		t.Error("a login session's token in the output passed the check")
+	}
+	if got := h.scrub(q.output()); strings.Contains(got, token) {
+		t.Error("scrub left a login session's token")
+	}
 }

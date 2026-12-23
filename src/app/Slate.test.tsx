@@ -9,7 +9,7 @@ import { App } from './App';
 import { Slate, SlateNotices } from './Slate';
 import { CONSOLE_VERSION } from './version';
 
-const CLEAR = 'Not encrypted: your password crosses the network in clear.';
+const CLEAR = 'Not encrypted: your password and your session cross the network in clear.';
 
 const THIS: ServerChoice = { name: null, url: location.origin, sameOrigin: true, kind: 'this' };
 const LISTED: ServerChoice = { name: 'Lab', url: 'http://10.0.0.5:8081', sameOrigin: false, kind: 'listed' };

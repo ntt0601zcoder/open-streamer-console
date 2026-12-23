@@ -18,7 +18,7 @@ import { navigateNow, setLeaveGate, splitHash } from './hashLocation';
  *
  * A redirect while signed in (a route the role may not open) is a
  * navigate() and asks too. A redirect to sign-in because the session
- * ended (a 401, the idle timeout) cannot be held, since there is no
+ * ended (a 401, the idle timeout, another tab) cannot be held, since there is no
  * session to stay in: the guard keeps each editor's rescue() in this
  * tab's memory instead, and the editor takes it back after signing in
  * again as the same user on the same server (peekRescue). Sign out and
@@ -147,7 +147,7 @@ function onMove(e: Event) {
     return;
   }
   e.stopImmediatePropagation();
-  history.pushState(null, '', lastHref);
+  history.pushState(history.state, '', lastHref);
   const target = query === '' ? to : `${to}?${query}`;
   asker({ ask: g.ask(), go: () => navigateNow(target) });
 }
@@ -175,7 +175,7 @@ onSession((s, reason) => {
     purge();
     return;
   }
-  if ((reason === 'expired' || reason === 'idle') && signedIn !== null) {
+  if ((reason === 'expired' || reason === 'idle' || reason === 'elsewhere') && signedIn !== null) {
     const page = typeof location === 'undefined' ? '' : splitHash(location.hash)[0];
     const at = Date.now();
     for (const g of guards.values()) {

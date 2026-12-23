@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Locator, Page, Request } from '@playwright/test';
-import { consoleUrl, expect, firstMount, go, type OtherEditor, signIn, streams, test, VOD_FILE } from './fixtures';
+import { expect, firstMount, go, type OtherEditor, reload, streams, test, VOD_FILE } from './fixtures';
 
 /**
  * The stream editor (Tasks 8b to 8d): a local draft, checks at Save, a
@@ -95,7 +95,7 @@ test.describe('the stream editor', () => {
     page,
     otherEditor,
   }) => {
-    // Three sign-ins after a reload: under a full parallel run each may wait out a throttle,
+    // Three reloads, each with a sign-in on a server without login: under a full parallel run each may wait out a throttle,
     // so each gets 120 s and the test 5 min. What it asserts is unchanged.
     test.setTimeout(300_000);
     const puts = countPuts(page);
@@ -150,11 +150,8 @@ test.describe('the stream editor', () => {
     await expect(clean(page)).toBeVisible();
     expect(puts()).toBe(2);
 
-    // 8: after a reload (which signs out: credentials live in memory) every control shows what was saved.
-    await page.reload();
-    // Signed out, the page goes to /login by itself; signing in there then opens the address again.
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 });
-    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
+    // 8: after a reload every control shows what was saved.
+    await reload(page, 'editor', 120_000);
     await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue(DEAD);
     await expect(page.getByRole('textbox', { name: 'Start limit (s)' }).first()).toHaveValue('7');
     await expect(page.getByRole('textbox', { name: 'Language tag' })).toHaveValue('vi');
@@ -221,8 +218,7 @@ test.describe('the stream editor', () => {
     expect(await holdsSecret(page.locator('html'), [V1, V2, V3]), 'a secret on the page after a save').toBe(false);
 
     // 13: after a reload the secrets show as xxxxx, nowhere as typed.
-    await page.reload();
-    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
+    await reload(page, 'editor', 120_000);
     await expect(page.getByRole('textbox', { name: 'Input 1 URL' })).toHaveValue(DEAD);
     await page.getByText('Advanced options for input 1').click();
     await expect(page.getByRole('textbox', { name: 'MPEG-TS program' }).first()).toHaveValue('1');
@@ -313,8 +309,7 @@ test.describe('the stream editor', () => {
     expect(puts()).toBe(5);
 
     // 18: after a reload the rung's summary reads what was saved, and the server agrees.
-    await page.reload();
-    await signIn(page, 'editor', `${consoleUrl()}#/streams/${name}/edit`, 120_000);
+    await reload(page, 'editor', 120_000);
     // A server older than v2.0.1 has no policies route, and its summary names the height only.
     const older = (await otherEditor.request.get('/api/v1/policies')).status() === 404;
     const line = older ? 'sd · 480p · 1200 kbit/s' : 'sd · auto×480 · 1200 kbit/s';

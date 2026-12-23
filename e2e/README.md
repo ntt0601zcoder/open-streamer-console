@@ -97,7 +97,7 @@ the transcoder.
 On SIGTERM it stops every process group (SIGTERM, then SIGKILL to every
 group still running after 10 s) and exits 1 when:
 
-- any process's output holds a sentinel;
+- any process's output holds a sentinel, or a login session's token;
 - any process's output holds the work directory's path (a host path in an
   operator log);
 - the edit stream's header value, template `prot`'s `srt_passphrase` or
@@ -208,7 +208,7 @@ What the server must hold, besides the variables:
   `config`, `a11y-light` and `a11y-dark` (the theme follows the color
   scheme), `a11y-phone` (375 px, light) and `a11y-tablet` (768 px, dark),
   and `webkit`, which runs only `loopback`, `leave-guard` and
-  `deep-links` (carries 3, 5 and 7).
+  `deep-links` (carries 3, 5 and 7), and `stay-signed-in`.
 - **Responsive** (`responsive.spec`): every main page at 375, 768, 1024,
   1200, 1440, 1920 and 2560 px has no sideways page scroll, no control off
   screen outside a box that scrolls, no target under 24 px (a link within a
@@ -227,11 +227,19 @@ What the server must hold, besides the variables:
   the page URL after each navigation, every `<video>` src, and at the end
   both storages and the whole document, must hold no sentinel and no
   `token=` followed by anything but `xxxxx`, and the storages no key but
-  `osc.prefs`. The mint dialog's open state is
+  `osc.prefs` and `osc.session:<server address>`. Such an entry holds exactly
+  a login session's token, its user, its end and the last activity, and the
+  token (`ossi_…`) may be nowhere else, no request's URL either. The mint dialog's open state is
   the one exemption, for the minted token only. A secret that a test makes
   itself joins the sentinels with `noleak.addSentinel(secret)`; that test
   ends on a page with no field holding it. `noleak.spec` plants each
   kind of leak and expects the check to fail.
+- **Staying signed in** (`stay-signed-in.spec`) needs a server with
+  `POST /api/v1/login` (v2.0.2) and skips on an older one, where
+  `older-server.spec` checks that a reload signs out and nothing is stored.
+  Its two servers are one: `127.0.0.1` and `localhost`, two addresses and so
+  two sessions to the console. The changed password is in `config.spec`,
+  which runs alone, on a user of its own (`osc-pw-…`).
 - **No fixed sleeps**: `expect` with deadlines, `expect.poll` and `toPass`.
   The one exception is an observation window, which waits to see that nothing
   happens: no second request after a refusal (`policies.spec`), no preview

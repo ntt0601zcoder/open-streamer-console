@@ -23,7 +23,7 @@ const ToastCtx = createContext<Ctx | null>(null);
  * The console's one aria-live="polite" region (R-CN16): toasts, and
  * announcements of async results that need no toast (useAnnounce).
  * Errors that block a view use ErrorBanner (role="alert") instead.
- * Every sign-out (user, idle, expired, switch) empties it.
+ * Every sign-out empties it.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<{ id: number; text: string; tone: ToastTone }[]>([]);

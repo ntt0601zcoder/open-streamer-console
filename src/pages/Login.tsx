@@ -1,12 +1,23 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ADDRESS_ERROR, parseAddress } from '../api/address';
-import { cleartext, type ServerChoice, SignInError, type SignOutReason, signIn } from '../api/session';
+import {
+  cleartext,
+  forgetSession,
+  resumeSession,
+  type ServerChoice,
+  SignInError,
+  type SignOutReason,
+  signIn,
+} from '../api/session';
 import { peekSignOutReason } from '../app/kept';
+import { restoreFailure } from '../app/restore';
 import { addressMessage, choiceValue, OTHER, ServerPicker } from '../app/ServerPicker';
 import { addressOf, CLEARTEXT_WARNING, Mark, serverLabel } from '../app/Slate';
+import { tabServer } from '../app/tabServer';
 import { type Servers, typedServer, useServers } from '../app/useServers';
 import { CONSOLE_VERSION } from '../app/version';
 import { type Prefs, readPrefs, withRecent, writePrefs } from '../lib/prefs';
+import { endOf, readSession, subscribeSessions } from '../lib/sessionStore';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/icons';
 
@@ -15,7 +26,9 @@ import { Icon } from '../ui/icons';
  * layout: the brand, one card holding the server the password goes to
  * (with the top bar's mode stripe) and the form, then the console's version.
  * The password lives in this component's state only while it is typed:
- * it is cleared after every attempt, whatever the outcome. On success the
+ * it is cleared after every attempt, whatever the outcome. A server this
+ * browser is still signed in to asks for none: its session is offered by its
+ * user's name, and Use another account shows the form. On success the
  * app's router leaves this page (to the kept route or the role's landing
  * page) and the app restarts the idle timer; this page only stores the
  * server and the user name.
@@ -30,7 +43,9 @@ export const LIST_LOADING = 'The server list is still loading. Try again in a mo
 export function reasonText(reason: SignOutReason | null, idleMinutes: number): string | null {
   switch (reason) {
     case 'expired':
-      return 'You were signed out: the server no longer accepts your password.';
+      return 'You were signed out: the server no longer accepts your sign-in.';
+    case 'elsewhere':
+      return 'You were signed out in another tab.';
     case 'idle':
       return idleMinutes > 0
         ? `You were signed out after ${idleMinutes} minutes without activity.`
@@ -80,12 +95,20 @@ function describedBy(...ids: (string | false)[]): string | undefined {
   return s === '' ? undefined : s;
 }
 
+/** The user this browser is still signed in as on the server at url, or null. */
+function useKeptUser(url: string | null): string | null {
+  return useSyncExternalStore(subscribeSessions, () => {
+    const s = url === null ? null : readSession(url);
+    return s !== null && endOf(s, Date.now(), readPrefs().idleMinutes) === null ? s.user : null;
+  });
+}
+
 const STRIPE: Record<ServerChoice['kind'], string> = { this: 'signal', listed: 'ink', typed: 'standby' };
 
 export function Login() {
   const servers = useServers();
   const [recent, setRecent] = useState(() => readPrefs().recent);
-  const [lastServer] = useState(() => readPrefs().lastServerUrl);
+  const [lastServer] = useState(tabServer);
   const [pick, setPick] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   const [addressError, setAddressError] = useState<string>();
@@ -93,7 +116,7 @@ export function Login() {
   const [userError, setUserError] = useState<string>();
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string>();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(restoreFailure);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   // Where focus goes next. It moves in an effect, so the field's error and
@@ -109,6 +132,7 @@ export function Login() {
   const addressRef = useRef<HTMLInputElement>(null);
   const userRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const focusedOnce = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const userId = useId();
@@ -119,13 +143,18 @@ export function Login() {
   const target = targetOf(servers, value, typed);
   const server = target !== null && 'server' in target ? target.server : null;
   const clear = server !== null && cleartext(server.url);
+  const keptUser = useKeptUser(server?.url ?? null);
+  // The server whose kept session the user passed over for another account.
+  const [passed, setPassed] = useState<string | null>(null);
+  const resuming = keptUser !== null && passed !== server?.url;
 
   // Leaving the page cancels a sign-in still waiting.
   useEffect(() => () => controller.current?.abort(), []);
 
   // Once the list has loaded, focus goes where the user starts: the
   // picker after Switch server or when an address must be typed, the
-  // password when the user name is known, else the user name. Never when
+  // password when the user name is known, else the user name, or the button
+  // where a kept session needs neither. Never when
   // the user is already in the form: a slow list must not pull focus away
   // mid-word (WCAG 3.2.2).
   useEffect(() => {
@@ -134,14 +163,14 @@ export function Login() {
     if (formRef.current?.contains(document.activeElement)) return;
     if (switching) selectRef.current?.focus();
     else if (value === OTHER) addressRef.current?.focus();
-    else if (user !== '') passwordRef.current?.focus();
-    else userRef.current?.focus();
+    else if (user !== '') (passwordRef.current ?? submitRef.current)?.focus();
+    else (userRef.current ?? submitRef.current)?.focus();
   }, [value, switching, user]);
 
   useEffect(() => {
     if (busy || focusNext === null) return;
     setFocusNext(null);
-    if (focusNext === 'password') passwordRef.current?.focus();
+    if (focusNext === 'password') (passwordRef.current ?? submitRef.current)?.focus();
     else if (focusNext === 'user') userRef.current?.focus();
     else if (focusNext === 'address' || value === OTHER) addressRef.current?.focus();
     else selectRef.current?.focus();
@@ -154,6 +183,7 @@ export function Login() {
   };
 
   const forget = (url: string) => {
+    forgetSession(url);
     const next = readPrefs();
     next.recent = next.recent.filter((r) => r !== url);
     writePrefs(next);
@@ -176,12 +206,12 @@ export function Login() {
       setFocusNext('address');
       return;
     }
-    if (user === '') {
+    if (!resuming && user === '') {
       setUserError(USER_REQUIRED);
       setFocusNext('user');
       return;
     }
-    if (password === '') {
+    if (!resuming && password === '') {
       setPasswordError(PASSWORD_REQUIRED);
       setFocusNext('password');
       return;
@@ -193,8 +223,8 @@ export function Login() {
     setBusy(true);
     setStatus(`Signing in to ${serverLabel(to)}…`);
     try {
-      await signIn(to, user, password, ac.signal);
-      let prefs: Prefs = { ...readPrefs(), lastServerUrl: to.url, lastUser: user };
+      const s = await (resuming ? resumeSession(to, ac.signal) : signIn(to, user, password, ac.signal));
+      let prefs: Prefs = { ...readPrefs(), lastServerUrl: to.url, lastUser: s.user };
       if (to.kind === 'typed') prefs = withRecent(prefs, to.url);
       writePrefs(prefs);
       setStatus('');
@@ -205,7 +235,7 @@ export function Login() {
         setStatus('');
         const kind = err instanceof SignInError ? err.kind : null;
         setError(err instanceof SignInError ? err.message : SIGN_IN_FALLBACK);
-        setFocusNext(kind === 'credentials' || kind === 'throttled' ? 'password' : 'picker');
+        setFocusNext(kind === 'credentials' || kind === 'throttled' || kind === 'ended' ? 'password' : 'picker');
       }
     } finally {
       setPassword('');
@@ -271,63 +301,75 @@ export function Login() {
                 selectRef={selectRef}
                 addressRef={addressRef}
               />
-              <div className="field" data-invalid={userError !== undefined || undefined}>
-                <label className="field-label" htmlFor={userId}>
-                  User name
-                </label>
-                <input
-                  ref={userRef}
-                  id={userId}
-                  className="input"
-                  type="text"
-                  name="username"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  value={user}
-                  readOnly={busy}
-                  aria-invalid={userError !== undefined || undefined}
-                  aria-describedby={userError === undefined ? undefined : `${userId}-err`}
-                  onChange={(e) => {
-                    setUser(e.target.value);
-                    setUserError(undefined);
-                  }}
-                />
-                {userError !== undefined && (
-                  <p className="field-error" id={`${userId}-err`} role="alert">
-                    <Icon name="warn" size={14} />
-                    {userError}
-                  </p>
-                )}
-              </div>
-              <div className="field" data-invalid={passwordError !== undefined || undefined}>
-                <label className="field-label" htmlFor={passwordId}>
-                  Password
-                </label>
-                <input
-                  ref={passwordRef}
-                  id={passwordId}
-                  className="input"
-                  type="password"
-                  name="password"
-                  autoComplete="current-password"
-                  value={password}
-                  readOnly={busy}
-                  aria-invalid={passwordError !== undefined || undefined}
-                  aria-describedby={describedBy(passwordError !== undefined && `${passwordId}-err`, clear && warningId)}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setPasswordError(undefined);
-                  }}
-                />
-                {passwordError !== undefined && (
-                  <p className="field-error" id={`${passwordId}-err`} role="alert">
-                    <Icon name="warn" size={14} />
-                    {passwordError}
-                  </p>
-                )}
-              </div>
+              {resuming ? (
+                <p className="login-notice" data-tone="info">
+                  <Icon name="info" />
+                  <span>This browser is still signed in to this server.</span>
+                </p>
+              ) : (
+                <>
+                  <div className="field" data-invalid={userError !== undefined || undefined}>
+                    <label className="field-label" htmlFor={userId}>
+                      User name
+                    </label>
+                    <input
+                      ref={userRef}
+                      id={userId}
+                      className="input"
+                      type="text"
+                      name="username"
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={user}
+                      readOnly={busy}
+                      aria-invalid={userError !== undefined || undefined}
+                      aria-describedby={userError === undefined ? undefined : `${userId}-err`}
+                      onChange={(e) => {
+                        setUser(e.target.value);
+                        setUserError(undefined);
+                      }}
+                    />
+                    {userError !== undefined && (
+                      <p className="field-error" id={`${userId}-err`} role="alert">
+                        <Icon name="warn" size={14} />
+                        {userError}
+                      </p>
+                    )}
+                  </div>
+                  <div className="field" data-invalid={passwordError !== undefined || undefined}>
+                    <label className="field-label" htmlFor={passwordId}>
+                      Password
+                    </label>
+                    <input
+                      ref={passwordRef}
+                      id={passwordId}
+                      className="input"
+                      type="password"
+                      name="password"
+                      autoComplete="current-password"
+                      value={password}
+                      readOnly={busy}
+                      aria-invalid={passwordError !== undefined || undefined}
+                      aria-describedby={describedBy(
+                        passwordError !== undefined && `${passwordId}-err`,
+                        clear && warningId,
+                      )}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        setPasswordError(undefined);
+                      }}
+                    />
+                    {passwordError !== undefined && (
+                      <p className="field-error" id={`${passwordId}-err`} role="alert">
+                        <Icon name="warn" size={14} />
+                        {passwordError}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
               {clear && (
                 <p className="login-notice" data-tone="warn" id={warningId}>
                   <Icon name="warn" />
@@ -343,9 +385,21 @@ export function Login() {
                 </div>
               )}
               <div className="login-actions">
-                <Button type="submit" variant="primary" busy={busy} className="w-100">
-                  Sign in
+                <Button ref={submitRef} type="submit" variant="primary" busy={busy} className="w-100">
+                  {resuming ? <span className="text-truncate">Continue as {keptUser}</span> : 'Sign in'}
                 </Button>
+                {resuming && !busy && (
+                  <Button
+                    variant="quiet"
+                    onClick={() => {
+                      setPassed(server?.url ?? null);
+                      setError(null);
+                      setFocusNext('user');
+                    }}
+                  >
+                    Use another account
+                  </Button>
+                )}
                 {busy && (
                   <Button variant="quiet" onClick={cancel}>
                     Cancel

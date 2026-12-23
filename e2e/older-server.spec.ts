@@ -1,4 +1,4 @@
-import { expect, go, streams, test } from './fixtures';
+import { creds, expect, go, hasLogin, streams, test } from './fixtures';
 
 /**
  * The older-server rule: this console on a v2.0.0 server, which the server
@@ -15,6 +15,21 @@ test.beforeEach(async ({ otherEditor }) => {
   const res = await otherEditor.request.get('/api/v1/policies');
   if (process.env.OSC_E2E_OLDER_SERVER !== undefined) expect(res.status(), 'GET /policies on v2.0.0').toBe(404);
   test.skip(res.status() !== 404, 'the server is newer than v2.0.0');
+});
+
+test('a reload signs out, and no password or token is stored', async ({ page }) => {
+  expect(await hasLogin()).toBe(false);
+  await go(page, '/sessions?stream=cam1');
+  expect(await page.evaluate(() => Object.keys(window.localStorage))).toEqual(['osc.prefs']);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Continue as/ })).toHaveCount(0);
+  await expect(page.getByLabel('User name', { exact: true })).toHaveValue(creds('editor').user);
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+  // Signing in goes back to the address.
+  await page.getByLabel('Password', { exact: true }).fill(creds('editor').password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/#\/sessions\?stream=cam1$/, { timeout: 30_000 });
 });
 
 test('the stream editor offers no v2.0.1 rung field', async ({ page }) => {

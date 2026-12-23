@@ -41,9 +41,31 @@ export const ME = {
 
 export const SERVER: ServerChoice = { name: 'Lab', url: 'http://10.0.0.5:8081', sameOrigin: false, kind: 'listed' };
 
-/** Signs in as alice to server with a one-off fetch mock, then restores fetch. */
+/** A login session's token made of one repeated character. */
+export const tokenOf = (c: string) => `ossi_${c.repeat(43)}`;
+
+/** What POST /api/v1/login answers: a session of seven days from now, by default. */
+export function loginDoc(token = tokenOf('a'), me: object = ME, expires = Date.now() + 7 * 86_400_000) {
+  return { token, expires_at: new Date(expires).toISOString(), idle_sec: 43_200, me };
+}
+
+/** The path of a call. */
+export const pathOf = (url: string) => new URL(url).pathname;
+
+/** A server without login (v2.0.1 and older): 404 to it, else what handler answers. */
+export function olderServer(handler: (url: string, init: RequestInit) => Response | Promise<Response>) {
+  return mockFetch((url, init) =>
+    pathOf(url) === '/api/v1/login' ? new Response('404 page not found\n', { status: 404 }) : handler(url, init),
+  );
+}
+
+/**
+ * Signs in as alice to server with a one-off fetch mock, then restores
+ * fetch. The server has no login, so nothing is stored and a sign-out sends
+ * nothing: what a page test wants. session.login.test.ts has the servers with one.
+ */
 export async function signInForTest(server: ServerChoice = SERVER, me: object = ME): Promise<Session> {
-  const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json(200, me));
+  const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json(404, {})).mockResolvedValueOnce(json(200, me));
   try {
     return await signIn(server, 'alice', 'correct horse');
   } finally {

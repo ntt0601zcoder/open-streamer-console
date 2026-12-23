@@ -1,6 +1,6 @@
 // @vitest-environment-options {"url": "https://console.example/"}
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hangUntilAborted, json, ME, mockFetch, SERVER } from '../test/http';
+import { hangUntilAborted, json, ME, mockFetch, olderServer, SERVER } from '../test/http';
 import { MIXED_CONTENT_HINT, SignInError, signIn, signOut } from './session';
 
 afterEach(() => {
@@ -22,9 +22,9 @@ describe('signIn from an https page', () => {
 
   it('lets an http loopback server through (potentially trustworthy) and refuses every other http one', async () => {
     for (const url of ['http://127.0.0.1:8081', 'http://127.9.0.1:1', 'http://localhost:8081', 'http://[::1]:8081']) {
-      const { calls, spy } = mockFetch(() => json(200, ME));
+      const { calls, spy } = olderServer(() => json(200, ME));
       await signIn({ ...SERVER, url }, 'alice', 'pw');
-      expect(calls.map((c) => c.url)).toEqual([`${url}/api/v1/me`]);
+      expect(calls.map((c) => c.url)).toEqual([`${url}/api/v1/login`, `${url}/api/v1/me`]);
       spy.mockRestore();
       signOut('user');
     }
@@ -75,8 +75,8 @@ describe('signIn from an https page', () => {
   });
 
   it('signs in to an https server', async () => {
-    const { calls } = mockFetch(() => json(200, ME));
+    const { calls } = olderServer(() => json(200, ME));
     await signIn({ ...SERVER, url: 'https://h.example:8443' }, 'alice', 'pw');
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
   });
 });

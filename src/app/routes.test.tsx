@@ -4,7 +4,7 @@ import { StrictMode, useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useSession } from '../api/queries';
 import { signIn, signOut } from '../api/session';
-import { json, ME, mockFetch, SERVER } from '../test/http';
+import { json, ME, mockFetch, olderServer, SERVER } from '../test/http';
 import { signInAs } from '../test/render';
 import { App } from './App';
 import { clearKeptRoute, peekKeptRoute } from './kept';
@@ -362,7 +362,7 @@ describe('role routing', () => {
   });
 
   it('a deep link keeps its hash query through sign-in, and the filter applies', async () => {
-    const { calls } = mockFetch((url) =>
+    const { calls } = olderServer((url) =>
       url.endsWith('/api/v1/me') ? json(200, ME) : json(200, { sessions: [], total: 0 }),
     );
     go('/sessions?stream=cam1');

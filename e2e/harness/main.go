@@ -25,8 +25,8 @@
 //     origin the server does not list;
 //  5. writes the env contract (mode 0600);
 //  6. on SIGTERM or SIGINT stops every process group (SIGKILL after 10 s),
-//     then fails (exit 1) if any process's output holds a sentinel or the
-//     work directory's path, or if the edit stream's header value, template
+//     then fails (exit 1) if any process's output holds a sentinel, a login
+//     session's token or the work directory's path, or if the edit stream's header value, template
 //     prot's passphrase or the token secret left the config file.
 //
 // The temporary directory is made under $TMPDIR and removed at exit. No
@@ -60,6 +60,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -504,8 +505,12 @@ func stopProcs(procs []*proc, limit time.Duration) {
 	}
 }
 
-// check fails when a process printed a sentinel or the work directory (a
-// host path), or when a secret the specs keep is gone from the config file:
+// loginToken is a login session's token, as POST /api/v1/login (server
+// v2.0.2) answers it. The specs make them, so no sentinel names one.
+var loginToken = regexp.MustCompile(`ossi_[A-Za-z0-9_-]{43}`)
+
+// check fails when a process printed a sentinel, a login session's token or
+// the work directory (a host path), or when a secret the specs keep is gone from the config file:
 // the edit stream's header value (the secret round trip), template prot's
 // passphrase and sessions.token_secret (masks written back by the config
 // and stream editors).
@@ -518,6 +523,10 @@ func (h *harness) check() int {
 				fmt.Fprintf(os.Stderr, "harness: %s printed a sentinel: %s\n", p.name, what)
 				code = 1
 			}
+		}
+		if loginToken.MatchString(text) {
+			fmt.Fprintf(os.Stderr, "harness: %s printed a login session's token\n", p.name)
+			code = 1
 		}
 		if h.work != "" && strings.Contains(text, h.work) {
 			fmt.Fprintf(os.Stderr, "harness: %s printed a host path (the work directory)\n", p.name)
@@ -543,6 +552,7 @@ func (h *harness) check() int {
 // scrub hides the work directory and every sentinel in text, for a start-up failure's report.
 func (h *harness) scrub(text string) string {
 	text = strings.ReplaceAll(text, h.work, "<work>")
+	text = loginToken.ReplaceAllString(text, "<a login session's token>")
 	for v, what := range h.sentinels {
 		text = strings.ReplaceAll(text, v, "<"+what+">")
 	}

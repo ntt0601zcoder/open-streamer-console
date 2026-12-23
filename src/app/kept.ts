@@ -13,7 +13,7 @@ import { onSession, type SignOutReason } from '../api/session';
  *   (clearKeptRoute); the reason is cleared by the next sign-in.
  */
 let kept: string | null = null;
-// The server the route was kept on; null when unknown (a reload signs out with no session to name).
+// The server the route was kept on; null when unknown (this page has had no session).
 let keptServer: string | null = null;
 // The server of the latest session, kept after it ends so a route kept then can name it.
 let lastServer: string | null = null;
@@ -28,6 +28,11 @@ onSession((s, r) => {
   reason = r ?? null;
   if (r === 'user' || r === 'switch') clearKeptRoute();
 });
+
+/** The page was opened with a session kept for the server at url: a route kept before it could be used is that server's. */
+export function openedFor(url: string): void {
+  lastServer = url;
+}
 
 /** Remembers path (with any ?query) to return to after sign-in, on the latest server; the login page itself is never kept. */
 export function keepRoute(path: string): void {
@@ -52,7 +57,7 @@ export function clearKeptRoute(): void {
   keptServer = null;
 }
 
-/** Why the last session ended (expired, idle, user, switch), or null; cleared by the next sign-in. */
+/** Why the last session ended, or null; cleared by the next sign-in. */
 export function peekSignOutReason(): SignOutReason | null {
   return reason;
 }

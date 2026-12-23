@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from 'react';
+import { survivesReload } from '../api/session';
 import { IDLE_CHOICES, type Prefs, readPrefs, writePrefs } from '../lib/prefs';
+import { touchSessions } from '../lib/sessionStore';
 import { Dialog } from '../ui/Dialog';
 import { Segmented } from '../ui/Segmented';
 import { restartIdle } from './idleControl';
@@ -17,7 +19,8 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
  * the top bar's switch also pins and only this can set back to the
  * system's, "Sign out after inactivity" (R-CN7, I-6), Off by default, and
  * "Autoplay previews", on by default. All are kept per browser in
- * osc.prefs; nothing else is written. Changes apply at once.
+ * osc.prefs; turning the inactivity limit on also marks the kept sessions as
+ * used now. Nothing else is written. Changes apply at once.
  */
 export function Settings({ open, onClose }: { open: boolean; onClose(): void }) {
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
@@ -69,6 +72,8 @@ export function Settings({ open, onClose }: { open: boolean; onClose(): void }) 
             aria-describedby={idleHint}
             value={String(prefs.idleMinutes)}
             onChange={(e) => {
+              // The limit counts from now, for the servers no tab is on too.
+              if (readPrefs().idleMinutes === 0) touchSessions(Date.now());
               save({ idleMinutes: Number(e.target.value) as Prefs['idleMinutes'] });
               restartIdle();
             }}
@@ -80,7 +85,9 @@ export function Settings({ open, onClose }: { open: boolean; onClose(): void }) 
             ))}
           </select>
           <p className="field-hint" id={idleHint}>
-            With no pointer or key input for this long, the console signs out.
+            {survivesReload()
+              ? 'With no pointer or key input for this long, in any tab, the console signs out. Time with the browser closed counts.'
+              : 'With no pointer or key input in this tab for this long, the console signs out.'}
           </p>
         </div>
         <div className="field">
