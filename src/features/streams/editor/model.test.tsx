@@ -565,6 +565,21 @@ describe('the editor model', { timeout: 20_000 }, () => {
     expect(given()).toHaveTextContent('transcode.zz_gpu');
   });
 
+  it("a stored unknown key taken out in the JSON is not named as the template's", async () => {
+    const raw = { ...RAW, zz_mode: 'low' } as unknown as Stream;
+    // /resolved is of the stored record: it still holds the key that the draft no longer does.
+    const { u } = await openEditor({ raw, resolved: { ...RESOLVED, zz_mode: 'low' } as unknown as Stream });
+    const own = () => screen.queryByText(/^This stream has a setting /);
+    const given = () => screen.queryByText(/^The template gives this stream /);
+    expect(own()).toHaveTextContent('does not know: zz_mode.');
+    expect(given()).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+    typeJson(RAW);
+    await u.click(screen.getByRole('button', { name: 'Back to the form' }));
+    expect(own()).toBeNull();
+    expect(given()).toBeNull();
+  });
+
   it('a stored unknown key taken out of the outputs, or of a push, marks the card that shows them', async () => {
     const url = 'rtmp://h/a';
     const raw = { ...OWN, outputs: { hls: true, zz: 1, push: [{ url, zz: 1 }] } } as unknown as Stream;

@@ -3014,7 +3014,7 @@
           },
           "title": {
             "type": "string",
-            "description": "The stream's title, for people: at most 128 characters of any script, none a control character. Kept as written; the name stays the identifier. The stream's own: no template gives one. The secret of a URL written in it shows xxxxx, and the text sent back as shown keeps the stored one.",
+            "description": "The stream's title, for people: at most 128 characters of any script, none a control character. Kept as written; the name stays the identifier. The stream's own: no template gives one. The secret of a URL written in it shows xxxxx, and so does the whole of a URL the server cannot read, and the text sent back as shown keeps the stored one.",
             "maxLength": 128
           },
           "description": {
@@ -3494,7 +3494,7 @@
           },
           "position": {
             "type": "string",
-            "description": "The corner, or c for the centre; empty means tl.",
+            "description": "The corner, or c for the centre; empty means tl. With a rendition of resize_mode crop, it is that of the part of the picture that every rendition keeps.",
             "enum": [
               "",
               "tl",
@@ -3603,7 +3603,7 @@
           },
           "window_segments": {
             "type": "integer",
-            "description": "How many segments a playlist or a manifest lists, 3 to 60. 0 means the default, 6.",
+            "description": "The least number of segments that a playlist or a manifest lists, 3 to 60: it lists more where they last less than three target durations. 0 means the default, 6.",
             "minimum": 0,
             "maximum": 60
           }
@@ -4188,7 +4188,7 @@
           },
           "applied": {
             "type": "string",
-            "description": "created: a new stream. started: it was disabled or stopped and now runs; also a stream that did not differ but had been left stopped because it could not run (a listen address in use, a missing asset), which every edit and reload tries again. stopped: the stream has no supervisor after the edit (it is disabled). unchanged: nothing differed; a stream left stopped that still cannot run stays so, with its last_error refreshed. metadata: only the title, the description or the tags differed, which nothing that runs reads; the stream was not touched, whether it runs or not. outputs: only the outputs differed, applied in place. live: the inputs, the watermark, the audio gain, the audio language, the live segments or the DVR of a running stream were changed in place; no session ended. rebuild: the stream was rebuilt. deleted: the stream is gone.",
+            "description": "created: a new stream. started: it was disabled or stopped and now runs; also a stream that did not differ but had been left stopped because it could not run (a listen address in use, a missing asset), which every edit and reload tries again. stopped: the stream has no supervisor after the edit (it is disabled). unchanged: nothing differed; a stream left stopped that still cannot run stays so, with its last_error refreshed. metadata: only the title, the description or the tags differed, which nothing that runs reads; the stream was not touched, whether it runs or not, but one left stopped because it could not run is tried again, as for unchanged. outputs: only the outputs differed, applied in place. live: the inputs, the watermark, the audio gain, the audio language, the live segments or the DVR of a running stream were changed in place; no session ended. rebuild: the stream was rebuilt. deleted: the stream is gone.",
             "enum": [
               "created",
               "started",

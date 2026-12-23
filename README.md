@@ -402,10 +402,11 @@ How edits are saved:
   unit it belongs to. Turning on **Copy** for a rendition or the audio, or
   turning the watermark **Off**, clears that block, these settings with it.
   One that comes from the template stays there; one that is inside a unit is
-  copied into the stream when that unit is edited. **Advanced (JSON)** shows and changes the stream's own, and the
-  review says which of them a save changes or removes. The checks at Save pass
-  over them: the server judges them. A playback policy keeps such settings
-  too: its page and its form name them, and **Config** shows and changes them.
+  copied into the stream when that unit is edited. **Advanced (JSON)** shows
+  and changes the stream's own, and the review says which of them a save
+  changes or removes. The checks at Save pass over them: the server judges
+  them. A playback policy keeps such settings too: its page and its form name
+  them, and **Config** shows and changes them.
 - Passwords set in the users panel are hashed in the browser (PBKDF2-SHA-256,
   600000 iterations). Only the hash goes into the config.
 

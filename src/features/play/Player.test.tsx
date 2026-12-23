@@ -754,6 +754,8 @@ describe('Player', () => {
     };
     at(36, 0, 'loadedmetadata');
     at(36, 30, 'timeupdate');
+    // Nearer the edge later: the delay is no longer measured, or it would shrink to 1 s.
+    at(60, 59, 'timeupdate');
     at(100, 50, 'timeupdate');
     fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
     expect(video.currentTime).toBe(94);
