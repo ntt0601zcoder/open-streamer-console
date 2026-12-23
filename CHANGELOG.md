@@ -5,6 +5,8 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## v2.0.1 (2026-12-23)
+
 A new look, a player that is always there, a full stream editor, and all that
 Open Streamer v2.0.1 adds. An entry marked (v2.0.1) needs a server of that
 version. With a v2.0.0 server the console works as well and leaves those out.
