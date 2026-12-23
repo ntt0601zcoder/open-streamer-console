@@ -31,6 +31,14 @@ export const SRC_RULES = [
   { key: 'eval', re: /\beval\s*\(/, msg: 'eval( is never used' },
   { key: 'Function', re: /\bnew\s+Function\s*\(/, msg: 'new Function( is never used' },
   { key: 'console', re: /\bconsole(\??\.[A-Za-z_$]|\s*\[)/, msg: 'our code never logs (console)' },
+  // Tabler is CSS only (R-CN14 as amended 2026-12-14): its JS, Bootstrap's and Popper's stay out.
+  {
+    key: 'tabler',
+    re: /['"]@tabler\/(?!core\/dist\/css\/tabler\.min\.css['"])/,
+    msg: 'only @tabler/core/dist/css/tabler.min.css is imported: no Tabler JS, no icon package',
+  },
+  { key: 'popperjs', re: /['"]@popperjs\//, msg: '@popperjs/core is never imported' },
+  { key: 'bootstrap', re: /['"]bootstrap(\/[^'"]*)?['"]/, msg: 'Bootstrap JS is never imported' },
 ];
 
 export const E2E_RULES = [

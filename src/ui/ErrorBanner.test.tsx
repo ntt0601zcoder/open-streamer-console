@@ -21,6 +21,14 @@ describe('ErrorBanner', () => {
     expect(alert).not.toHaveTextContent('abc');
   });
 
+  it('an alert-danger that keeps the banner hook', () => {
+    renderUi(<ErrorBanner error="Can't reach the server." />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveClass('alert', 'alert-danger', 'banner');
+    expect(alert).toHaveAttribute('data-tone', 'error');
+    expect(alert.querySelector('.alert-icon')).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('a 403 says what the role cannot do (R-CN7)', async () => {
     await signInAs('viewer');
     renderUi(<ErrorBanner error={new ApiError(403, 'forbidden', 'forbidden')} />);

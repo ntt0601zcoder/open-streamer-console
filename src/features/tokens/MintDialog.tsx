@@ -7,6 +7,7 @@ import { Dialog } from '../../ui/Dialog';
 import { Field } from '../../ui/Field';
 import { formatDateTime } from '../../ui/format';
 import { Icon } from '../../ui/icons';
+import { TableScroll } from '../../ui/TableScroll';
 import { ALL_OUTPUTS, KIND_LABEL, mediaHost, playUrls, publishUrls } from '../play/urls';
 import { checkMint, MAX_TTL_SEC, type MintAction, mintErrorText, mintToken, TEXT } from './mint';
 import './mint.css';
@@ -370,7 +371,7 @@ export function UrlTable({
   copy?: boolean;
 }) {
   return (
-    <div className="table-wrap url-table">
+    <TableScroll label={caption} className="table-wrap url-table">
       <table className="table">
         <caption className="table-caption">{caption}</caption>
         <thead>
@@ -401,6 +402,6 @@ export function UrlTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }

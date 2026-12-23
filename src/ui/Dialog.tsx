@@ -1,5 +1,4 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
-import { Icon } from './icons';
+import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -9,7 +8,8 @@ const FOCUSABLE =
  * showModal gives the focus trap, the backdrop and Esc (the cancel
  * event). The content exists only while open, so closing a dialog clears
  * whatever it held (R-CN9). On close, focus returns to the element that
- * had it when the dialog opened (R-CN16).
+ * had it when the dialog opened (R-CN16), or to main#content when that
+ * element is no longer in the document.
  */
 export function Dialog(p: {
   open: boolean;
@@ -18,6 +18,8 @@ export function Dialog(p: {
   children: ReactNode;
   /** The actions row, under the content. */
   footer?: ReactNode;
+  /** xl: a wide dialog, for a side-by-side comparison. */
+  size?: 'xl';
 }) {
   if (!p.open) return null;
   return <OpenDialog {...p} />;
@@ -28,11 +30,13 @@ function OpenDialog({
   title,
   children,
   footer,
+  size,
 }: {
   onClose(): void;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  size?: 'xl';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -50,18 +54,9 @@ function OpenDialog({
     // The first field or action of the content, unless one asks for focus.
     const first =
       d.querySelector<HTMLElement>('[data-autofocus]') ??
-      d.querySelector<HTMLElement>(`.dialog-body :is(${FOCUSABLE})`) ??
+      d.querySelector<HTMLElement>(`.modal-body :is(${FOCUSABLE})`) ??
       d.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
-    return () => {
-      if (native.current && d.open) d.close();
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    const d = ref.current;
-    if (d === null) return;
     // Esc fires cancel: the parent decides, so the dialog stays in step with its open prop.
     const onCancel = (e: Event) => {
       e.preventDefault();
@@ -76,15 +71,21 @@ function OpenDialog({
     d.addEventListener('cancel', onCancel);
     d.addEventListener('close', onNativeClose);
     return () => {
+      // Before our own close(): its close event would tell the parent to close whatever
+      // dialog has taken this one's place.
       d.removeEventListener('cancel', onCancel);
       d.removeEventListener('close', onNativeClose);
+      if (native.current && d.open) d.close();
+      // The opener can be gone (a menu that closed with its item): then the page's main, not <body>.
+      if (opener?.isConnected) opener.focus();
+      else document.getElementById('content')?.focus();
     };
   }, []);
 
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={size === 'xl' ? 'os-dialog os-dialog--xl' : 'os-dialog'}
       aria-labelledby={titleId}
       aria-modal="true"
       onKeyDown={(e) => {
@@ -95,16 +96,17 @@ function OpenDialog({
         }
       }}
     >
-      <div className="dialog-head">
-        <h2 id={titleId} className="dialog-title">
-          {title}
-        </h2>
-        <button type="button" className="btn btn--quiet btn--icon" aria-label="Close" onClick={() => close.current()}>
-          <Icon name="close" />
-        </button>
+      {/* Tabler's modal classes go on wrappers, never on the <dialog>: .modal-content is display:flex, which would show a closed one. */}
+      <div className="modal-content">
+        <div className="modal-header">
+          <h2 id={titleId} className="modal-title">
+            {title}
+          </h2>
+          <button type="button" className="btn-close" aria-label="Close" onClick={() => close.current()} />
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer !== undefined && <div className="modal-footer">{footer}</div>}
       </div>
-      <div className="dialog-body">{children}</div>
-      {footer !== undefined && <div className="dialog-foot">{footer}</div>}
     </dialog>
   );
 }

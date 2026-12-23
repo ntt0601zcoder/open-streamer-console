@@ -1,0 +1,1013 @@
+/* The stream editor page (Task 8b): a section nav beside the sections, one
+   card per section, the error summary above them, the review step in their
+   place, and one sticky save bar. Built on Tabler's cards, list-group,
+   form-switch and alerts; colours are Tabler's variables and the console's
+   AA tones (theme.css), so both themes follow data-bs-theme (R-CN16). */
+
+.sd-editor > * {
+  min-width: 0;
+}
+
+.editor-intro {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+/* ---- The layout: the nav sticks beside the sections from lg; below lg it wraps above them. ---- */
+
+.editor-layout > * {
+  min-width: 0;
+}
+
+/* At most 90rem wide: on a 2560 px screen a URL field across the whole
+   column would be 1800 px of mostly empty box. */
+.editor-column {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  max-width: 90rem;
+}
+
+.editor-nav .list-group {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 0.25rem;
+  /* Tabler's transparent list pulls itself out by the card's padding; here it sits inside its own. */
+  margin: 0;
+}
+
+.editor-nav .list-group-item {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.375rem;
+  width: auto;
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.75rem;
+  text-align: start;
+  border-radius: var(--tblr-border-radius);
+}
+
+.editor-nav .list-group-item:disabled {
+  color: var(--tblr-secondary-color);
+  background: transparent;
+}
+
+.editor-nav-title {
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.editor-nav-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: var(--tblr-font-weight-medium);
+  border: var(--tblr-border-width) solid currentcolor;
+}
+
+/* The badges' text in the console's AA tones (Tabler's -lt tints are under 4.5:1). */
+.editor-nav-badge--edited {
+  color: var(--tblr-link-color);
+  background: color-mix(in oklab, var(--tblr-primary) 8%, var(--tblr-bg-surface));
+}
+
+.editor-nav-badge--error {
+  color: var(--os-tally);
+  background: color-mix(in oklab, var(--os-tally) 8%, var(--tblr-bg-surface));
+}
+
+@media (min-width: 992px) {
+  /* A card beside the sections, as Tabler's settings pages lay out their menu. */
+  .editor-nav {
+    position: sticky;
+    top: 1rem;
+    padding: 0.5rem;
+    background: var(--tblr-bg-surface);
+    border: var(--tblr-border-width) solid var(--tblr-border-color);
+    border-radius: var(--tblr-border-radius-lg);
+    box-shadow: var(--tblr-shadow-card);
+  }
+
+  .editor-nav .list-group {
+    flex-flow: column nowrap;
+    gap: 0;
+  }
+
+  /* Two badges beside a long title leave it no room: they go to a line of their own. */
+  .editor-nav .list-group-item {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+}
+
+/* ---- The note on settings the form does not know: its button goes under the text where both don't fit. ---- */
+
+.editor-unknown {
+  flex-wrap: wrap;
+}
+
+.editor-unknown .banner-body {
+  flex-basis: 14rem;
+}
+
+/* ---- One card per section. ---- */
+
+.editor-card,
+.editor-card .card-title {
+  scroll-margin-top: 4.5rem;
+}
+
+.editor-card .card-header {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+
+.editor-card .card-title:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: 2px;
+}
+
+.editor-card > .card-body {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Fields: label over control; numbers and tags are short, URLs take the row. */
+.editor-fields {
+  display: grid;
+  gap: 1rem;
+}
+
+/* A text box that grows with its lines (field-sizing) keeps to its column. */
+.editor-fields > .field {
+  min-width: 0;
+}
+
+.editor-fields .input {
+  max-width: 48ch;
+}
+
+.editor-url .input,
+.input.editor-url {
+  max-width: none;
+}
+
+.editor-num .input,
+.input.editor-num {
+  max-width: 12ch;
+}
+
+/* A number with its unit after it. */
+.input-unit {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.editor-short .input,
+.input.editor-short {
+  max-width: 20ch;
+}
+
+/* Switches in two columns where there is room; each with its hint under the label. */
+.editor-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem 1.5rem;
+}
+
+.editor-switch {
+  margin: 0;
+}
+
+.editor-switch .form-check-label {
+  font-weight: var(--tblr-font-weight-medium);
+}
+
+.editor-switch .field-hint,
+.editor-switch .field-error {
+  margin-top: 0.125rem;
+}
+
+.editor-switch .form-check-input[aria-invalid="true"] {
+  border-color: var(--os-tally);
+  box-shadow: 0 0 0 1px var(--os-tally);
+}
+
+/* A note that is a warning, not an error: the AA standby tone, with its icon. */
+.editor-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  color: var(--os-standby);
+  font-size: 0.875rem;
+}
+
+.editor-warn .icon {
+  flex: none;
+  margin-top: 0.125rem;
+}
+
+.editor-warn a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* ---- Inputs: an ordered list of rows, each a quiet panel. ---- */
+
+.editor-rows {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editor-row {
+  display: grid;
+  max-width: none;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.editor-row:has([aria-invalid="true"]) {
+  border-inline-start: 3px solid var(--os-tally);
+}
+
+.editor-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.editor-row-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-bold);
+}
+
+.editor-row-head .btn-list,
+.editor-row-head > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.editor-row-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  align-items: start;
+  gap: 0.75rem 1rem;
+}
+
+.editor-row-body > :first-child {
+  min-width: 0;
+}
+
+@media (max-width: 575.98px) {
+  .editor-row-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- An input's advanced options: a disclosure across the row, its facts beside the title. ---- */
+
+.editor-adv {
+  grid-column: 1 / -1;
+  min-width: 0;
+  background: var(--tblr-bg-surface);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.editor-adv > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-medium);
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
+}
+
+.editor-adv > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The chevron turns as the options open: what changed is the arrow, not the layout. */
+.editor-adv > summary::before {
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-inline: 0.125rem 0.25rem;
+  content: "";
+  border-block-end: 2px solid currentcolor;
+  border-inline-end: 2px solid currentcolor;
+  transform: rotate(-45deg);
+  transition: transform var(--fade) ease;
+}
+
+.editor-adv[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.editor-adv[open] > summary {
+  border-block-end: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.editor-adv > summary:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: 2px;
+}
+
+.editor-adv-facts {
+  color: var(--tblr-secondary-color);
+  font-weight: var(--tblr-font-weight-normal);
+}
+
+.editor-adv-body {
+  display: grid;
+  gap: 1rem;
+  padding: 0.75rem 0.75rem 1rem;
+}
+
+.editor-adv-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  align-items: start;
+  gap: 0.75rem 1rem;
+}
+
+/* ---- Headers: name and value side by side, one column heading over the rows. ---- */
+
+.editor-headers {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.editor-sub-title {
+  float: none;
+  width: auto;
+  margin: 0 0 0.25rem;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-bold);
+}
+
+.editor-header-rows {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+}
+
+.editor-header-cols,
+.editor-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr) 2.25rem;
+  align-items: start;
+  gap: 0.5rem 0.75rem;
+}
+
+.editor-header-row {
+  min-width: 0;
+}
+
+.editor-header-cols {
+  color: var(--tblr-secondary-color);
+  font-size: 0.75rem;
+  font-weight: var(--tblr-font-weight-medium);
+}
+
+.editor-header-row .field {
+  min-width: 0;
+  margin: 0;
+}
+
+.editor-header-row .secret {
+  max-width: none;
+}
+
+.editor-header-row .input {
+  max-width: none;
+}
+
+.editor-header-remove {
+  margin-top: 0.125rem;
+}
+
+/* The column headings name the fields on a wide row; each field keeps its own label for assistive tech. */
+@media (min-width: 576px) {
+  .editor-header-row .field-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+/* Narrow: each row stacks, labelled, with Remove beside its name. */
+@media (max-width: 575.98px) {
+  .editor-header-cols {
+    display: none;
+  }
+
+  .editor-header-row {
+    grid-template-columns: minmax(0, 1fr) 2.25rem;
+    padding-block-end: 0.5rem;
+    border-block-end: var(--tblr-border-width) solid var(--tblr-border-color);
+  }
+
+  .editor-header-row > .field:nth-of-type(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .editor-header-remove {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 1.5rem;
+  }
+}
+
+/* ---- Push destinations: each row's live state under its URL. ---- */
+
+.editor-live {
+  color: var(--tblr-secondary-color);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---- The texts for people (General): several lines, and the tags as they are saved. ---- */
+
+.editor-fields .input.editor-text {
+  display: block;
+  width: 100%;
+  max-width: 44rem;
+}
+
+.editor-fields textarea.editor-text {
+  min-height: 6rem;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.editor-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.5rem 0 0;
+}
+
+.editor-tags > .badge {
+  max-width: 100%;
+  color: var(--tblr-body-color);
+  background: var(--tblr-bg-surface-secondary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The renditions a recording takes, each a target of at least 24 px. */
+.editor-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  min-width: 0;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  border: 0;
+}
+
+.editor-picks .form-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: var(--target);
+  /* The gap stands in for Tabler's indent, which would narrow the text by as much and break a short label. */
+  padding-left: 0;
+}
+
+/* A label may be 63 characters with nowhere to break. */
+.editor-picks .form-check-input {
+  flex: none;
+  margin-left: 0;
+}
+
+.editor-picks .form-check-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Short number fields side by side (DVR, Thumbnail). */
+.editor-fields--pair,
+.editor-fields--trio {
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  align-items: start;
+}
+
+/* ---- Where a unit comes from, at the head of its card. ---- */
+
+.unit-heads {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.unit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.unit-head .field-hint {
+  flex: 1 1 18rem;
+}
+
+.after-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--tblr-secondary-color);
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) dashed var(--tblr-link-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.after-save p {
+  margin: 0;
+}
+
+/* ---- The Tracks radiogroup with its error under it. ---- */
+
+.segmented-field {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+.segmented-field .nav-segmented[aria-invalid="true"] {
+  box-shadow: 0 0 0 1px var(--os-tally);
+}
+
+/* ---- The error summary, above the sections. ---- */
+
+/* As the console's banners: the text in ink, the tone on the edge and a light tint. */
+.editor-summary,
+.editor-alert {
+  --tblr-alert-color: var(--tblr-body-color);
+  margin: 0;
+  color: var(--tblr-body-color);
+  background-color: color-mix(in oklab, var(--os-tally) 10%, var(--tblr-bg-surface));
+  border: var(--tblr-border-width) solid color-mix(in oklab, var(--os-tally) 35%, var(--tblr-bg-surface));
+  border-inline-start: 4px solid var(--os-tally);
+}
+
+.editor-summary .alert-heading {
+  color: var(--tblr-body-color);
+}
+
+.editor-summary:focus-visible {
+  outline: var(--focus-width) solid var(--tblr-primary);
+  outline-offset: 2px;
+}
+
+.editor-summary h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.editor-summary ul {
+  display: grid;
+  overflow-wrap: anywhere;
+  gap: 0.25rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.editor-summary .btn-link {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: underline;
+  vertical-align: baseline;
+  border: 0;
+  /* Tabler's .btn keeps one line; a summary line holds a label and a message, and may hold a URL. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ---- The save bar: a card kept at the bottom of the viewport. ---- */
+
+.editor-savebar {
+  bottom: 0;
+  z-index: 2;
+  margin: 0;
+  /* Opaque, so the page scrolling under it does not show through. */
+  background: var(--tblr-bg-surface);
+  box-shadow: 0 -0.25rem 0.75rem rgb(0 0 0 / 0.08);
+}
+
+.editor-savebar > .card-body {
+  display: grid;
+  gap: 0.75rem;
+  padding-block: 0.75rem;
+}
+
+:root:has(.editor-savebar) {
+  scroll-padding-bottom: calc(var(--editor-savebar-h, 0px) + 1rem);
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.editor-notice {
+  margin: 0;
+  color: var(--tblr-secondary-color);
+  font-size: 0.875rem;
+}
+
+.editor-notice:empty {
+  display: none;
+}
+
+.editor-note {
+  margin: 0;
+}
+
+.editor-alert {
+  margin: 0;
+}
+
+/* ---- Advanced (JSON). ---- */
+
+.editor-json {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.editor-json > * {
+  min-width: 0;
+}
+
+/* ---- The review step, in place of the sections. ---- */
+
+.editor-review > .card-body {
+  display: grid;
+  /* One track no wider than the card: the diff's long lines scroll inside it, not the page. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.editor-review-lede {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+.editor-review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+@media (min-width: 1100px) {
+  .editor-review-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.editor-review-block {
+  display: grid;
+  /* As the card body: one track no wider than the block, so the diff scrolls inside it. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.editor-review-block > h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+/*
+ * A change line can hold a long unbroken value (a URL, a key): it wraps
+ * anywhere rather than widening the page or running into the next column.
+ * The diff keeps its own lines and scrolls inside its card.
+ */
+.editor-review-block li,
+.editor-review-block p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.editor-review-block ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.editor-review-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.editor-review-sec {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: var(--tblr-font-weight-bold);
+}
+
+.editor-inherit {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  padding-block: 0.5rem;
+  border-top: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.editor-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* A section's links to other pages, side by side; a long code wraps. */
+.editor-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+/* Each is a target of at least 24 px (WCAG 2.5.8). */
+.editor-links > a {
+  min-width: 0;
+  min-height: 1.5rem;
+  padding-block: 0.125rem;
+}
+
+/* Links inside running text are underlined, not told apart by colour alone. */
+.sd-editor .field-hint a,
+.sd-editor p a:not(.btn) {
+  text-decoration: underline;
+}
+
+/* ---- Transcoder (Task 8d): the ladder's rungs, then the audio, each a block of the card. ---- */
+
+.editor-sub {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.editor-sub + .editor-sub {
+  padding-top: 1rem;
+  border-top: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+h3.editor-sub-title {
+  font-size: 0.9375rem;
+}
+
+/* An error of the server's check on the whole unit, at the top of its card: an icon and the words. */
+.editor-card-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.editor-card-alert .icon {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--os-tally);
+}
+
+/* A rung is an input-like row: its actions in its head, its fields behind a one-line summary. */
+.rung .rung-details {
+  grid-column: auto;
+}
+
+/* A long one wraps beside its chevron, not under it. */
+.rung-summary {
+  flex: 1 1 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.rung-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: start;
+  gap: 0.75rem 1rem;
+}
+
+.rung-grid--size {
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+}
+
+/* The width and the height side by side, with the hint they share under both. */
+.rung-size {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 0.75rem;
+  align-items: start;
+}
+
+.rung-size > .field-hint {
+  grid-column: 1 / -1;
+}
+
+.rung-grid .input,
+.rung-grid .form-select {
+  max-width: none;
+}
+
+.form-select.editor-select {
+  max-width: 24rem;
+}
+
+/* ---- Watermark: the image beside its preview; the position as a small picture of the frame. ---- */
+
+.wm-image {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem 1.5rem;
+}
+
+.wm-image-pick {
+  flex: 0 1 24rem;
+  min-width: 0;
+}
+
+/* A checkerboard behind the asset, in the body colour's tint, so a white or a black logo shows in either theme. */
+.asset-preview {
+  --asset-check: color-mix(in oklab, var(--tblr-body-color) 16%, var(--tblr-bg-surface));
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--asset-preview-size, 96px);
+  height: var(--asset-preview-size, 96px);
+  overflow: hidden;
+  background: repeating-conic-gradient(var(--asset-check) 0 25%, var(--tblr-bg-surface) 0 50%) 0 0 / 16px 16px;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+}
+
+.asset-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.asset-preview[data-state="missing"],
+.asset-preview[data-state="error"] {
+  background: var(--tblr-bg-surface-tertiary);
+  border-style: dashed;
+}
+
+.asset-preview-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  color: var(--tblr-secondary-color);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.wm-shared {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem 2rem;
+}
+
+.wm-shared > .editor-fields {
+  flex: 1 1 12rem;
+}
+
+.wm-position {
+  flex: 0 1 24rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wm-position > legend {
+  float: none;
+  width: auto;
+  margin-bottom: 0.375rem;
+  padding: 0;
+}
+
+/* The frame: a 16:9 screen with each choice where the watermark would sit. */
+.wm-frame {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  aspect-ratio: 16 / 9;
+  padding: 0.5rem;
+  background: var(--tblr-bg-surface-tertiary);
+  border: 2px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius-lg);
+}
+
+.wm-pos {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  margin: 0;
+  padding: 0.125rem 0.5rem 0.125rem 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  border: var(--tblr-border-width) solid transparent;
+  border-radius: var(--tblr-border-radius);
+  cursor: pointer;
+}
+
+.wm-pos .form-check-input {
+  float: none;
+  flex: none;
+  margin: 0;
+}
+
+.wm-pos:has(:checked) {
+  background: color-mix(in oklab, var(--tblr-primary) 10%, var(--tblr-bg-surface));
+  border-color: color-mix(in oklab, var(--tblr-primary) 45%, var(--tblr-bg-surface));
+  font-weight: var(--tblr-font-weight-medium);
+}
+
+.wm-pos--tl {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: start;
+}
+
+.wm-pos--tr {
+  grid-area: 1 / 3;
+  align-self: start;
+  justify-self: end;
+}
+
+.wm-pos--c {
+  grid-area: 2 / 2;
+  align-self: center;
+  justify-self: center;
+}
+
+.wm-pos--bl {
+  grid-area: 3 / 1;
+  align-self: end;
+  justify-self: start;
+}
+
+.wm-pos--br {
+  grid-area: 3 / 3;
+  align-self: end;
+  justify-self: end;
+}
+
+.wm-position[data-invalid] .wm-frame {
+  border-color: var(--os-tally);
+}

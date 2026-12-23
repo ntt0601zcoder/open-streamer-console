@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from '../../api/session';
@@ -57,7 +57,7 @@ describe('AssetTable', () => {
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((h) => h.textContent);
-    expect(headers).toEqual(['Name', 'Kind', 'Type', 'Size', 'Modified', 'Used by', 'Actions']);
+    expect(headers).toEqual(['Preview', 'Name', 'Kind', 'Type', 'Size', 'Modified', 'Used by', 'Actions']);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
     const logo = within(rows[0] as HTMLElement);
@@ -316,6 +316,119 @@ describe('AssetTable', () => {
     renderUi(<Assets />);
     expect(await screen.findByText(/No assets yet\. Upload a watermark image or a font/)).toBeInTheDocument();
     expect(screen.getByText('0 assets')).toBeInTheDocument();
+  });
+});
+
+/** An IntersectionObserver whose entries the test calls in. */
+function observers() {
+  const all: { cb: IntersectionObserverCallback; els: Element[] }[] = [];
+  class IO {
+    cb: IntersectionObserverCallback;
+    els: Element[] = [];
+    constructor(cb: IntersectionObserverCallback) {
+      this.cb = cb;
+      all.push(this);
+    }
+    observe(el: Element) {
+      this.els.push(el);
+    }
+    unobserve() {}
+    disconnect() {
+      this.els = [];
+    }
+    takeRecords() {
+      return [];
+    }
+  }
+  vi.stubGlobal('IntersectionObserver', IO);
+  return {
+    /** Puts every observed element on screen. */
+    show() {
+      for (const o of all)
+        o.cb(
+          o.els.map((target) => ({ target, isIntersecting: true }) as IntersectionObserverEntry),
+          o as unknown as IntersectionObserver,
+        );
+    },
+  };
+}
+
+describe('Assets on Tabler', () => {
+  it('a Library page header; the table in a flush card with Upload in its header', async () => {
+    await signInAs('editor');
+    serve();
+    renderUi(<Assets />);
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Assets' });
+    expect(h1.closest('.page-header')?.querySelector('.page-pretitle')).toHaveTextContent('Library');
+    const table = await screen.findByRole('table', { name: 'Assets' });
+    const card = table.closest('.card') as HTMLElement;
+    expect(table.closest('.card-body')).toBeNull();
+    const header = card.querySelector(':scope > .card-header') as HTMLElement;
+    expect(within(header).getByRole('button', { name: 'Upload an asset' })).toBeInTheDocument();
+    expect(within(header).getByText('2 assets')).toBeInTheDocument();
+  });
+
+  it('an image shows a 48 px preview, read only once on screen and revoked on unmount; a font none', async () => {
+    await signInAs('viewer');
+    const io = observers();
+    let n = 0;
+    const create = vi.fn(() => `blob:asset-${++n}`);
+    const revoke = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: create });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revoke });
+    const { calls } = mockFetch((url) => {
+      if (url.endsWith('/api/v1/assets')) return json(200, { assets: [LOGO, FONT] });
+      if (url.endsWith('/api/v1/assets/logo.png'))
+        return new Response(new Blob(['png'], { type: 'image/png' }), { headers: { 'Content-Type': 'image/png' } });
+      return json(404, { error: { code: 'not_found', message: 'no' } });
+    });
+    const r = renderUi(<Assets />);
+    const table = await screen.findByRole('table', { name: 'Assets' });
+    const [logo, font] = within(table).getAllByRole('row').slice(1) as HTMLElement[];
+    const preview = (logo as HTMLElement).querySelector('.asset-preview') as HTMLElement;
+    expect(preview.style.getPropertyValue('--asset-preview-size')).toBe('48px');
+    // Off screen: nothing read.
+    const reads = () => calls.filter((c) => c.url.endsWith('/api/v1/assets/logo.png')).length;
+    expect(reads()).toBe(0);
+    act(() => io.show());
+    await waitFor(() => expect(preview.querySelector('img')).toHaveAttribute('src', 'blob:asset-1'));
+    expect(reads()).toBe(1);
+    // A font is drawn as an icon, never read.
+    expect((font as HTMLElement).querySelector('.asset-preview img')).toBeNull();
+    expect(calls.some((c) => c.url.endsWith('/api/v1/assets/title.ttf'))).toBe(false);
+    r.unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:asset-1');
+  });
+
+  it("each name has a Copy button: a watermark's image or font field takes the name", async () => {
+    await signInAs('viewer');
+    serve();
+    renderUi(<Assets />);
+    const table = await screen.findByRole('table', { name: 'Assets' });
+    expect(within(table).getByRole('button', { name: 'Copy logo.png' })).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Copy title.ttf' })).toBeInTheDocument();
+  });
+
+  it('the upload dialog previews a chosen image', async () => {
+    await signInAs('editor');
+    serve();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:local' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} });
+    const user = userEvent.setup();
+    renderUi(<Assets />);
+    await user.click(await screen.findByRole('button', { name: 'Upload an asset' }));
+    const dialog = screen.getByRole('dialog', { name: 'Upload an asset' });
+    await user.upload(within(dialog).getByLabelText('File'), new File(['p'], 'Logo.png', { type: 'image/png' }));
+    expect(dialog.querySelector('.upload-chosen img')).toHaveAttribute('src', 'blob:local');
+  });
+
+  it('while the first read runs, five placeholder rows stand in, busy', async () => {
+    await signInAs('viewer');
+    mockFetch(() => new Promise<Response>(() => {}));
+    renderUi(<Assets />);
+    expect(await screen.findByText('Reading the assets…')).toHaveClass('visually-hidden');
+    expect(document.querySelectorAll('tr.table-ghost')).toHaveLength(5);
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 });
 

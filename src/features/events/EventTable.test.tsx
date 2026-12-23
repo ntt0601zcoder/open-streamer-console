@@ -111,6 +111,34 @@ describe('EventTable', () => {
         E(1, 'input.switched', { from: -1, to: 1, url: 'udp://x:1' }),
         'Switched to input 1 (the active input was removed)',
       ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'manual' }),
+        'Switched from input 0 to input 1 by hand: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'failover' }),
+        'Switched from input 0 to input 1 after a failure: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 1, to: 0, url: 'udp://x:1', reason: 'failback' }),
+        'Switched from input 1 to input 0 back to a preferred input: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'edit' }),
+        'Switched from input 0 to input 1 after an edit: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: 0, to: 1, url: 'udp://x:1', reason: 'unknown-later' }),
+        'Switched from input 0 to input 1: udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { from: -1, to: 1, url: 'udp://x:1', reason: 'edit' }),
+        'Switched to input 1 (the active input was removed): udp://x:1',
+      ],
+      [
+        E(1, 'input.switched', { to: 1, url: 'udp://x:1', reason: 'manual' }),
+        'Switched to input 1 (the active input was removed): udp://x:1',
+      ],
       [E(1, 'transcoder.started', { child: 'thumbnailer', pid: 9, spawns: 3 }), 'Thumbnailer started again (start 3)'],
       [E(1, 'transcoder.exited', { child: 'transcoder', pid: 9, error: 'signal' }), 'Transcoder exited: signal'],
       [
@@ -130,9 +158,65 @@ describe('EventTable', () => {
         }),
         'Play hls from 10.0.0.9 ended: idle, 1 min, 2.0 KiB',
       ],
+      [
+        E(1, 'session.started', { direction: 'play', output: 'hls', remote: '10.0.0.9', country: 'VN' }),
+        'Play hls from 10.0.0.9 (Vietnam)',
+      ],
+      [
+        E(1, 'session.ended', {
+          direction: 'publish',
+          output: 'rtmp',
+          remote: '10.0.0.9:5000',
+          country: 'DE',
+          reason: 'listener_closed',
+        }),
+        'Publish rtmp from 10.0.0.9:5000 (Germany) ended: its listener was closed or changed',
+      ],
+      [E(1, 'stream.restarted', { reason: 'operator' }), 'Restarted by hand'],
+      [E(1, 'stream.restarted', { reason: 'moon_phase' }), 'Restarted: moon_phase'],
       [E(1, 'future.thing'), ''],
     ];
     for (const [e, want] of cases) expect(summaryOf(e)).toContain(want);
+  });
+
+  it('session.refused says why', () => {
+    const refused = (o: object) =>
+      summaryOf(
+        E(1, 'session.refused', {
+          served: 'cam1',
+          output: 'hls',
+          remote: '192.0.2.4',
+          timeshift: false,
+          reason: 'country_not_allowed',
+          policy: 'geo-vn',
+          ...o,
+        }),
+      );
+    expect(refused({})).toBe('Refused hls play of cam1 from 192.0.2.4: country not allowed (policy geo-vn)');
+    expect(refused({ timeshift: true })).toBe(
+      'Refused hls play of cam1 from 192.0.2.4: country not allowed (policy geo-vn) (DVR)',
+    );
+    // The server leaves timeshift out when it is false.
+    expect(refused({ timeshift: undefined })).not.toContain('DVR');
+    expect(refused({ reason: 'held', policy: '' })).toBe(
+      'Refused hls play of cam1 from 192.0.2.4: kicked a moment ago',
+    );
+    // A player limit, and where the viewer is.
+    expect(refused({ reason: 'address_limit', policy: '', country: 'VN' })).toBe(
+      'Refused hls play of cam1 from 192.0.2.4 (Vietnam): too many players from its address',
+    );
+    expect(refused({ reason: 'stream_limit', policy: '' })).toContain('too many players on the stream');
+    expect(refused({ reason: 'server_limit', policy: '' })).toContain('too many players on the server');
+    // A reason of a newer server shows as the server names it.
+    expect(refused({ reason: 'moon_phase', policy: '' })).toBe('Refused hls play of cam1 from 192.0.2.4: moon_phase');
+    // A URL's credentials in what the server names are never shown.
+    for (const k of ['served', 'policy', 'output', 'remote', 'country']) {
+      const line = refused({ [k]: 'rtmp://u:secret@h/x' });
+      expect(line, k).toMatch(/^Refused /);
+      expect(line, k).not.toContain('secret');
+    }
+    // Its family is the opt-in one.
+    expect(familiesOf(['*']).has('session')).toBe(false);
   });
 
   it('pause and resume', async () => {
@@ -179,6 +263,40 @@ describe('EventTable', () => {
     // The two directions agree.
     expect(filterOf(familiesOf(['*']))).toEqual(['*']);
     expect([...familiesOf(['stream.*', 'session.*'])]).toEqual(['stream', 'session']);
+  });
+
+  it('family filters stay checkboxes', async () => {
+    const user = userEvent.setup();
+    const seen: string[][] = [];
+    renderUi(<Fed initial={[]} onFilter={(f) => seen.push(f)} />);
+    const group = screen.getByRole('group', { name: 'Show' });
+    // Tabler's select group, pills that are checkboxes underneath.
+    expect(group.querySelector('.form-selectgroup.form-selectgroup-pills')).not.toBeNull();
+    for (const f of FAMILIES) {
+      const box = within(group).getByRole('checkbox', { name: f.label });
+      expect(box).toHaveClass('form-selectgroup-input');
+      expect(box.closest('label')).toHaveClass('form-selectgroup-item');
+    }
+    // The opt-in hint describes the box without changing its name.
+    expect(within(group).getByRole('checkbox', { name: 'Sessions' })).toHaveAccessibleDescription(
+      'every play and publish',
+    );
+    // A box is ticked from the keyboard, too.
+    within(group).getByRole('checkbox', { name: 'Sessions' }).focus();
+    await user.keyboard(' ');
+    expect(seen.at(-1)).toEqual(['*', 'session.*']);
+  });
+
+  it('the table is dense, in a flush card with the filters and Pause in its header', () => {
+    renderUi(<Fed initial={[E(1, 'stream.started', {}, 'cam1')]} />);
+    const table = screen.getByRole('table', { name: 'Events, newest first' });
+    expect(table).toHaveClass('table-sm', 'card-table');
+    const card = table.closest('.card') as HTMLElement;
+    expect(table.closest('.card-body')).toBeNull();
+    const header = card.querySelector(':scope > .card-header') as HTMLElement;
+    expect(within(header).getByRole('group', { name: 'Show' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(within(header).getByText('1 event shown')).toBeInTheDocument();
   });
 
   it('not aria-live; a polite count', async () => {
@@ -236,6 +354,9 @@ describe('Events page', () => {
     const { unmount } = renderUi(<Events />);
     expect(await screen.findByText('Live: new events appear at the top.')).toBeInTheDocument();
     expect(screen.queryByText(PER_TAB_NOTE)).toBeNull();
+    // Tabler's page header: the Live group as the pretitle, the h1 as before.
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Events' });
+    expect(h1.closest('.page-header')?.querySelector('.page-pretitle')).toHaveTextContent('Live');
     unmount();
     await settle();
   });

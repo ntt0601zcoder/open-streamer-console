@@ -9,7 +9,7 @@ import { loadEnvFile } from './e2e/envfile';
  * - npm run e2e:local starts the harness itself and passes the file as
  *   OSC_E2E_ENV_FILE;
  * - with OSC_E2E_MODE=standalone and no OSC_E2E_SERVER_URL (CI's e2e
- *   job), globalSetup starts the harness;
+ *   jobs), globalSetup starts the harness;
  * - otherwise (the server's console smoke test, Task 21) the variables are
  *   already set.
  *
@@ -39,7 +39,8 @@ export default defineConfig({
   retries: 0,
   timeout: 90_000,
   expect: { timeout: 10_000 },
-  reporter: [['list']],
+  // CI's e2e-ladder job: a skipped test fails the run.
+  reporter: process.env.OSC_E2E_NO_SKIP === '1' ? [['list'], ['./e2e/no-skip-reporter.ts']] : [['list']],
   globalSetup: './e2e/global-setup.ts',
   use: {
     trace: 'off',
@@ -71,6 +72,17 @@ export default defineConfig({
       name: 'a11y-dark',
       testMatch: /a11y\.spec\.ts$/,
       use: { ...chromium, colorScheme: 'dark' },
+    },
+    // The axe scan at a phone's and a tablet's width (2026-12-17), one theme each.
+    {
+      name: 'a11y-phone',
+      testMatch: /a11y\.spec\.ts$/,
+      use: { ...chromium, colorScheme: 'light', viewport: { width: 375, height: 812 } },
+    },
+    {
+      name: 'a11y-tablet',
+      testMatch: /a11y\.spec\.ts$/,
+      use: { ...chromium, colorScheme: 'dark', viewport: { width: 768, height: 1024 } },
     },
     {
       name: 'webkit',

@@ -3,6 +3,10 @@
 // 127.0.0.1:0, then writes the env contract the specs read as JSON.
 //
 //	harness -server-bin BIN -osconsole-bin BIN -fixtures DIR -out FILE
+//	        [-v201 [-transcoder-bin BIN]]
+//
+// -v201 adds the fixtures of a v2.0.1 server (options); an older one
+// refuses their keys. -transcoder-bin adds the streams with a ladder.
 //
 // In order, it:
 //
@@ -12,7 +16,8 @@
 //  2. writes a server config (mode 0600) into a temporary directory: every
 //     listener on 127.0.0.1:0, four users hashed with PBKDF2-SHA-256 at
 //     600000 iterations from random passwords, a random token secret, a VOD
-//     mount holding a copy of h264_aac.mp4, the DVR and assets directories,
+//     mount holding a copy of h264_aac.mp4 (and of h264_aac_loop.ts with
+//     -v201), the DVR and assets directories,
 //     server.api.cors.origins for A and C, templates prot and cfg, and every
 //     stream of the env contract;
 //  3. starts openstreamer and reads its api and http lines from stdout;
@@ -47,6 +52,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -77,6 +83,16 @@ const (
 	cfgTemplate   = "cfg"
 	listedName    = "smoke"
 
+	// The v2.0.1 fixtures (options).
+	loopFile       = "h264_aac_loop.ts"
+	switchStream   = "osc-switch"
+	policyStream   = "osc-policy"
+	reqTokenStream = "osc-reqtok"
+	ladderStream   = "osc-ladder"
+	hevcStream     = "osc-hevc"
+	denyPolicy     = "osc-deny"
+	requirePolicy  = "osc-require"
+
 	headerName = "X-Osc-E2e-Key"
 	iterations = 600000
 	startLimit = 60 * time.Second
@@ -89,6 +105,17 @@ type user struct {
 	streams              []string
 }
 
+// options are the fixtures beyond v2.0.0's. v201 adds two playback policies
+// and the streams that need a v2.0.1 server: osc-switch (two inputs that
+// both play), osc-policy (its policy denies this host) and osc-reqtok (its
+// policy requires a token). transcoder, the path of an ostranscoder, needs
+// v201 and adds the streams with a ladder: osc-ladder (H.264) and osc-hevc
+// (H.265 first).
+type options struct {
+	v201       bool
+	transcoder string
+}
+
 func main() {
 	os.Exit(run())
 }
@@ -98,14 +125,21 @@ func run() int {
 	consoleBin := flag.String("osconsole-bin", "", "the osconsole binary")
 	fixtures := flag.String("fixtures", "", "the server's testdata/fixtures directory")
 	out := flag.String("out", "", "where to write the env contract (JSON)")
+	var opt options
+	flag.BoolVar(&opt.v201, "v201", false, "write the fixtures a v2.0.1 server takes")
+	flag.StringVar(&opt.transcoder, "transcoder-bin", "", "the ostranscoder binary, in its bundle (needs -v201): write the ladder streams")
 	flag.Parse()
-	if *serverBin == "" || *consoleBin == "" || *fixtures == "" || *out == "" || flag.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: harness -server-bin BIN -osconsole-bin BIN -fixtures DIR -out FILE")
+	if *serverBin == "" || *consoleBin == "" || *fixtures == "" || *out == "" || flag.NArg() > 0 ||
+		(opt.transcoder != "" && !opt.v201) {
+		fmt.Fprintln(os.Stderr, "usage: harness -server-bin BIN -osconsole-bin BIN -fixtures DIR -out FILE [-v201 [-transcoder-bin BIN]]")
 		return 2
 	}
 
 	// The children run in the work directory: their paths must not be relative.
-	for _, f := range []*string{serverBin, consoleBin} {
+	for _, f := range []*string{serverBin, consoleBin, &opt.transcoder} {
+		if *f == "" {
+			continue // no transcoder
+		}
 		abs, err := filepath.Abs(*f)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "harness: cannot resolve a binary's path")
@@ -125,7 +159,7 @@ func run() int {
 	defer func() { _ = os.RemoveAll(work) }()
 
 	h := &harness{work: work}
-	code := h.start(ctx, *serverBin, *consoleBin, *fixtures, *out)
+	code := h.start(ctx, *serverBin, *consoleBin, *fixtures, *out, opt)
 	if code == 0 {
 		fmt.Println("harness: ready")
 		<-ctx.Done()
@@ -171,7 +205,7 @@ func (p *proc) output() string {
 	return p.buf.String()
 }
 
-func (h *harness) start(ctx context.Context, serverBin, consoleBin, fixtures, out string) int {
+func (h *harness) start(ctx context.Context, serverBin, consoleBin, fixtures, out string, opt options) int {
 	fail := func(msg string) int {
 		fmt.Fprintln(os.Stderr, "harness: "+msg)
 		return 1
@@ -218,11 +252,13 @@ func (h *harness) start(ctx context.Context, serverBin, consoleBin, fixtures, ou
 			return fail("cannot make the " + d + " directory")
 		}
 	}
-	if err := copyFile(filepath.Join(fixtures, fixtureFile), filepath.Join(dirs["media"], fixtureFile)); err != nil {
-		return fail("cannot copy the fixture " + fixtureFile + " (is -fixtures the server's testdata/fixtures?)")
+	for _, name := range mediaFixtures(opt.v201) {
+		if err := copyFile(filepath.Join(fixtures, name), filepath.Join(dirs["media"], name)); err != nil {
+			return fail("cannot copy the fixture " + name + " (is -fixtures the server's testdata/fixtures?)")
+		}
 	}
 	origins := []string{"http://" + aAddr, "https://" + cAddr}
-	text, err := configText(users, origins, tokenSecret, passphrase, h.header, dirs)
+	text, err := configText(users, origins, tokenSecret, passphrase, h.header, dirs, opt)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -281,10 +317,39 @@ func (h *harness) start(ctx context.Context, serverBin, consoleBin, fixtures, ou
 		"OSC_E2E_CONFIG_STREAM":          cfgStream,
 		"OSC_E2E_SENTINELS":              strings.Join(sentinels, ","),
 	}
+	maps.Copy(env, v201Env(opt))
 	if err := writeEnv(out, env); err != nil {
 		return fail("cannot write the env file")
 	}
 	return 0
+}
+
+// v201Env is what opt's fixtures add to the env contract; empty without v201.
+func v201Env(opt options) map[string]string {
+	if !opt.v201 {
+		return nil
+	}
+	env := map[string]string{
+		"OSC_E2E_V201":            "1",
+		"OSC_E2E_SWITCH_STREAM":   switchStream,
+		"OSC_E2E_POLICY_STREAM":   policyStream,
+		"OSC_E2E_REQTOKEN_STREAM": reqTokenStream,
+		"OSC_E2E_DENY_POLICY":     denyPolicy,
+		"OSC_E2E_REQUIRE_POLICY":  requirePolicy,
+	}
+	if opt.transcoder != "" {
+		env["OSC_E2E_LADDER_STREAM"] = ladderStream
+		env["OSC_E2E_HEVC_STREAM"] = hevcStream
+	}
+	return env
+}
+
+// mediaFixtures are the files of the server's testdata/fixtures that the media mount holds.
+func mediaFixtures(v201 bool) []string {
+	if v201 {
+		return []string{fixtureFile, loopFile}
+	}
+	return []string{fixtureFile}
 }
 
 // startConsole starts osconsole on 127.0.0.1:0 and reads its listening line.
@@ -530,8 +595,9 @@ func q(s string) string {
 
 // configText is the server config. Template cfg's outputs are laid out so
 // config.spec can edit them by keystrokes: "dash: false" is the third line
-// after "- name: cfg".
-func configText(users []user, origins []string, tokenSecret, passphrase, header string, dirs map[string]string) (string, error) {
+// after "- name: cfg". opt adds the v2.0.1 fixtures; without them the text
+// is the one a v2.0.0 server takes (testdata/config.golden.yaml).
+func configText(users []user, origins []string, tokenSecret, passphrase, header string, dirs map[string]string, opt options) (string, error) {
 	var b strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
 	quoted := make([]string, len(origins))
@@ -557,6 +623,10 @@ func configText(users []user, origins []string, tokenSecret, passphrase, header 
 	w("  srt:")
 	w("    listen: \"127.0.0.1:0\"")
 	w("    app: live")
+	if opt.transcoder != "" {
+		w("  transcoder:")
+		w("    binary: %s", q(opt.transcoder))
+	}
 	w("  assets_dir: %s", q(dirs["assets"]))
 	w("  log:")
 	w("    level: info")
@@ -582,6 +652,13 @@ func configText(users []user, origins []string, tokenSecret, passphrase, header 
 	w("    path: %s", q(dirs["media"]))
 	w("dvr:")
 	w("  dir: %s", q(dirs["dvr"]))
+	if opt.v201 {
+		w("policies:")
+		w("  - code: %s", denyPolicy)
+		w("    deny_ips: [\"127.0.0.0/8\", \"::1/128\"]")
+		w("  - code: %s", requirePolicy)
+		w("    require_token: true")
+	}
 	w("templates:")
 	w("  - name: %s", protTemplate)
 	w("    outputs:")
@@ -608,6 +685,7 @@ func configText(users []user, origins []string, tokenSecret, passphrase, header 
 	w("    outputs:")
 	w("      hls: true")
 	w("      dash: true")
+	w("      httpts: true")
 	w("  - name: %s", protStream)
 	w("    template: %s", protTemplate)
 	w("    inputs:")
@@ -633,6 +711,56 @@ func configText(users []user, origins []string, tokenSecret, passphrase, header 
 	w("    template: %s", cfgTemplate)
 	w("    inputs:")
 	w("      - url: %s", vod)
+	if !opt.v201 {
+		return b.String(), nil
+	}
+
+	outputs := func(names ...string) {
+		w("    outputs:")
+		for _, n := range names {
+			w("      %s: true", n)
+		}
+	}
+	w("  - name: %s", switchStream)
+	w("    inputs:")
+	w("      - url: %s", vod)
+	w("      - url: %s", q(mountName+"://"+loopFile))
+	outputs("hls", "httpts")
+	for _, s := range [][2]string{{policyStream, denyPolicy}, {reqTokenStream, requirePolicy}} {
+		w("  - name: %s", s[0])
+		w("    inputs:")
+		w("      - url: %s", vod)
+		outputs("hls", "httpts")
+		w("    playback_policy: %s", s[1])
+	}
+	if opt.transcoder == "" {
+		return b.String(), nil
+	}
+	// Each rendition is its label, then its fields.
+	ladder := func(name string, rungs ...[]string) {
+		w("  - name: %s", name)
+		w("    inputs:")
+		w("      - url: %s", vod)
+		w("    transcode:")
+		w("      renditions:")
+		for _, fields := range rungs {
+			w("        - label: %s", fields[0])
+			for _, f := range fields[1:] {
+				w("          %s", f)
+			}
+		}
+	}
+	ladder(ladderStream,
+		[]string{"720p", "codec: h264", "height: 720", "bitrate_kbps: 2500"},
+		[]string{"360p", "codec: h264", "profile: main", "height: 360", "bitrate_kbps: 800"})
+	w("      video:")
+	w("        keyframe_interval_sec: 2")
+	outputs("hls", "dash", "httpts")
+	// H.265 first: HTTP-TS follows the first rung, and HLS TS needs every rung in H.264.
+	ladder(hevcStream,
+		[]string{"540p", "codec: h265", "profile: main", "encoder: x265", "preset: ultrafast", "height: 540", "bitrate_kbps: 1200"},
+		[]string{"360p", "codec: h264", "height: 360", "bitrate_kbps: 800"})
+	outputs("hls", "dash", "httpts")
 	return b.String(), nil
 }
 

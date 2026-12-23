@@ -22,7 +22,7 @@ export function status(name: string, o: Partial<Status> = {}): Status {
 
 /** /streams with configured names and runtime streams. */
 export function streamList(
-  streams: { name: string; disabled?: boolean; template?: string }[],
+  streams: StreamList['streams'],
   runtime: { name: string; template: string }[] = [],
 ): StreamList {
   return {

@@ -1,6 +1,17 @@
-import { QueryClient, type UseQueryResult, useQuery } from '@tanstack/react-query';
+import { QueryClient, type UseQueryResult, useQueries, useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api } from './client';
+import {
+  type Policy,
+  type PolicyList,
+  type PolicyStatus,
+  routeMissing,
+  type SessionList,
+  type Status,
+  type StatusList,
+  type Stream,
+  type StreamList,
+} from './contract';
 import { useFeedState } from './freshness';
 import type { paths } from './schema';
 import { currentSession, onSession, type Session } from './session';
@@ -84,7 +95,7 @@ function query(params: Record<string, string | number | undefined>): string {
   return s === '' ? '' : `?${s}`;
 }
 
-/** How often a live view (the rundown, Streams) reads again while its tab is visible and the feed is not open. */
+/** How often a live view (the dashboard, Streams) reads again while its tab is visible and the feed is not open. */
 export const POLL_MS = 5_000;
 /**
  * How often it reads again while the live feed is open: the feed's events
@@ -113,19 +124,41 @@ export function useLiveInterval(live: boolean): number | false {
   return live ? liveInterval(state) : false;
 }
 
-function useApi<T>(tail: QueryKeyTail, path: string, o: ReadOptions = {}): UseQueryResult<T> {
+/**
+ * useApi's options: a live read, or a fixed refetchInterval (which wins
+ * over live); enabled false holds the read; failed is told what a request
+ * failed with and the session it was made in, before the read shows it.
+ */
+interface ApiOptions extends ReadOptions {
+  refetchInterval?: number | false;
+  enabled?: boolean;
+  failed?(err: unknown, s: Session): void;
+}
+
+function useApi<T>(tail: QueryKeyTail, path: string, o: ApiOptions = {}): UseQueryResult<T> {
   const s = useSession();
-  const interval = useLiveInterval(o.live === true);
+  const live = useLiveInterval(o.live === true);
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
-    queryFn: async ({ signal }) => (await api<T>(path, { signal })).data,
-    enabled: s !== null,
-    refetchInterval: interval,
+    queryFn: async ({ signal }) => {
+      try {
+        return (await api<T>(path, { signal })).data;
+      } catch (err) {
+        if (s !== null) o.failed?.(err, s);
+        throw err;
+      }
+    },
+    enabled: s !== null && o.enabled !== false,
+    refetchInterval: o.refetchInterval ?? live,
     refetchIntervalInBackground: false,
   });
 }
 
-function useVersioned<T>(tail: QueryKeyTail, path: string): UseQueryResult<Versioned<T>> {
+function useVersioned<T>(
+  tail: QueryKeyTail,
+  path: string,
+  o: { enabled?: boolean } = {},
+): UseQueryResult<Versioned<T>> {
   const s = useSession();
   return useQuery({
     queryKey: s === null ? ['signed-out', ...tail] : keyOf(s, tail),
@@ -133,15 +166,12 @@ function useVersioned<T>(tail: QueryKeyTail, path: string): UseQueryResult<Versi
       const r = await api<T>(path, { signal });
       return r.etag === undefined ? { data: r.data } : { data: r.data, etag: r.etag };
     },
-    enabled: s !== null,
+    enabled: s !== null && o.enabled !== false,
   });
 }
 
-export type StreamList = Got<'/api/v1/streams'>;
-export type StatusList = Got<'/api/v1/status'>;
-export type Stream = Got<'/api/v1/streams/{name}'>;
-export type Status = Got<'/api/v1/streams/{name}/status'>;
-export type SessionList = Got<'/api/v1/sessions'>;
+/** Stream, StreamList, Status, StatusList and SessionList carry server v2.0.1's fields (contract.ts); a v2.0.0 answer fits them too. */
+export type { SessionList, Status, StatusList, Stream, StreamList };
 export type DvrInfo = Got<'/api/v1/streams/{name}/dvr'>;
 export type AssetList = Got<'/api/v1/assets'>;
 export type VodMounts = Got<'/api/v1/vod'>;
@@ -178,5 +208,120 @@ export const useVodDir = (mount: string, dir = '') =>
 export const useConfig = () => useVersioned<string>(['config'], '/api/v1/config');
 export const useConfigStatus = (o?: ReadOptions) => useApi<ConfigStatus>(['config-status'], '/api/v1/config/status', o);
 export const useWebhooks = (o?: ReadOptions) => useApi<Webhooks>(['webhooks'], '/api/v1/webhooks', o);
-/** The Prometheus exposition, as text (Metrics). */
-export const useMetricsText = () => useApi<string>(['metrics'], '/metrics');
+/**
+ * The Prometheus exposition, as text (Metrics, and the dashboard's cards
+ * every METRICS_POLL_MS). Like every read it never refetches while the tab
+ * is hidden.
+ */
+export const useMetricsText = (o?: { refetchInterval?: number | false }) => useApi<string>(['metrics'], '/metrics', o);
+/**
+ * Every playback policy, secrets masked; enabled false only watches what
+ * another read brings. A route the server lacks is noted in lacksPolicies,
+ * whoever reads it first, so useV201 knows it from its first mount.
+ */
+export const usePolicies = (o?: ReadOptions & { enabled?: boolean }) =>
+  useApi<PolicyList>(['policies'], '/api/v1/policies', { ...o, failed: noteLacking });
+export const usePolicy = (code: string) =>
+  useVersioned<Policy>(['policy', code], `/api/v1/policies/${seg(code)}`, { enabled: code !== '' });
+export const usePolicyStatus = (code: string, o?: ReadOptions) =>
+  useApi<PolicyStatus>(['policy-status', code], `/api/v1/policies/${seg(code)}/status`, {
+    ...o,
+    enabled: code !== '',
+  });
+
+/** Who names a policy: its status without the refusal counts. */
+export type PolicyUsers = Pick<PolicyStatus, 'code' | 'streams' | 'templates'>;
+
+/** Who names each policy, or null until every read has answered; the same value while nothing changed. */
+function usersOf(reads: UseQueryResult<PolicyStatus>[]): PolicyUsers[] | null {
+  const out: PolicyUsers[] = [];
+  for (const { data } of reads) {
+    if (data === undefined) return null;
+    out.push({ code: data.code, streams: data.streams, templates: data.templates });
+  }
+  return out;
+}
+
+/**
+ * Who names each of codes, from their status routes, read live under
+ * usePolicyStatus's keys; null until every one has answered. A count that
+ * moves gives the same value, so it renders nothing again.
+ */
+export function usePolicyUsers(codes: readonly string[]): PolicyUsers[] | null {
+  const s = useSession();
+  const refetchInterval = useLiveInterval(true);
+  return useQueries({
+    queries: codes.map((code) => ({
+      queryKey: s === null ? ['signed-out', 'policy-status', code] : keyOf(s, ['policy-status', code]),
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (await api<PolicyStatus>(`/api/v1/policies/${seg(code)}/status`, { signal })).data,
+      enabled: s !== null,
+      refetchInterval,
+      refetchIntervalInBackground: false,
+    })),
+    combine: usersOf,
+  });
+}
+
+/**
+ * The sessions (memoKey: server URL, user and server version) whose server
+ * answered the policies read as a route it lacks. A failed read holds an
+ * error and no data, so TanStack reads it again on every mount and window
+ * focus and clears the error meanwhile; this memo keeps the answer
+ * instead. It is noted when the request fails, with the session that made
+ * it, so a server upgraded in place (refreshSession brings its new version)
+ * is asked again, and the old version's error, still in the cache then,
+ * says nothing of the new one. The end of the session and a new version
+ * forget it: a 404 that answered before /me told of a server put back to an
+ * older version is noted under the newer one, and must not outlive the next
+ * upgrade. A new version also makes the policies read stale, so a page that
+ * shows it asks again whatever the feed says. Any other change of the
+ * session (its role, its streams) keeps the answer, so no control of a newer
+ * server shows for a moment.
+ */
+const lacksPolicies = new Set<string>();
+const lackListeners = new Set<() => void>();
+
+const memoKey = (s: Session) => JSON.stringify([...keyOf(s, []), s.version]);
+
+let last: Session | null = currentSession();
+onSession((s) => {
+  const was = last;
+  last = s;
+  if (s !== null && was !== null && memoKey(s) === memoKey(was)) return;
+  lacksPolicies.clear();
+  if (s === null || was === null || was.version === s.version) return;
+  // A first read still on its way is not started again by an invalidation: it is dropped before.
+  const queryKey = keyOf(s, ['policies']);
+  void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }));
+});
+
+function noteLacking(err: unknown, s: Session): void {
+  if (!routeMissing(err)) return;
+  lacksPolicies.add(memoKey(s));
+  for (const l of lackListeners) l();
+}
+
+function onLacking(cb: () => void): () => void {
+  lackListeners.add(cb);
+  return () => {
+    lackListeners.delete(cb);
+  };
+}
+
+/**
+ * Whether the server has v2.0.1's fields (the older-server rule): true when
+ * st carries pinned_input, or when the policies read did not answer as a
+ * route the server lacks; true while that read is pending. It shares the
+ * Policies page's cached read, so callers add no request, and once the
+ * server has answered routeMissing the answer holds until the session ends
+ * or its version changes (no read again on a remount or a window focus). The
+ * pinned_input test is canSwitch's (features/streams/stats.ts), written
+ * here so src/api imports nothing from src/features.
+ */
+export function useV201(st?: Status): boolean {
+  const s = useSession();
+  const lacks = useSyncExternalStore(onLacking, () => s !== null && lacksPolicies.has(memoKey(s)));
+  usePolicies({ enabled: !lacks });
+  return typeof st?.pinned_input === 'number' || !lacks;
+}

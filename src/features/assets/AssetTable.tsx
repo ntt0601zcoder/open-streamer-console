@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type ApiResult, api } from '../../api/client';
 import { type AssetList, invalidate, useSession } from '../../api/queries';
 import type { components } from '../../api/schema';
 import { useCan } from '../../app/useCan';
 import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { CopyButton } from '../../ui/CopyButton';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime } from '../../ui/format';
+import { Icon } from '../../ui/icons';
+import { TableGhost } from '../../ui/TableGhost';
 import { useToast } from '../../ui/Toasts';
 import { tooLargeText, UploadDialog, type UploadSpec, type UploadTarget } from '../vod/Upload';
 import '../vod/media.css';
+import { AssetPreview } from './AssetPreview';
 import { InUseBanner, isInUse, UsedBy } from './used';
 
 export type Asset = AssetList['assets'][number];
@@ -62,14 +67,40 @@ const suggestName = (f: File) => f.name.trim().toLowerCase().replace(/\s+/g, '-'
 
 const byName = (a: Asset, b: Asset) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
+/** The preview column's side, in px. */
+const PREVIEW_PX = 48;
+const PREVIEW_STYLE = { '--asset-preview-size': `${PREVIEW_PX}px` } as CSSProperties;
+
+/** A picked file that gets a local preview in the upload dialog: a PNG or JPEG. */
+const isImageFile = (f: File) => f.type === 'image/png' || f.type === 'image/jpeg' || /\.(png|jpe?g)$/i.test(f.name);
+
 /**
- * The assets (R-CN13): watermark images and fonts in server.assets_dir.
- * Everyone reads the list; editors upload (If-None-Match: * for a new
- * name, If-Match for a replace) and delete (If-Match). A delete the
- * server refuses because a stream or a template names the asset lists
- * them.
+ * An asset's preview cell: an image read only once its row is on screen
+ * (and again after a replace, by its ETag), a font as the typography icon.
+ * Decorative: the name in the next cell says which asset it is.
  */
-export function AssetTable({ assets }: { assets: Asset[] }) {
+function Preview({ a }: { a: Asset }) {
+  if (a.kind === 'image') return <AssetPreview name={a.name} size={PREVIEW_PX} lazy version={a.etag} />;
+  return (
+    <span className="asset-preview asset-preview-font" style={PREVIEW_STYLE} data-state="font">
+      <Icon name="font" />
+    </span>
+  );
+}
+
+const HEADS = ['Preview', 'Name', 'Kind', 'Type', 'Size', 'Modified', 'Used by'];
+
+/**
+ * The assets (R-CN13): watermark images and fonts in server.assets_dir,
+ * in a flush card with the count and Upload in its header. Everyone reads
+ * the list, with a preview of each image and a Copy of each name (a
+ * watermark's image or font field takes it); editors upload
+ * (If-None-Match: * for a new name, If-Match for a replace) and delete
+ * (If-Match). A delete the server refuses because a stream or a template
+ * names the asset lists them. assets undefined: the first read is running,
+ * and placeholder rows stand in.
+ */
+export function AssetTable({ assets }: { assets: Asset[] | undefined }) {
   const can = useCan();
   const toast = useToast();
   const [upload, setUpload] = useState<{ replace?: Asset } | null>(null);
@@ -77,10 +108,16 @@ export function AssetTable({ assets }: { assets: Asset[] }) {
 
   const columns = useMemo(() => {
     const cols: Column<Asset>[] = [
+      { key: 'preview', header: 'Preview', cell: (a) => <Preview a={a} /> },
       {
         key: 'name',
         header: 'Name',
-        cell: (a) => <span className="mono media-name">{a.name}</span>,
+        cell: (a) => (
+          <span className="asset-name">
+            <span className="mono media-name">{a.name}</span>
+            <CopyButton text={a.name} name={`Copy ${a.name}`} />
+          </span>
+        ),
         sort: byName,
       },
       { key: 'kind', header: 'Kind', cell: (a) => KIND_WORD[a.kind], sort: (a, b) => a.kind.localeCompare(b.kind) },
@@ -137,6 +174,7 @@ export function AssetTable({ assets }: { assets: Asset[] }) {
     nameHint: `${NAME_RULES} A watermark names the asset by it.`,
     ...(fixed === undefined ? {} : { fixedName: fixed }),
     nameOf: suggestName,
+    preview: isImageFile,
     check: (name, file) => {
       const kind = assetKind(name);
       if (kind === null) return { name: `No asset can have this name. ${NAME_RULES}` };
@@ -145,7 +183,7 @@ export function AssetTable({ assets }: { assets: Asset[] }) {
       return {};
     },
     target: (name): UploadTarget => {
-      const old = assets.find((a) => a.name === name);
+      const old = assets?.find((a) => a.name === name);
       return {
         path: `/api/v1/assets/${encodeURIComponent(name)}`,
         label: name,
@@ -170,32 +208,43 @@ export function AssetTable({ assets }: { assets: Asset[] }) {
     onClose: () => setUpload(null),
   };
 
-  const count = `${formatCount(assets.length)} ${assets.length === 1 ? 'asset' : 'assets'}`;
+  const count =
+    assets === undefined ? undefined : `${formatCount(assets.length)} ${assets.length === 1 ? 'asset' : 'assets'}`;
   return (
-    <div className="assets">
-      <div className="toolbar">
-        <p className="toolbar-count">{count}</p>
-        {can.write && (
-          <Button variant="primary" className="toolbar-end" icon="plus" onClick={() => setUpload({})}>
-            Upload an asset
-          </Button>
-        )}
-      </div>
-      <DataTable
-        rows={assets}
-        columns={columns}
-        rowKey={(a) => a.name}
-        caption="Assets"
-        initialSort={{ key: 'name', dir: 'ascending' }}
-        empty={
-          can.write
-            ? 'No assets yet. Upload a watermark image or a font, then name it in a stream’s watermark.'
-            : 'No assets yet.'
+    <>
+      <Card
+        title="Images and fonts"
+        subtitle={count}
+        className="assets"
+        flush
+        actions={
+          can.write && assets !== undefined ? (
+            <Button variant="primary" icon="upload" onClick={() => setUpload({})}>
+              Upload an asset
+            </Button>
+          ) : undefined
         }
-      />
+      >
+        {assets === undefined ? (
+          <TableGhost heads={can.write ? [...HEADS, 'Actions'] : HEADS} label="Reading the assets…" />
+        ) : (
+          <DataTable
+            rows={assets}
+            columns={columns}
+            rowKey={(a) => a.name}
+            caption="Assets"
+            initialSort={{ key: 'name', dir: 'ascending' }}
+            empty={
+              can.write
+                ? 'No assets yet. Upload a watermark image or a font, then name it in a stream’s watermark.'
+                : 'No assets yet.'
+            }
+          />
+        )}
+      </Card>
       {upload !== null && <UploadDialog key={fixed ?? ''} {...spec} />}
       {deleting !== null && <DeleteAsset asset={deleting} onDone={() => setDeleting(null)} />}
-    </div>
+    </>
   );
 }
 

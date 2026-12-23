@@ -46,6 +46,8 @@ describe('UsersPanel', () => {
       'grafana (go to it in the text)',
       'minter (go to it in the text)',
     ]);
+    // A phone scrolls the table inside its box, never the page.
+    expect(screen.getByRole('table', { name: 'Users' }).parentElement).toHaveClass('table-responsive', 'table-wrap');
     expect(cells.map((c) => c.slice(0, 2))).toEqual([
       ['editor', 'Any stream'],
       ['viewer', '—'],
@@ -165,7 +167,10 @@ describe('UsersPanel', () => {
     const user = userEvent.setup();
     const seen = vi.fn();
     renderUi(<Harness seen={seen} />);
-    await user.click(screen.getByRole('button', { name: 'Change password of grafana' }));
+    const change = screen.getByRole('button', { name: 'Change password of grafana' });
+    // The visible word is short enough for the side column at 1200 px; the name holds it (2.5.3).
+    expect(change).toHaveTextContent(/^Password$/);
+    await user.click(change);
     expect(screen.getByRole('dialog', { name: 'Change password of grafana' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('Password'), PASSWORD);
     await user.type(screen.getByLabelText('Repeat the password'), PASSWORD);

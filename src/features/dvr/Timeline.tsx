@@ -1,27 +1,37 @@
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
-import { type DvrInfo, type DvrRange, type Stream, useDvr, useResolved, useSession } from '../../api/queries';
+import {
+  type DvrInfo,
+  type DvrRange,
+  type Stream,
+  useDvr,
+  useResolved,
+  useSession,
+  useStatus,
+} from '../../api/queries';
 import { redactText, redactUrl } from '../../lib/redact';
 import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { ErrorBanner } from '../../ui/ErrorBanner';
 import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { useAnnounce } from '../../ui/Toasts';
-import { chooseEngine, detectSupport, noEngineText, type Support } from '../play/choose';
+import { useNow } from '../../ui/useNow';
+import { detectSupport, type Support } from '../play/choose';
+import { type Served, servedCodecs } from '../play/codecs';
 import { Player } from '../play/Player';
+import { liveBlockedText } from '../play/protocols';
 import { dvrUrl, type Endpoints, mediaHost, playUrls } from '../play/urls';
-import { NEEDS_TOKEN, PREVIEW_ENDED, usePreviewToken } from '../play/usePreviewToken';
+import { type PlaybackPolicy, READING_POLICY, usePlaybackPolicy } from '../play/usePlaybackPolicy';
+import { type PlayToken, usePlayToken } from '../play/usePlayToken';
+import { NEEDS_TOKEN, PLAY_PREVIEW, PREVIEW_ENDED } from '../play/usePreviewToken';
+import { ANCHOR_MS, DVR_LIMIT, MAX_DUR_SEC, type Selection, selectionOf, TEXT } from './limits';
 import { type DvrRangeDoc, RangeTable } from './RangeTable';
 import { scale } from './scale';
 import '../play/play.css';
 import './dvr.css';
 
-export { NEEDS_TOKEN };
-
-/** The longest range /dvr/ plays: dur is 1 to 21600 s. */
-export const MAX_DUR_SEC = 21_600;
-/** At most this many ranges per read (the route's default); truncated says when more matched. */
-export const DVR_LIMIT = 1000;
+export { DVR_LIMIT, MAX_DUR_SEC, NEEDS_TOKEN, type Selection, selectionOf, TEXT };
 
 export type Preset = '1h' | '6h' | '24h' | 'all';
 const PRESETS: readonly { id: Preset; label: string; sec?: number }[] = [
@@ -31,47 +41,11 @@ const PRESETS: readonly { id: Preset; label: string; sec?: number }[] = [
   { id: 'all', label: 'All' },
 ];
 
-export const TEXT = {
-  noMedia: 'No media is arriving',
-  off: "DVR is off for this stream, so its recordings don't play. What is on disk ages out by its own retention.",
-  noHls: "HLS is off for this stream, so its recordings don't play in the page.",
-  noHttp: 'This server has no HTTP media listener (server.http.listen), so nothing plays in the page.',
-  cut: 'A range plays at most 6 h, so the selection is cut to its first 6 h.',
-  empty: 'Nothing is recorded in this span.',
-  noResolved: "This stream's settings couldn't be read, so its recordings can't play here.",
-} as const;
-
-/** The query's bounds move once a minute: a key per minute, and a live read every 5 s within it. */
-const ANCHOR_MS = 60_000;
+/** The clock of the view: a live read every 5 s within the minute's key (ANCHOR_MS). */
 const NOW_MS = 5_000;
 const DEFAULT_WIDTH = 960;
 /** A press that moves less than this is a click, not a drag. */
 const CLICK_PX = 4;
-
-export interface Selection {
-  /** Unix seconds. */
-  from: number;
-  /** Seconds, 1 to MAX_DUR_SEC. */
-  dur: number;
-  /** The span asked for was longer than MAX_DUR_SEC. */
-  cut: boolean;
-}
-
-/** A selection of [from, to] in milliseconds: whole seconds, at most 6 h, at least 1 s. */
-export function selectionOf(fromMs: number, toMs: number): Selection {
-  const from = Math.floor(Math.min(fromMs, toMs) / 1000);
-  const want = Math.ceil(Math.max(fromMs, toMs) / 1000) - from;
-  return { from, dur: Math.max(1, Math.min(MAX_DUR_SEC, want)), cut: want > MAX_DUR_SEC };
-}
-
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
 
 /** The track's width in pixels, for the tick density; a fixed width where nothing measures (tests). */
 function useWidth(el: HTMLElement | null): number {
@@ -145,30 +119,47 @@ function RecLamp({ state }: { state: RecState }) {
   );
 }
 
-/** What the archive holds and how it is kept. */
+/** One small stat card of the facts row: its label over its value. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="col-6 col-md-4 col-xl">
+      <div className="card card-sm h-100">
+        <div className="card-body">
+          <div className="subheader mb-1">{label}</div>
+          <div className="dvr-fact">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What the archive holds and how it is kept, as a row of small stat
+ * cards: the recording's lamp, the size on disk (and its cap), how long it
+ * is kept, the segments, and any dropped segments.
+ */
 function Facts({ info }: { info: DvrInfo }) {
   const dropped = info.dropped.queue + info.dropped.write + info.dropped.empty;
+  const id = useId();
   return (
-    <dl className="dvr-facts">
-      <div>
-        <dt>On disk</dt>
-        <dd>
+    <section className="dvr-facts" aria-labelledby={id}>
+      <h2 id={id} className="visually-hidden">
+        Recording facts
+      </h2>
+      <div className="row row-cards">
+        <Fact label="Recording">
+          <RecLamp state={recState(info)} />
+        </Fact>
+        <Fact label="On disk">
           {formatBytes(info.size_bytes)}
-          {info.max_size_mb > 0 && ` of ${formatBytes(info.max_size_mb * 1024 * 1024)}`}
-        </dd>
-      </div>
-      <div>
-        <dt>Kept for</dt>
-        <dd>{info.retention_hours > 0 ? `${formatCount(info.retention_hours)} h` : '—'}</dd>
-      </div>
-      <div>
-        <dt>Segments</dt>
-        <dd>{formatCount(info.segments)}</dd>
-      </div>
-      {dropped > 0 && (
-        <div>
-          <dt>Dropped segments</dt>
-          <dd>
+          {info.max_size_mb > 0 && (
+            <span className="dvr-fact-sub"> of {formatBytes(info.max_size_mb * 1024 * 1024)}</span>
+          )}
+        </Fact>
+        <Fact label="Kept for">{info.retention_hours > 0 ? `${formatCount(info.retention_hours)} h` : '—'}</Fact>
+        <Fact label="Segments">{formatCount(info.segments)}</Fact>
+        {dropped > 0 && (
+          <Fact label="Dropped segments">
             {[
               info.dropped.queue > 0 && `${formatCount(info.dropped.queue)} behind`,
               info.dropped.write > 0 && `${formatCount(info.dropped.write)} write failed`,
@@ -176,10 +167,10 @@ function Facts({ info }: { info: DvrInfo }) {
             ]
               .filter(Boolean)
               .join(', ')}
-          </dd>
-        </div>
-      )}
-    </dl>
+          </Fact>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -319,24 +310,36 @@ function Track({
   );
 }
 
+const READING_STREAM = 'Reading the stream…';
+
 /** Why a selection cannot play in the page, or null when it can. */
 function blockedOf(o: {
   info: DvrInfo;
   resolved: Stream | undefined;
   resolvedFailed: boolean;
+  /** Whether its playback policy is still being read, and whether it or play_auth needs a token. */
+  policyWaiting: boolean;
+  needsToken: boolean;
   support: Support;
   editor: boolean;
   host: string;
   endpoints: Endpoints;
   name: string;
   pageHttps: boolean;
+  /** Whether its status is still being read for the first time: which codecs it has is not known yet. */
+  statusWaiting: boolean;
+  /** What the recording carries: the stream's own name's codecs; null when nothing says. */
+  presentation: Served | null;
 }): string | null {
   if (!o.info.enabled) return TEXT.off;
-  if (o.resolved === undefined) return o.resolvedFailed ? TEXT.noResolved : 'Reading the stream…';
+  if (o.resolved === undefined) return o.resolvedFailed ? TEXT.noResolved : READING_STREAM;
   if (o.resolved.outputs?.hls !== true) return TEXT.noHls;
-  const needsToken = o.resolved.outputs.play_auth === true;
+  if (o.policyWaiting) return READING_POLICY;
+  const needsToken = o.needsToken;
   if (needsToken && !o.editor) return NEEDS_TOKEN;
-  if (chooseEngine({ type: 'hls', needsToken, ...o.support }) === 'none') return noEngineText('hls', needsToken);
+  if (o.statusWaiting) return READING_STREAM;
+  const cannot = liveBlockedText({ id: 'hls-fmp4', served: o.presentation, support: o.support, needsToken });
+  if (cannot !== null) return cannot;
   const http = playUrls({
     host: o.host,
     endpoints: o.endpoints,
@@ -350,40 +353,57 @@ function blockedOf(o: {
 }
 
 /**
- * One playback of a selection. A protected stream gets its own 15-minute
- * preview token (usePreviewToken), held by this component and its Player
- * only; the page shows the URL redacted.
+ * One playback of a selection. A protected stream plays on the page's one
+ * preview token (usePlayToken, held by Timeline): it is minted only by an
+ * editor's Play preview, then reused by every selection of the visit, and
+ * Play again mints anew once it has expired. The page shows the URL
+ * redacted.
  */
 function DvrPreview(p: {
   name: string;
   sel: Selection;
   needsToken: boolean;
+  token: PlayToken;
   host: string;
   endpoints: Endpoints;
   pageHttps: boolean;
   onReplay(): void;
+  policy: PlaybackPolicy;
 }) {
-  const t = usePreviewToken(p.name, p.needsToken);
+  const t = p.token;
   const [failed, setFailed] = useState(false);
-  if (p.needsToken && t.error !== undefined) {
+  if (t.state === 'forbidden' || t.state === 'error') {
     return (
-      <p className="player-error" role="alert">
-        <Icon name="warn" />
-        <span>{t.error}</span>
-      </p>
+      <div className="play-ended">
+        <p className="player-error" role="alert">
+          <Icon name="warn" />
+          <span>{t.error}</span>
+        </p>
+        {t.state === 'error' && <Button onClick={t.mint}>Try again</Button>}
+      </div>
     );
   }
-  if (p.needsToken && t.expired) {
+  if (t.state === 'expired') {
     return (
       <div className="play-ended" role="status">
         <p>{PREVIEW_ENDED}</p>
-        <Button variant="primary" onClick={p.onReplay}>
+        <Button variant="primary" onClick={t.mint}>
           Play again
         </Button>
       </div>
     );
   }
-  if (p.needsToken && t.token === undefined) {
+  if (t.state === 'idle') {
+    return (
+      <div className="play-ended">
+        <Button variant="primary" icon="play" onClick={t.mint}>
+          {PLAY_PREVIEW}
+        </Button>
+        <p className="field-hint">The token lasts 15 minutes, is shown nowhere, and serves every span on this page.</p>
+      </div>
+    );
+  }
+  if (t.state === 'minting') {
     return (
       <p className="page-note" role="status">
         Minting a preview token…
@@ -404,8 +424,16 @@ function DvrPreview(p: {
       <Player
         src={{ type: 'hls', url }}
         needsToken={p.needsToken}
+        recorded
         label={`Recording of ${p.name} from ${formatDateTime(new Date(p.sel.from * 1000))}`}
-        onError={() => setFailed(true)}
+        onFailed={() => setFailed(true)}
+        onStart={p.policy.onStart}
+        onPlaying={() => {
+          setFailed(false);
+          p.policy.onPlaying();
+        }}
+        onRefused={p.policy.onRefused}
+        refusal={p.policy.refusal}
       />
       <p className="play-now">
         <span>{failed ? 'Stopped:' : 'Playing'}</span> <code className="dvr-url">{redactUrl(url)}</code>
@@ -501,10 +529,15 @@ export function Timeline({ name }: { name: string }) {
   );
   const dvr = useDvr(name, range, { live: true });
   const resolved = useResolved(name);
+  // For the codecs alone, which change only with a rebuild: not a live read.
+  const status = useStatus(name);
+  const policy = usePlaybackPolicy(resolved.data?.playback_policy ?? '');
+  const needsToken = resolved.data?.outputs?.play_auth === true || policy.requiresToken;
+  // One token for the visit: every selection and Play again reuse it, and only Play preview mints.
+  const token = usePlayToken(name, needsToken);
   const [selection, setSelection] = useState<Selection | null>(null);
-  // 0 while stopped; each Play takes the next number, so Play again remounts (and mints anew).
+  // 0 while stopped; each Play takes the next number, so Play again remounts the player (on the same token).
   const [run, setRun] = useState(0);
-  const stageId = useId();
   const support = useMemo(detectSupport, []);
 
   const select = useCallback((s: Selection) => {
@@ -547,12 +580,17 @@ export function Timeline({ name }: { name: string }) {
           info,
           resolved: resolved.data,
           resolvedFailed: resolved.error !== null,
+          policyWaiting: policy.waiting,
+          needsToken,
           support,
           editor,
           host,
           endpoints: session.endpoints,
           name,
           pageHttps,
+          // A try that failed gates nothing, and neither does the next read after it.
+          statusWaiting: status.isPending && status.failureCount === 0 && status.errorUpdateCount === 0,
+          presentation: servedCodecs(status.data)[0] ?? null,
         });
 
   return (
@@ -573,93 +611,97 @@ export function Timeline({ name }: { name: string }) {
         )
       ) : (
         <>
-          <div className="dvr-head">
-            <RecLamp state={recState(info)} />
-            <Facts info={info} />
-          </div>
+          <Facts info={info} />
           {info.last_error !== undefined && (
-            <p className="dvr-error">
-              <Icon name="warn" />
-              <span>
-                Last error
-                {info.last_error_at !== undefined && ` at ${formatDateTime(info.last_error_at)}`}:{' '}
-                {redactText(info.last_error)}
-              </span>
-            </p>
-          )}
-
-          <div className="toolbar">
-            {/* biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, not a form fieldset. */}
-            <div className="dvr-presets" role="group" aria-label="Time span">
-              {PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="btn btn--compact dvr-preset"
-                  aria-pressed={preset === p.id}
-                  onClick={() => choose(p.id)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <p className="toolbar-count">
-              {`${formatCount(info.ranges.length)} ${info.ranges.length === 1 ? 'range' : 'ranges'}, ${formatCount(info.gaps.length)} ${info.gaps.length === 1 ? 'gap' : 'gaps'}`}
-            </p>
-          </div>
-
-          <figure className="dvr-figure">
-            <Track info={info} axis={axis} now={now} selection={selection} onSelect={select} />
-            <figcaption className="dvr-legend">
-              <span className="visually-hidden">
-                {`The recording from ${formatDateTime(new Date(axis.from))} to ${formatDateTime(new Date(axis.to))}. The table below lists its ranges. `}
-              </span>
-              <span className="dvr-key">
-                <span className="dvr-swatch dvr-range" aria-hidden="true" /> Recorded
-              </span>
-              <span className="dvr-key">
-                <span className="dvr-swatch dvr-gap" aria-hidden="true" /> Nothing recorded
-              </span>
-              {recState(info) === 'stalled' && (
-                <span className="dvr-key">
-                  <span className="dvr-swatch dvr-tail" aria-hidden="true" />{' '}
-                  {info.newest === undefined ? TEXT.noMedia : `${TEXT.noMedia} since ${formatDateTime(info.newest)}`}
+            <div className="alert alert-danger dvr-error m-0">
+              <div className="d-flex gap-2">
+                <Icon name="warn" />
+                <span>
+                  Last error
+                  {info.last_error_at !== undefined && ` at ${formatDateTime(info.last_error_at)}`}:{' '}
+                  {redactText(info.last_error)}
                 </span>
-              )}
-              <span className="dvr-key dvr-key-hint">Drag across the timeline to choose a span, or click a bar.</span>
-            </figcaption>
-          </figure>
-          {info.ranges.length === 0 && <p className="page-note">{TEXT.empty}</p>}
-          {info.truncated && (
-            <p className="banner" data-tone="warn">
-              <Icon name="info" />
-              <span>
-                {`More than ${DVR_LIMIT} ranges match, so only the newest ${DVR_LIMIT} are shown. Choose a shorter span to see the older ones.`}
-              </span>
-            </p>
+              </div>
+            </div>
           )}
 
-          <section className="play-stage dvr-stage" aria-labelledby={stageId}>
-            <h2 id={stageId} className="dvr-stage-title">
-              Play a span
-            </h2>
-            <SelectionFields sel={selection} onChange={select} />
-            {selection?.cut === true && <p className="field-hint">{TEXT.cut}</p>}
-            <Stage
-              name={name}
-              blocked={blocked}
-              needsToken={resolved.data?.outputs?.play_auth === true}
-              host={host}
-              endpoints={session.endpoints}
-              pageHttps={pageHttps}
-              selection={selection}
-              run={run}
-              onRun={() => setRun((n) => n + 1)}
-              onStop={() => setRun(0)}
-            />
-          </section>
+          <Card
+            title="Timeline"
+            subtitle={`${formatCount(info.ranges.length)} ${info.ranges.length === 1 ? 'range' : 'ranges'}, ${formatCount(info.gaps.length)} ${info.gaps.length === 1 ? 'gap' : 'gaps'}`}
+            className="dvr-timeline"
+            actions={
+              // biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, not a form fieldset.
+              <div className="nav nav-segmented dvr-presets" role="group" aria-label="Time span">
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`nav-link dvr-preset${preset === p.id ? ' active' : ''}`}
+                    aria-pressed={preset === p.id}
+                    onClick={() => choose(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            }
+          >
+            <figure className="dvr-figure">
+              <Track info={info} axis={axis} now={now} selection={selection} onSelect={select} />
+              <figcaption className="dvr-legend">
+                <span className="visually-hidden">
+                  {`The recording from ${formatDateTime(new Date(axis.from))} to ${formatDateTime(new Date(axis.to))}. The table below lists its ranges. `}
+                </span>
+                <span className="dvr-key">
+                  <span className="dvr-swatch dvr-range" aria-hidden="true" /> Recorded
+                </span>
+                <span className="dvr-key">
+                  <span className="dvr-swatch dvr-gap" aria-hidden="true" /> Nothing recorded
+                </span>
+                {recState(info) === 'stalled' && (
+                  <span className="dvr-key">
+                    <span className="dvr-swatch dvr-tail" aria-hidden="true" />{' '}
+                    {info.newest === undefined ? TEXT.noMedia : `${TEXT.noMedia} since ${formatDateTime(info.newest)}`}
+                  </span>
+                )}
+                <span className="dvr-key dvr-key-hint">Drag across the timeline to choose a span, or click a bar.</span>
+              </figcaption>
+            </figure>
+            {info.ranges.length === 0 && <p className="text-secondary mt-3 mb-0">{TEXT.empty}</p>}
+            {info.truncated && (
+              <p className="banner mt-3 mb-0" data-tone="warn">
+                <Icon name="info" />
+                <span>
+                  {`More than ${DVR_LIMIT} ranges match, so only the newest ${DVR_LIMIT} are shown. Choose a shorter span to see the older ones.`}
+                </span>
+              </p>
+            )}
+          </Card>
 
-          <RangeTable ranges={info.ranges} gaps={info.gaps} canPlay={blocked === null} onPlay={playRange} />
+          <Card title="Play a span" className="play-stage dvr-stage">
+            <div className="dvr-stage-body">
+              <SelectionFields sel={selection} onChange={select} />
+              {selection?.cut === true && <p className="field-hint">{TEXT.cut}</p>}
+              <Stage
+                name={name}
+                blocked={blocked}
+                needsToken={needsToken}
+                token={token}
+                host={host}
+                endpoints={session.endpoints}
+                pageHttps={pageHttps}
+                selection={selection}
+                run={run}
+                onRun={() => setRun((n) => n + 1)}
+                onStop={() => setRun(0)}
+                policy={policy}
+              />
+            </div>
+          </Card>
+
+          <Card title="Recorded ranges" subtitle="Newest first" className="dvr-ranges-card" flush>
+            <RangeTable ranges={info.ranges} gaps={info.gaps} canPlay={blocked === null} onPlay={playRange} />
+          </Card>
         </>
       )}
     </div>
@@ -670,6 +712,7 @@ function Stage(p: {
   name: string;
   blocked: string | null;
   needsToken: boolean;
+  token: PlayToken;
   host: string;
   endpoints: Endpoints;
   pageHttps: boolean;
@@ -677,6 +720,7 @@ function Stage(p: {
   run: number;
   onRun(): void;
   onStop(): void;
+  policy: PlaybackPolicy;
 }) {
   const blocked = p.blocked;
   if (blocked !== null) {
@@ -692,6 +736,8 @@ function Stage(p: {
     return <p className="page-note">Choose a span on the timeline, in the fields above, or in the table below.</p>;
   }
   const needsToken = p.needsToken;
+  // Stop only once something can play: before that the preview's own screen holds the action (Play preview, Try again).
+  const playable = p.token.state === 'open' || p.token.state === 'ready';
   return (
     <>
       <div className="play-controls">
@@ -703,7 +749,7 @@ function Stage(p: {
             Play
           </Button>
         ) : (
-          <Button onClick={p.onStop}>Stop</Button>
+          playable && <Button onClick={p.onStop}>Stop</Button>
         )}
       </div>
       {p.run > 0 && (
@@ -712,10 +758,12 @@ function Stage(p: {
           name={p.name}
           sel={sel}
           needsToken={needsToken}
+          token={p.token}
           host={p.host}
           endpoints={p.endpoints}
           pageHttps={p.pageHttps}
           onReplay={p.onRun}
+          policy={p.policy}
         />
       )}
     </>

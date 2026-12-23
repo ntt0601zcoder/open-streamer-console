@@ -1,4 +1,6 @@
-import type { Status, Stream } from '../api/queries';
+import type { Policy } from '../api/contract';
+import type { AssetList, Status, Stream } from '../api/queries';
+import { MASK, redactTyped } from '../lib/redact';
 import { headerOf, json, mockFetch } from './http';
 import { status } from './streams';
 
@@ -32,6 +34,38 @@ export interface FakeServer {
   publishers: string[];
   puts: Put[];
   calls: { method: string; path: string; ifMatch: string | null }[];
+  /** Stores a saved body masked, as the server answers it (passphrase, header values, push keys), and resolves it. */
+  maskOnSave?: boolean;
+  /** true answers GET /api/v1/policies as a server older than v2.0.1: a plain-text 404. */
+  old?: boolean;
+  /** GET /api/v1/policies: the list, or the answer (a 500). */
+  policies: Policy[] | (() => Response);
+  /** GET /api/v1/assets: the list, or the answer (409 assets_off, a 500). An asset of the list is served as PNG bytes. */
+  assets: Asset[] | (() => Response);
+}
+
+type Asset = AssetList['assets'][number];
+
+/** An asset of the list, with only its name and kind of interest. */
+export const asset = (name: string, kind: 'image' | 'font' = /\.(ttf|otf)$/.test(name) ? 'font' : 'image'): Asset => ({
+  name,
+  kind,
+  etag: '"a1"',
+  modified: '2026-12-01T00:00:00Z',
+  size: 1024,
+  type: kind === 'font' ? 'font/ttf' : 'image/png',
+  used_by: [],
+});
+
+/** A body as the server stores and shows it: every secret masked (redact.URL, the header and passphrase masks). */
+export function masked(s: Stream): Stream {
+  const out = structuredClone(s);
+  if (out.outputs?.srt_passphrase !== undefined && out.outputs.srt_passphrase !== '') out.outputs.srt_passphrase = MASK;
+  if (out.outputs?.push !== undefined)
+    out.outputs.push = out.outputs.push.map((p) => ({ ...p, url: redactTyped(p.url) }));
+  for (const i of out.inputs ?? [])
+    if (i.headers !== undefined) i.headers = Object.fromEntries(Object.keys(i.headers).map((k) => [k, MASK]));
+  return out;
 }
 
 /** A fake API for one stream; mutate the returned state to change what it serves. */
@@ -45,6 +79,8 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
     publishers: [],
     puts: [],
     calls: [],
+    policies: [],
+    assets: [],
     ...o,
   };
   const notFound = () => json(404, { error: { code: 'not_found', message: 'no such stream' } });
@@ -59,18 +95,46 @@ export function fakeServer(o: Partial<Omit<FakeServer, 'puts' | 'calls'>> = {}):
       st.puts.push({ path, body, ifMatch });
       const next = st.putAnswers.shift();
       if (next !== undefined) return next;
-      st.raw = body;
+      st.raw = st.maskOnSave === true ? masked(body) : body;
+      if (st.maskOnSave === true) st.resolved = { ...(st.resolved ?? {}), ...st.raw };
       st.etag = `"e${st.puts.length + 1}"`;
       return json(200, { stream: body, applied: 'outputs' }, { ETag: st.etag });
     }
     if (method === 'DELETE' && path.startsWith('/api/v1/sessions/')) return new Response(null, { status: 204 });
     if (method === 'DELETE') return new Response(null, { status: 204 });
     if (method === 'POST' && path === '/api/v1/reload') return json(200, { streams: [] });
-    if (path === '/api/v1/sessions')
+    if (path === '/api/v1/sessions') {
+      // Only publishers: a direction=play read lists none.
+      const list = u.searchParams.get('direction') === 'play' ? [] : st.publishers;
       return json(200, {
-        sessions: st.publishers.map((id) => ({ id, stream: u.searchParams.get('stream'), direction: 'publish' })),
-        total: st.publishers.length,
+        sessions: list.map((id, i) => ({
+          id,
+          direction: 'publish',
+          stream: u.searchParams.get('stream'),
+          served: u.searchParams.get('stream'),
+          output: 'rtmp',
+          remote: `192.0.2.${i + 1}:5000`,
+          secure: false,
+          authorized: false,
+          started_at: '2026-12-07T09:00:00Z',
+          last_seen_at: '2026-12-07T09:01:00Z',
+          bytes: 1024,
+        })),
+        total: list.length,
       });
+    }
+    if (path === '/api/v1/policies') {
+      if (st.old === true) return new Response('404 page not found\n', { status: 404 });
+      return typeof st.policies === 'function' ? st.policies() : json(200, { policies: st.policies });
+    }
+    if (path === '/api/v1/assets')
+      return typeof st.assets === 'function' ? st.assets() : json(200, { assets: st.assets });
+    if (path.startsWith('/api/v1/assets/')) {
+      const name = decodeURIComponent(path.slice('/api/v1/assets/'.length));
+      return Array.isArray(st.assets) && st.assets.some((a) => a.name === name)
+        ? new Response(new Blob(['png'], { type: 'image/png' }), { headers: { 'Content-Type': 'image/png' } })
+        : notFound();
+    }
     const m = /^\/api\/v1\/streams\/([^/]+)(\/resolved|\/status|\/thumbnail\.jpg)?$/.exec(path);
     if (m === null) return notFound();
     if (m[2] === '/resolved') return st.resolved === null ? notFound() : json(200, st.resolved);

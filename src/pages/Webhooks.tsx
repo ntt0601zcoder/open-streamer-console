@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { ApiError, api } from '../api/client';
 import { keyOf, useSession, useWebhooks, type Webhooks as WebhooksDoc } from '../api/queries';
@@ -7,9 +7,14 @@ import { allowed } from '../app/routes';
 import { useCan } from '../app/useCan';
 import { redactText } from '../lib/redact';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
 import { ErrorBanner, messageOf } from '../ui/ErrorBanner';
 import { formatCount, formatDateTime } from '../ui/format';
+import { Icon } from '../ui/icons';
+import { PageHeader } from '../ui/PageHeader';
+import { TableGhost } from '../ui/TableGhost';
+import { TableScroll } from '../ui/TableScroll';
 import { useToast } from '../ui/Toasts';
 import '../features/webhooks/webhooks.css';
 
@@ -50,27 +55,46 @@ const STATE_TEXT: Record<State, string> = {
   ok: 'Delivering',
   idle: 'Nothing sent yet',
 };
-const STATE_TONE: Record<State, 'tally' | 'program' | 'off'> = {
-  disabled: 'off',
-  failing: 'tally',
-  ok: 'program',
-  idle: 'off',
+
+/**
+ * Each state's lamp, in StatusLamp's families (R-CN15): a shape, a colour
+ * and a word, never colour alone. Failing is the tally's crossed ring,
+ * Delivering the program's filled circle, Nothing sent yet an empty ring,
+ * Disabled the muted dash.
+ */
+const STATE_LAMP: Record<State, { tone: 'tally' | 'program' | 'off' | 'muted'; shape: string; draw: ReactNode }> = {
+  failing: {
+    tone: 'tally',
+    shape: 'ring-cross',
+    draw: (
+      <>
+        <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M4 4l4 4M8 4l-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </>
+    ),
+  },
+  ok: { tone: 'program', shape: 'filled-circle', draw: <circle cx="6" cy="6" r="5" fill="currentColor" /> },
+  idle: {
+    tone: 'off',
+    shape: 'ring',
+    draw: <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="2" />,
+  },
+  disabled: {
+    tone: 'muted',
+    shape: 'dash',
+    draw: <rect x="1" y="5" width="10" height="2" rx="1" fill="currentColor" />,
+  },
 };
 
-/** A small lamp beside the state word, never colour alone (R-CN15). */
+/** The state as a badge lamp, as the stream list draws a stream's. */
 function StateCell({ state }: { state: State }) {
+  const l = STATE_LAMP[state];
   return (
-    <span className="lamp" data-tone={STATE_TONE[state]}>
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-        {state === 'ok' ? (
-          <circle cx="6" cy="6" r="5" fill="currentColor" />
-        ) : state === 'failing' ? (
-          <circle cx="6" cy="6" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        ) : (
-          <rect x="2" y="5" width="8" height="2" fill="currentColor" />
-        )}
+    <span className="lamp badge" data-tone={l.tone}>
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false" data-shape={l.shape}>
+        {l.draw}
       </svg>
-      {STATE_TEXT[state]}
+      <span className="lamp-word">{STATE_TEXT[state]}</span>
     </span>
   );
 }
@@ -124,27 +148,51 @@ function TestButton({ t }: { t: Target }) {
   );
 }
 
+/** The table's column heads, for its loading ghost. */
+const HEADS = ['Name', 'Target', 'State', 'Queued', 'Delivered', 'Failures', 'Dropped', 'Last error'];
+
+/** Where targets are edited: the config, with the cursor on its webhooks section. */
+const CONFIG_WEBHOOKS = '/config?section=webhooks';
+
 /**
  * Webhook targets (R-CN13): each target's state, queue, deliveries,
  * failures, drops and last error, and the event bus's counters. Targets
- * are edited in the config. An editor can queue a webhook.test event to
- * one target; the 202 means queued, and its delivery shows here.
+ * are edited in the config (Edit in Config, for an editor). An editor can
+ * queue a webhook.test event to one target; the 202 means queued, and its
+ * delivery shows here.
  */
 export function Webhooks() {
   const q = useWebhooks({ live: true });
   const can = useCan();
   const role = useSession()?.role;
   const data = q.data;
+  const config = role !== undefined && allowed('/config', role);
+  const n = data?.targets.length ?? 0;
 
   return (
-    <section className="page wh">
-      <h1>Webhooks</h1>
+    <section className="os-page wh">
+      <PageHeader
+        pretitle="Admin"
+        title="Webhooks"
+        actions={
+          config && n > 0 ? (
+            <Link href={CONFIG_WEBHOOKS} className="btn">
+              <Icon name="config" />
+              Edit in Config
+            </Link>
+          ) : undefined
+        }
+      >
+        <p className="page-subtitle text-secondary mt-1 mb-0">
+          Where the server sends its events. Targets are set in the config; their deliveries show here as they happen.
+        </p>
+      </PageHeader>
       {q.error !== null && <ErrorBanner error={q.error} onRetry={() => void q.refetch()} />}
       {data === undefined ? (
         q.error === null && (
-          <p className="page-note" aria-busy="true">
-            Reading the webhooks…
-          </p>
+          <Card title="Targets" flush>
+            <TableGhost heads={HEADS} label="Reading the webhooks…" />
+          </Card>
         )
       ) : (
         <>
@@ -153,96 +201,115 @@ export function Webhooks() {
               Event bus
             </h2>
             <dl className="wh-bus">
-              <div>
-                <dt>Events published</dt>
+              <div className="card card-sm wh-stat">
+                <dt className="subheader">Events published</dt>
                 <dd className="num">{formatCount(data.events.published)}</dd>
               </div>
-              <div>
-                <dt>Dropped before any target</dt>
+              <div className="card card-sm wh-stat">
+                <dt className="subheader">Dropped before any target</dt>
                 <dd className="num">{formatCount(data.events.dropped)}</dd>
               </div>
             </dl>
           </section>
-          {data.targets.length === 0 ? (
-            <EmptyState
-              title="No webhook targets."
-              action={
-                role !== undefined && allowed('/config', role) ? <Link href="/config">Open Config</Link> : undefined
-              }
-            >
-              Targets are set in the config's webhooks section.
-            </EmptyState>
+          {n === 0 ? (
+            <div className="card">
+              <EmptyState
+                icon="webhooks"
+                title="No webhook targets."
+                action={
+                  config ? (
+                    <Link href={CONFIG_WEBHOOKS} className="btn btn-primary">
+                      <Icon name="config" />
+                      Open Config
+                    </Link>
+                  ) : undefined
+                }
+              >
+                Targets are set in the config's webhooks section.
+              </EmptyState>
+            </div>
           ) : (
-            <div className="table-wrap">
-              <table className="table wh-table">
-                <caption className="visually-hidden">Webhook targets</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Name</th>
-                    <th scope="col">Target</th>
-                    <th scope="col">State</th>
-                    <th scope="col" className="num">
-                      Queued
-                    </th>
-                    <th scope="col" className="num">
-                      Delivered
-                    </th>
-                    <th scope="col" className="num">
-                      Failures
-                    </th>
-                    <th scope="col" className="num">
-                      Dropped
-                    </th>
-                    <th scope="col">Last error</th>
-                    {can.write && (
-                      <th scope="col">
-                        <span className="visually-hidden">Actions</span>
+            <Card title="Targets" subtitle={`${formatCount(n)} ${n === 1 ? 'target' : 'targets'}`} flush>
+              <TableScroll label="Webhook targets">
+                <table className="table table-vcenter card-table wh-table">
+                  <caption className="visually-hidden">Webhook targets</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Name</th>
+                      <th scope="col">Target</th>
+                      <th scope="col">State</th>
+                      <th scope="col" className="num">
+                        Queued
                       </th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.targets.map((t) => (
-                    <tr key={t.name} data-name={t.name}>
-                      <th scope="row" className="mono wh-name">
-                        {t.name}
+                      <th scope="col" className="num">
+                        Delivered
                       </th>
-                      <td className="mono wh-target">
-                        {t.kind === 'file' ? 'File ' : ''}
-                        {redactText(t.target)}
-                      </td>
-                      <td>
-                        <StateCell state={stateOf(t)} />
-                        {t.last_delivered_at !== undefined && (
-                          <span className="wh-sub">Last delivered {formatDateTime(t.last_delivered_at)}</span>
-                        )}
-                      </td>
-                      <td className="num">{formatCount(t.queued)}</td>
-                      <td className="num">{formatCount(t.delivered)}</td>
-                      <td className="num">{formatCount(t.failures)}</td>
-                      <td className="num">{formatCount(t.dropped)}</td>
-                      <td className="wh-error">
-                        {t.last_error === undefined || t.last_error === '' ? (
-                          <span className="wh-sub">None</span>
-                        ) : (
-                          <>
-                            {redactText(t.last_error)}
-                            {t.last_error_at !== undefined && (
-                              <span className="wh-sub">{formatDateTime(t.last_error_at)}</span>
-                            )}
-                          </>
-                        )}
-                      </td>
+                      <th scope="col" className="num">
+                        Failures
+                      </th>
+                      <th scope="col" className="num">
+                        Dropped
+                      </th>
+                      <th scope="col">Last error</th>
                       {can.write && (
-                        <td className="wh-actions">
-                          <TestButton t={t} />
-                        </td>
+                        <th scope="col">
+                          <span className="visually-hidden">Actions</span>
+                        </th>
                       )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {data.targets.map((t) => (
+                      <tr key={t.name} data-name={t.name}>
+                        <th scope="row" className="mono wh-name">
+                          {t.name}
+                        </th>
+                        <td className="mono wh-target">
+                          {t.kind === 'file' ? 'File ' : ''}
+                          {redactText(t.target)}
+                        </td>
+                        <td className="wh-state">
+                          <StateCell state={stateOf(t)} />
+                          {t.last_delivered_at !== undefined && (
+                            <span className="wh-sub">
+                              Last delivered{' '}
+                              <time className="nowrap" dateTime={t.last_delivered_at}>
+                                {formatDateTime(t.last_delivered_at)}
+                              </time>
+                            </span>
+                          )}
+                        </td>
+                        <td className="num">{formatCount(t.queued)}</td>
+                        <td className="num">{formatCount(t.delivered)}</td>
+                        <td className="num">{formatCount(t.failures)}</td>
+                        <td className="num">{formatCount(t.dropped)}</td>
+                        <td className="wh-error">
+                          {t.last_error === undefined || t.last_error === '' ? (
+                            <span className="wh-sub">None</span>
+                          ) : (
+                            <>
+                              {redactText(t.last_error)}
+                              {t.last_error_at !== undefined && (
+                                <span className="wh-sub">
+                                  <time className="nowrap" dateTime={t.last_error_at}>
+                                    {formatDateTime(t.last_error_at)}
+                                  </time>
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </td>
+                        {can.write && (
+                          <td className="wh-actions">
+                            <TestButton t={t} />
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
+            </Card>
           )}
         </>
       )}

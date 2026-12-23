@@ -1,0 +1,1 @@
+MIT. Its licence is in tabler/LICENSE.txt, beside this file.

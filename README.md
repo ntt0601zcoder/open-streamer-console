@@ -28,11 +28,15 @@ console. Use the console it serves at /console/."
 - [Sign out after inactivity](#sign-out-after-inactivity)
 - [Roles](#roles)
 - [Pages](#pages)
+- [With Open Streamer v2.0.1](#with-open-streamer-v201)
+- [Look and feel](#look-and-feel)
+- [Browsers](#browsers)
 - [Playing streams](#playing-streams)
 - [Play URLs behind a reverse proxy](#play-urls-behind-a-reverse-proxy)
 - [Security notes](#security-notes)
 - [Development](#development)
 - [Releasing](#releasing)
+- [License](#license)
 
 ## Embedded use
 
@@ -174,8 +178,8 @@ sides pass are in `contract/servers-cases.json`.
 
 A console on another origin, such as `osconsole` or the embedded console of
 another server, may call a server's API only from an origin listed in that
-server's `server.api.cors`. CORS is off by default. Like every `server` key, a
-change takes a restart.
+server's `server.api.cors`. CORS is off by default. Like every `server.api`
+key, a change takes a restart.
 
 The full block, with each default:
 
@@ -240,8 +244,8 @@ What a failure says:
 
 **Cleartext.** When the password would cross the network in clear (an
 `http://` server whose host is not `127.0.0.0/8`, `::1` or `localhost`), the
-login form and the slate say "Not encrypted: your password crosses the network
-in clear."
+login form and a notice under the top bar say "Not encrypted: your password
+crosses the network in clear."
 
 **An https console and an http server.**
 
@@ -261,13 +265,14 @@ in clear."
 - Your password lives in this tab's memory only. Reloading or closing the tab
   signs out.
 - Each tab signs in on its own.
-- **Sign out** and **Switch server** are in the slate's menu. Both drop the
+- **Sign out** and **Switch server** are in the user menu at the top right. Both drop the
   password and every cached answer. Switch server signs out first.
 - If the server stops accepting your password (it was changed, or the user
   removed), the console signs out with "You were signed out: the server no
   longer accepts your password." After you sign in again it returns to the
   page you were on.
-- The slate's menu shows the console's version and the server's.
+- The top bar always shows the server you are signed in to and your user
+  name. The user menu shows the console's version and the server's.
 
 ## What the browser keeps
 
@@ -275,18 +280,21 @@ One `localStorage` key, `osc.prefs`, with conveniences only:
 
 - the last server address and the last user name;
 - up to 5 recently typed addresses (each removable from the picker);
-- the theme (System, Light or Dark);
-- the idle setting.
+- the theme (System, Light or Dark), set in Settings or with the light/dark
+  switch in the top bar;
+- the idle setting and the Autoplay previews setting;
+- the Streams page's view (list or grid).
 
 Never a password, a header value or a token. The console uses no
-`sessionStorage`, no IndexedDB and no cookies. CI checks this
-(`npm run check-forbidden`).
+`sessionStorage`, no IndexedDB and no cookies. CI checks this, in the
+source (`npm run check-forbidden`) and in the browser after every
+end-to-end test, players included.
 
 ## Sign out after inactivity
 
 It is **off by default**.
 
-Turn it on in **Settings** (the slate's menu): **Sign out after inactivity**,
+Turn it on in **Settings** (Admin › Settings, or the user menu): **Sign out after inactivity**,
 with Off, 15 min, 30 min, 60 min or 120 min. It applies at once and is kept in
 this browser.
 
@@ -315,24 +323,62 @@ Routing is by hash, so a page's address looks like
 `http://127.0.0.1:8090/#/streams/cam1`. A route your role cannot open sends you
 to your landing page.
 
-| Page       | Address                         | Roles          | What it does                                                                                                                                                                                                                                       |
-| ---------- | ------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign in    | `#/login`                       | anyone         | Pick a server and sign in.                                                                                                                                                                                                                         |
-| Rundown    | `#/`                            | viewer, editor | "Needs attention" first (no input, backoff, failing pushes, load errors, a stale or restart-required config, a certificate near expiry, failing webhooks), then one "On air" line of counts.                                                       |
-| Streams    | `#/streams`                     | viewer, editor | Every configured and runtime stream with its state.                                                                                                                                                                                                |
-| Stream     | `#/streams/<name>`              | viewer, editor | Tabs Overview (state, thumbnail, player, play URLs), Document (as written and as resolved), and for editors Edit and JSON. A DVR link when the stream records. Editors can also delete it, kick its publisher and make a runtime stream permanent. |
-| New stream | `#/new-stream`                  | editor         | Create a stream.                                                                                                                                                                                                                                   |
-| Sessions   | `#/sessions`                    | viewer, editor | Play and publish sessions, filtered by stream, output and direction. Editors can kick one.                                                                                                                                                         |
-| DVR        | `#/dvr/<name>`                  | viewer, editor | A stream's recordings: a timeline, a table of ranges, and playback from any point. The stream's page links to it when the stream records.                                                                                                          |
-| Tokens     | `#/tokens`                      | editor, token  | Mint a play or publish token for a stream.                                                                                                                                                                                                         |
-| Assets     | `#/assets`                      | viewer, editor | The server's assets. Editors upload, replace and delete.                                                                                                                                                                                           |
-| VOD        | `#/vod`, `#/vod/<mount>/<path>` | viewer, editor | Browse the VOD mounts. Editors upload and delete, and use a file as a stream's input.                                                                                                                                                              |
-| Config     | `#/config`                      | editor         | Edit the whole config file as YAML, with a diff before saving, the users panel (add a user, change a password), and reload from disk.                                                                                                              |
-| Events     | `#/events`                      | viewer, editor | The server's events, live.                                                                                                                                                                                                                         |
-| Webhooks   | `#/webhooks`                    | viewer, editor | Each webhook target's state. Editors can send a test.                                                                                                                                                                                              |
-| Metrics    | `#/metrics`                     | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                  |
+| Page          | Address                                  | Roles          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------- | ---------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign in       | `#/login`                                | anyone         | Pick a server and sign in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Dashboard     | `#/`                                     | viewer, editor | Four stat cards (streams running, viewers, ingest bitrate, transcoders) with sparklines, then "Needs attention" (no input, backoff, failing pushes, load errors, a stale or restart-required config, a certificate near expiry, failing webhooks, a playback policy that refuses plays because the server's GeoIP database is not available).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Streams       | `#/streams`                              | viewer, editor | Every configured and runtime stream with its state, as a list or (**Grid**, `?view=grid`) as cards; the header counts the running streams, those that need attention and all. Each row also shows the uptime, Exhausted or Degraded, the input dots, the last error with its part and time, restarts and rebuilds, each push's state and REC while it records.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Stream        | `#/streams/<name>`                       | viewer, editor | The player and a Now card (state, viewers with a sparkline, inputs, tracks) at the top. Then the stream's whole configuration in read-only cards, each unit marked as its own or inherited from its template, with the live state beside it. Then its sessions (its own player among them) and recent events. Then the documents as written and as resolved. Editors: Edit, Disable/Enable, Delete and Kick publisher; Make permanent on a runtime stream. The header and the Now card show Exhausted or Degraded and the last error with its part and time. Each configuration card has Edit for editors.                                                                                                                                                                                                                                                                                                                                                          |
+| Stream editor | `#/streams/<name>/edit`                  | editor         | One page for the fields of a stream, in sections with a section nav: inputs (each with Advanced options: MPEG-TS program, PIDs, HTTP headers), tracks, outputs, play protection, push destinations, the ladder with quality presets (2160p to 360p), the audio, and the watermark (an image from Assets with a preview, or text with a font and a clock), recording (DVR), live segments (server v2.0.1) and thumbnail. Header values, the SRT passphrase and push stream keys are write-only: a stored one shows as xxxxx, with Replace. Each unit is marked as its own or inherited, with Reset to template. You edit freely; Save checks everything and shows each error on its field and in a summary. Save then shows a review (what changes, what should happen, and a diff of the stored document against yours, secrets hidden); Confirm save sends it. Advanced (JSON) edits the same draft as JSON. Opened from the stream page's Edit, or a card's Edit. |
+| New stream    | `#/new-stream`                           | editor         | Create a stream on the same editor, with the same review.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Sessions      | `#/sessions`                             | viewer, editor | Play and publish sessions, filtered by stream, output and direction, with counts by direction and output above them. Editors can kick one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| DVR list      | `#/dvr`                                  | viewer, editor | The streams that record, each linking to its DVR page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| DVR           | `#/dvr/<name>`                           | viewer, editor | A stream's recordings: a timeline, a table of ranges, and playback from any point. The stream's page links to it when the stream records.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Tokens        | `#/tokens`                               | editor, token  | Mint a play or publish token for a stream.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Policies      | `#/policies`, `#/policies/<code>`        | viewer, editor | The playback policies (server v2.0.1): each with its token rule, its rules and who names it. A policy's page counts its refusals by reason. Editors create, edit and delete.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Policy editor | `#/new-policy`, `#/policies/<code>/edit` | editor         | Create a policy, or edit one, with the same Save, review and diff as a stream's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Assets        | `#/assets`                               | viewer, editor | The server's assets, each image with a preview and each name with Copy. Editors upload (a chosen image is previewed first), replace and delete.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| VOD           | `#/vod`, `#/vod/<mount>/<path>`          | viewer, editor | Browse the VOD mounts: a folder path to click back up, and a Parent folder row. Editors upload and delete, and use a file as a stream's input.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Config        | `#/config`                               | editor         | Edit the whole config file as YAML, freely: Save opens a review with what changes and a diff, and nothing is sent until **Apply**. Also the users panel (add a user, change a password), the templates with the streams that use each, **Open a file…**, and reload from disk.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Events        | `#/events`                               | viewer, editor | The server's events, live.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Webhooks      | `#/webhooks`                             | viewer, editor | Each webhook target's state. Editors can send a test.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Metrics       | `#/metrics`                              | viewer, editor | The server's `/metrics`, the scrape URL and a Prometheus snippet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-**Settings** is a dialog in the slate's menu, not a page.
+**The dashboard** reads `/status` live, and `/metrics` on opening and then
+every 30 s while its tab is visible (never while hidden), for its Transcoders
+and Ingest bitrate cards. Transcoders counts the streams with a ladder (a
+thumbnail-only stream is not one) and, of those, the ones whose transcoder
+runs. With server v2.0.1 Ingest bitrate adds up the active inputs' rates from
+`/status`; with an older one it comes from `/metrics`, and reads `Not reported`
+until the server exports `openstreamer_stream_input_bytes_total`. The
+sparklines keep the last 30 reads, in the page only.
+
+**Streams** is a list by default; **View: Grid** shows the same filtered
+streams as cards, and the choice is kept in the address (`?view=grid` or
+`?view=list`) and in this browser. A card has the stream's thumbnail (read
+only while the card is on screen, again every minute; a stream that has no
+thumbnail less often, up to every 10 minutes), its name, state with
+Exhausted or Degraded, last error, protocol, REC and track chips, and **Open**
+(and **Edit** for an editor), and its viewers. The grid has one column on a phone and gains
+columns as the window widens, so cards never stretch on a wide screen. While
+the first reads run, both views show placeholder rows or cards. The header
+counts the running streams, those that need attention (Exhausted, Degraded,
+backoff or no input) and all of them. REC comes from `/metrics`
+(`openstreamer_dvr_recording`), read every minute while the tab is visible.
+
+**Settings** is a dialog, opened from Admin or from the user menu at the top
+right. It holds the theme, the idle sign-out and **Autoplay previews** (on by
+default: an open stream's page starts its preview muted, and so does a card
+of the Streams grid while you point at or focus it; a stream that needs a
+token never starts on its own; each preview is a viewer session, see
+[Playing streams](#playing-streams)). The theme follows the
+system until you pick one there or with the light/dark switch in the top bar;
+Settings' **System** follows the system again.
+
+The navigation groups the pages: Dashboard, Streams, **Live** (Sessions,
+Events, Metrics), **Library** (VOD, DVR, Assets) and **Admin** (Config, Users,
+Tokens, Policies, Webhooks, Settings). Admin › Users opens the config editor's
+Users panel. Below 768 px the navigation folds behind the **Navigation** button.
 
 How edits are saved:
 
@@ -341,33 +387,227 @@ How edits are saved:
   or "Discard mine".
 - A secret shows as `xxxxx`. **Replace** empties it for typing; **Keep** puts
   the mask back, and the server keeps the stored value.
+- **The stream editor and the config editor work like a text editor.** You
+  edit a local draft freely, and nothing is checked while you type. The first
+  press of **Save** checks the whole draft and shows every error on its field
+  and in a summary; with none, it shows a review (what changes, what should
+  happen, and a diff, secrets hidden). Only the second press (**Confirm
+  save**, or **Apply** in the config) sends anything.
 - A unit inherited from a template is marked "inherited from {template}".
-  Editing it makes the stream stop inheriting it, and the console asks first.
+  Editing it makes the stream stop inheriting it, and the review says so
+  before anything is sent.
+- **A server newer than the console** may keep settings in a stream that the
+  form has no field for. The form names them at its top, leaves them as they
+  are and sends them back with a save, each with the input, push, rendition or
+  unit it belongs to. Turning on **Copy** for a rendition or the audio, or
+  turning the watermark **Off**, clears that block, these settings with it.
+  One that comes from the template stays there; one that is inside a unit is
+  copied into the stream when that unit is edited. **Advanced (JSON)** shows
+  and changes the stream's own, and the review says which of them a save
+  changes or removes. The checks at Save pass over them: the server judges
+  them. A playback policy keeps such settings too: its page and its form name
+  them, and **Config** shows and changes them.
 - Passwords set in the users panel are hashed in the browser (PBKDF2-SHA-256,
   600000 iterations). Only the hash goes into the config.
 
 **Live updates.** The console follows `GET /api/v1/events` with one feed per
 browser for each server and user. One tab reads it and shares it with the
-others. A server holds at most 16 feeds, 4 per user. When it is full, the
-slate says "Live updates paused: too many open feeds" and the console
+others. A server holds at most 16 feeds, 4 per user. When it is full, a
+notice under the top bar says "Live updates paused: too many open feeds" and the console
 retries.
+
+**A page that fails to load**, such as one opened after the console was
+upgraded under an open tab, says so and offers **Reload**. The password is in
+the tab's memory only, so you sign in again and come back to the same address.
+
+## With Open Streamer v2.0.1
+
+A v2.0.1 server gives the console more to show and to do. With a v2.0.0 server
+these parts stay hidden.
+
+What an editor can do:
+
+- **Playback policies** (Admin › Policies): who may play, by address, country,
+  player, page domain and token. A stream or a template names one; the player
+  says which policy refused a play, and why when the policy's counts tell.
+- **Renditions.** H.264, H.265 or AV1 with their encoders, presets, profiles
+  and levels, the width and the fit, and the frame rate. The deinterlacer and
+  the key frame interval are the whole ladder's.
+- **A stream's other settings.** The length of the live HLS and DASH segments
+  and how many a playlist lists, with the seconds that makes. The renditions a
+  recording keeps. The audio's gain and the watermark's margins.
+- **Titles, descriptions and tags**, for people: the name stays the identifier,
+  in every address and question, no template gives them, and an edit touches
+  nothing that runs. The list, the grid and the stream page show a stream's
+  title with its name beside it. The search finds the name, the title, the tags
+  and the template, with or without accents. **Tags** filters the list to the
+  streams with every ticked tag and keeps them in the address (`?tag=a&tag=b`);
+  a tag on the stream page opens the list filtered by it.
+- **Push destinations** take a name and a switch. The URLs of two may look the
+  same, since only the start of a stream key is shown: a name then keeps each
+  key with its destination. The stream page's Now card lists them with their
+  state. An editor switches one off there, and on again, after a question; its
+  URL and key stay in the config, and no viewer and no other destination is
+  touched. When they come from a template, the question says that the stream
+  then writes its own outputs.
+- **The input switch.** An editor puts a stream on another input by hand
+  (**Switch input**, on the stream page, and in the list from 1200 px wide),
+  and back to automatic. The page says why when an input does not take over in
+  time.
+- **Restart.** An editor ends a stream's run and starts it again with the same
+  configuration, after a question that says what viewers notice.
+
+What the pages show:
+
+- **Live stats.** Each input's state, rate, packet loss and recent errors, the
+  tracks, and each rendition's size, frame rate, bitrate and speed: on the
+  stream page, and in short in the list, the grid and the dashboard.
+- **Failed inputs.** The server does not retry a failed input while another
+  plays by hand or above it, and calls it idle. The console shows it as failed,
+  with the reason, until it sees it deliver again. A console opened after the
+  input recovered cannot know that it did: it shows it as failed until it is in
+  use or on standby, or until the stream starts a new run.
+- **Codec-aware playback.** The player offers only what this browser decodes,
+  and names the codec when nothing plays.
+- **Countries.** With `sessions.geoip_db` set, Sessions and Events name the
+  country of each viewer's address. The filter works on the sessions listed,
+  the first 1000.
+
+The Config page shows the document as the server sends it, to editors only:
+secrets, and with v2.0.1 users' password hashes too, as `xxxxx`, but the server's
+directory settings as they are. A v2.0.0 server sends the password hashes as they
+are. Show the page only to people who may see those.
+
+## Look and feel
+
+The console is a Tabler dashboard. It uses Tabler's prebuilt CSS only: no
+Tabler or Bootstrap JS, and its icons are Tabler Icons copied into the source.
+
+- **The top bar.** The brand, then at the right the server you are signed in
+  to (its name or address, with a 4 px stripe for how you picked it: blue for
+  **This server**, ink for a listed server, amber for a typed address), the
+  light/dark switch, and the user menu (the user, the role, the console's and
+  the server's versions, the media listeners, Settings, Switch server, Sign
+  out). The server and the user show at every width.
+- **The navigation**, on a second row: Dashboard, Streams, **Live**
+  (Sessions, Events, Metrics), **Library** (VOD, DVR, Assets) and **Admin**
+  (Config, Users, Tokens, Policies, Webhooks, Settings). Below 768 px it folds
+  behind the **Navigation** button.
+- **Pages** open with a header (a pretitle, the title and the page's
+  actions). Content sits in cards, and tables are compact card tables. The
+  dashboard opens with four stat cards with sparklines drawn in plain SVG.
+- **Full width, on a phone, a tablet and a desktop.** The console fills the
+  window at any width, from 375 px to 2560 px, and the page never scrolls
+  sideways: a table wider than its card scrolls inside the card (or leaves
+  out its least useful columns), grids gain columns on very wide screens,
+  dialogs fit a phone, every target is at least 24 px (a link within a
+  sentence is as tall as its line), and a phone's primary buttons are 44 px
+  tall. `e2e/responsive.spec.ts` checks every page at 375, 768, 1024, 1200,
+  1440, 1920 and 2560 px.
+- **Themes.** Light and dark. The theme follows the system
+  (`prefers-color-scheme`) until the switch or Settings pins one.
+- **Status lamps.** Every state is a shape, a colour and a word, never
+  colour alone, in AA colours in both themes.
+- **Type.** Atkinson Hyperlegible Next for the interface and JetBrains Mono
+  for names, URLs and other machine literals, both served by the console
+  itself.
+- **Motion.** Tabler's transitions, removed when the system asks for reduced
+  motion. Lamps never blink.
+
+## Browsers
+
+The console needs Chrome or Edge 119, Firefox 128, or Safari (macOS or iOS)
+16.4 or later: its stylesheet uses `color-mix()`, relative colours and
+`:has()`.
 
 ## Playing streams
 
-The Overview tab plays a stream in the page when its HLS or DASH output is on.
+A stream's page opens with its player, in a 16:9 frame, and a Now card beside
+it (below it on a narrow screen).
 
-- **HLS** plays with hls.js, and **DASH** with dash.js, wherever the browser
-  has `MediaSource`, or `ManagedMediaSource` (iOS Safari 17.1 and later).
-- **Without either** (iOS Safari 16 to 17.0), the native player plays HLS
-  only, and only a stream that needs no token. A protected stream shows its
-  URLs with "This browser can only play this stream in an external player."
-  DASH shows "This browser can't play DASH in the page: use HLS, or an
-  external player."
-- **A protected stream** (`outputs.play_auth: true`). An editor's player mints its own
-  token: 900 s, for that stream, with the id `console`. When it expires the
-  player stops with "Preview ended: its token expired. Play again." A viewer
-  cannot mint, so the page says "This stream needs a play token. An editor or
-  a token user can mint one."
+- **An open stream plays at once**, muted, with an **Unmute** button. If the
+  browser still refuses to start it, a **Play** button covers the picture.
+  Turn **Autoplay previews** off in Settings and every open stream waits for
+  that button instead.
+- **Protocol** chooses what plays, and lists only what the stream serves:
+  - **HLS (fMP4)** (the default, `cmaf/master.m3u8`), **HLS (TS)** and
+    **DASH** play in the page with hls.js and dash.js;
+  - **HTTP-TS** (`/live/<name>/stream.ts`) plays in the page with mpegts.js;
+  - **RTMP**, **RTMPS**, **RTSP**, **RTSPS** and **SRT** can't play in a
+    browser. Their tab shows the URL, with **Copy** for an open stream, and how
+    to open it: `ffplay "<url>"`, or VLC's Media → Open Network Stream. A
+    stream with an SRT passphrase says to add it; the console never shows it.
+- **The live bar** has play/pause, mute, a **Live** badge and full screen,
+  and nothing to seek with. A player keeps itself about three segments behind
+  the live edge (6 s with segments of 2 s, 30 s with 10 s). **Go live** shows
+  when the picture has fallen more than one segment further than that, and at
+  least 10 s behind, and takes it back to where the player keeps itself.
+  While hls.js picks the quality of a master playlist by itself, the bar says
+  which (`Auto · 720p`).
+- **Connecting and reconnecting.** The player says **Connecting…** until the
+  picture plays. When the stream is lost (a network error, a missing
+  playlist) it says **Reconnecting…** with the reason, and tries again after
+  3 s, 5 s, then every 10 s for a minute, only while the tab is visible;
+  **Retry** tries at once. After that minute, or at once when the server
+  refuses the stream (HTTP 401 or 403, on HLS, DASH and HTTP-TS alike), it
+  says **Couldn't play**, with **Retry**; the **Live** badge is hidden while
+  it reconnects or has given up. A stalled picture is left to the player
+  libraries, which nudge it on by themselves. A stream that comes up while its
+  page is open (its state turns running) starts playing again without a click.
+  None of this mints a token.
+- **DVR**, beside the live protocols when the stream records (its
+  `dvr.retention_hours` is above 0), plays the last 6 h of the recording in
+  the same player over `/dvr/<name>/index.m3u8`. It needs HLS on and an HTTP
+  media listener; otherwise the tab says why. Its bar is a timeline of the
+  recorded ranges, with the gaps hatched and a playhead: click or drag to
+  seek, or use the keys (arrows 10 s, Page Up/Down 60 s, Home and End), and
+  read the wall-clock time beside it; a mouse over the bar shows the time
+  under it. It starts 5 minutes before the end. While the stream records, a
+  seek never lands in the recording's first seconds, which retention is about
+  to prune: 10 s and a segment (12 s with segments of 2 s).
+  At the end of what it was asked for it goes on when more is recorded, and
+  otherwise says it caught up, with **Go live**. The live tabs keep their
+  **Live** badge and no seek bar. For anything older than 6 h, **Open the
+  DVR page**. A protected stream's DVR tab uses the same preview token:
+  seeking never mints another.
+- **A hidden tab.** The player starts only while the page is visible. After
+  60 s hidden it stops, so a forgotten tab holds no media session, and it
+  starts again when you come back.
+- **Below the player**, the URL playing now, and **All play URLs**, folded.
+- **In the Streams grid**, an open stream that is running plays live, muted
+  and without controls, in its card while you point at it (after a quarter of
+  a second) or while keyboard focus rests in the card (0.6 s on one element,
+  so tabbing across the grid plays nothing), one card at a time; it stops when
+  the pointer or focus leaves, the card scrolls out of view or the tab is
+  hidden, and plays again when you come back with the pointer still on it.
+  It tries HTTP-TS first (it starts at the live edge), then HLS (fMP4), HLS
+  (TS) and DASH. **A preview is a viewer session** like any other: it shows
+  in Sessions and in the viewer counts. An HTTP-TS session ends when the
+  preview stops; an HLS or DASH one (a stream with no HTTP-TS) stays until
+  the server's `sessions.idle_timeout_sec` (30 s by default) has passed.
+  With **Autoplay previews** off, with reduced motion asked for, or on a
+  touch screen (which has no hover), nothing plays on its own: the card's
+  **Preview** button plays and stops it. A touch
+  screen gets the button rather than a tap on the card, so a tap on the name
+  still opens the stream. A protected stream never plays in the grid and the
+  grid never mints a token: its card says **Needs a token**.
+- **Engines.** hls.js, dash.js and mpegts.js play wherever the browser has
+  `MediaSource`, or `ManagedMediaSource` (iOS Safari 17.1 and later).
+  **Without either** (iOS Safari 16.4 to 17.0), the native player plays HLS
+  only, and only a stream that needs no token; DASH and HTTP-TS get no tab. A
+  protected stream says "This browser can only play this stream in an
+  external player." An open DASH-only stream says "This browser can't play
+  DASH in the page: use HLS, or an external player."
+- **A protected stream** (`outputs.play_auth: true`) never mints on its own.
+  An editor sees its thumbnail (when it makes one) and **Play preview (mints a
+  15-min token)**. That click mints one token, 900 s, for that stream, with
+  the id `console`; the player holds it, shows it nowhere, and reuses it for
+  every protocol you switch to in the same visit. When it expires the player
+  stops with "Preview ended: its token expired. Play again.", and
+  **Play again** mints a new one. A viewer cannot mint, so the page says "This
+  stream needs a play token. An editor or a token user can mint one." The
+  URLs show `token=xxxxx` where the token goes, and an editor can **Mint a
+  play token** to share.
 - **Tokens page.** A minted token is shown once, with its play or publish
   URLs. Copy it then: closing the dialog forgets it.
 
@@ -448,8 +688,8 @@ The npm scripts:
 | `npm run fmt`             | Formats with Biome.                                                                                                                                                                                                          |
 | `npm test`                | Vitest with coverage (80 % of lines).                                                                                                                                                                                        |
 | `npm run check-deps`      | Fails on a direct dependency not in `deps.allow`, or a version that is not exact.                                                                                                                                            |
-| `npm run check-forbidden` | Fails on storage other than `osc.prefs`, cookies, `innerHTML`, `eval`, logging, and a second browser context in a spec.                                                                                                      |
-| `npm run budget`          | Fails when the entry chunk is over 200 KiB gzip, or another chunk over 450 KiB.                                                                                                                                              |
+| `npm run check-forbidden` | Fails on storage other than `osc.prefs`, cookies, `innerHTML`, `eval`, logging, a second browser context in a spec, and any import of Tabler's JS, Bootstrap or Popper.                                                      |
+| `npm run budget`          | Fails when the entry chunk is over 200 KiB gzip, another chunk over 450 KiB, or the entry's CSS over 110 KiB.                                                                                                                |
 | `npm run api:types`       | Regenerates `src/api/schema.ts` from `api/openapi.json`.                                                                                                                                                                     |
 | `npm run api:check`       | `api:types`, then fails if `src/api/schema.ts` changed.                                                                                                                                                                      |
 | `npm run e2e`             | `playwright test`, for a runner that has set up the env contract itself.                                                                                                                                                     |
@@ -502,8 +742,13 @@ pushes to them, and in every run of `release.yml`, which calls it:
 - `go`: `go vet`, `gofmt -l` and `go test -race` against that site, then the
   release build (`scripts/release/build.sh`), which publishes nothing. A
   version bump without its `CHANGELOG.md` section fails here.
-- `e2e`: the suite in standalone mode, against the server repo's `rebuild`
+- `e2e`: the suite in standalone mode, against the server repo's `main`
   branch. The repository variable `OSV2_SERVER_REF` overrides that branch.
+- `transcoder` and `e2e-ladder`: the server's transcoder, built from the same
+  branch, and the ladder and codec tests with it, on CPU encoders. A skipped
+  test fails the job.
+- `e2e-older-server`: the `main` project against server v2.0.0, which the
+  console must still work with.
 
 A pull request into `release` runs `release-gate` alone
 (`.github/workflows/release-gate.yml`), never `ci.yml`.
@@ -618,7 +863,7 @@ still newer one takes the waiting one's place.
   seconds a release that must not be cut. When the commit already carries
   the version's tag, it answers `nothing to do`, and `ci` and `build` are
   skipped.
-- `ci` runs `ci.yml` (`verify`, `go` and `e2e`) on the merge commit.
+- `ci` runs `ci.yml` (`verify`, `go`, `transcoder` and every `e2e` job) on the merge commit.
 - `build` makes the six files and the notes with a read-only token, from the
   site `verify` built (`scripts/release/build.sh`).
 - `publish`, the one job that may write, checks again what can have changed
@@ -636,3 +881,8 @@ run would do.
 
 MIT. See [LICENSE](LICENSE). The fonts (Atkinson Hyperlegible Next and
 JetBrains Mono) are under the SIL Open Font License, shipped beside them.
+Tabler's CSS (MIT), Tabler Icons (MIT) and mpegts.js (Apache-2.0) ship with
+their licences under `licenses/`, mpegts.js with the notices of the code its
+bundle includes. `licenses/THIRD-PARTY-NOTICES.txt`, which the build writes,
+holds the licence of every npm package in the site; the build fails when one
+has none (`src/assets/notices/` holds the texts a package does not ship).

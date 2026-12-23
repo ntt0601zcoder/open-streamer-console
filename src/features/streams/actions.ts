@@ -42,6 +42,7 @@ export const OUTCOME_TEXT: Record<Applied, string> = {
   started: 'Enabled: the stream started',
   stopped: 'Disabled: the stream stopped',
   unchanged: 'Saved: applied as unchanged',
+  metadata: 'Saved: only the title, the description or the tags changed. Nothing that runs was touched.',
   outputs: 'Saved: applied as outputs',
   live: 'Saved: applied as live',
   rebuild: 'Saved: applied as rebuild. Its viewers reconnected.',
@@ -111,6 +112,19 @@ export async function kickPublisher(name: string, client: QueryClient = queryCli
   return n;
 }
 
+/**
+ * POST /restart: the server ends name's running generation and builds it
+ * again. It answers before the stream is up, so what it answers is not
+ * kept; the states are read again, after a refusal too.
+ */
+export async function restartStream(name: string, client: QueryClient = queryClient): Promise<void> {
+  try {
+    await api(`${streamPath(name)}/restart`, { method: 'POST' });
+  } finally {
+    void refreshStream(name, client);
+  }
+}
+
 /** DELETE name with If-Match. */
 export async function deleteStream(
   name: string,
@@ -138,13 +152,17 @@ export async function reloadFromDisk(name: string, client: QueryClient = queryCl
 
 /** A 422's field paths, normalised: inputs[0].url is inputs.0.url. */
 const FIELD_RE =
-  /(?:^|[\s:])((?:name|disabled|template|inputs|layout|audio_language|transcode|thumbnail|dvr|outputs)(?:\[\d+\])?(?:\.[a-z_]+(?:\[\d+\])?)*):\s/;
+  /(?:^|[\s:])((?:name|title|description|tags|disabled|template|inputs|layout|audio_language|transcode|thumbnail|dvr|live|outputs|playback_policy)(?:\[\d+\])?(?:\.[a-z_]+(?:\[\d+\]|\["[^"\s]+"\])?)*):\s/;
 
-/** The field path a 422 error text names, or null. */
+/**
+ * The field path a 422 error text names, or null. A header is written
+ * inputs[0].headers["X-A"] (spec.HeaderField) and read as
+ * inputs.0.headers.X-A, its name kept whole, dots included.
+ */
 export function fieldOf(text: string): string | null {
   const m = FIELD_RE.exec(text);
   if (m?.[1] === undefined) return null;
-  return m[1].replace(/\[(\d+)\]/g, '.$1');
+  return m[1].replace(/\[(\d+)\]/g, '.$1').replace(/\["([^"\s]+)"\]/g, '.$1');
 }
 
 /**
@@ -152,18 +170,35 @@ export function fieldOf(text: string): string | null {
  * else its closest parent (outputs.push.0.url goes to outputs). Errors no
  * field takes stay in the list only.
  */
-export function errorsByField(errors: string[], fields: readonly string[]): Record<string, string> {
+export function errorsByField(errors: readonly string[], fields: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of errors) {
     let path = fieldOf(e);
+    // A header's name may hold dots: its parent is the input's headers.
+    const header = path === null ? null : /^(inputs\.\d+\.headers)\./.exec(path);
     while (path !== null) {
       if (fields.includes(path)) {
         out[path] = out[path] === undefined ? e : `${out[path]} ${e}`;
         break;
+      }
+      if (header?.[1] !== undefined && path.startsWith(`${header[1]}.`)) {
+        path = header[1];
+        continue;
       }
       const i = path.lastIndexOf('.');
       path = i < 0 ? null : path.slice(0, i);
     }
   }
   return out;
+}
+
+/**
+ * The toast of a save's answer. A stream disabled before and after
+ * answers stopped too (the server stops what does not run); that reads
+ * as a save, not as a stop.
+ */
+export function outcomeText(applied: Applied, before: Stream, after: Stream): string {
+  if (applied === 'stopped' && before.disabled === true && after.disabled === true)
+    return 'Saved: the stream stays disabled.';
+  return OUTCOME_TEXT[applied];
 }

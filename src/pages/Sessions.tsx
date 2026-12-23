@@ -1,13 +1,14 @@
 import { SessionTable } from '../features/sessions/SessionTable';
+import { PageHeader } from '../ui/PageHeader';
 
 /**
  * Play and publish sessions (R-CN13): /sessions with the hash query's
- * filters, and an editor's kick.
+ * filters, counts of what the list holds, and an editor's kick.
  */
 export function Sessions() {
   return (
-    <section className="page">
-      <h1>Sessions</h1>
+    <section className="os-page">
+      <PageHeader pretitle="Live" title="Sessions" />
       <SessionTable />
     </section>
   );

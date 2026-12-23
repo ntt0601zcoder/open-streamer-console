@@ -151,6 +151,12 @@ describe('UploadDialog', () => {
     expect(xhr.count()).toBe(0);
   });
 
+  it('the file picker is a Tabler control with the AA edge', async () => {
+    await signInAs('editor');
+    renderUi(<UploadDialog {...spec()} />);
+    expect(screen.getByLabelText('File')).toHaveClass('form-control', 'input');
+  });
+
   it('asks for a file first', async () => {
     await signInAs('editor');
     const xhr = installXhr();
@@ -204,5 +210,53 @@ describe('UploadDialog', () => {
     expect(alert).toHaveTextContent('bad bytes from');
     expect(alert).not.toHaveTextContent('abc');
     expect(alert).not.toHaveTextContent('u:p@');
+  });
+
+  it("the chosen file's name and size show; an image gets a local preview, revoked on a new pick and on close", async () => {
+    await signInAs('editor');
+    let n = 0;
+    const create = vi.fn(() => `blob:local-${++n}`);
+    const revoke = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: create });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revoke });
+    const user = userEvent.setup();
+    const s = spec({
+      accept: '.png,.ttf,image/png,font/ttf',
+      preview: (f) => f.type === 'image/png' || f.type === 'image/jpeg',
+    });
+    const r = renderUi(<UploadDialog {...s} />);
+    expect(document.querySelector('.upload-chosen')).toBeNull();
+    const png = new File([new Uint8Array(2048)], 'logo.png', { type: 'image/png' });
+    await user.upload(screen.getByLabelText('File'), png);
+    const chosen = document.querySelector('.upload-chosen') as HTMLElement;
+    expect(chosen).toHaveTextContent('logo.png');
+    expect(chosen).toHaveTextContent('2.0 KiB');
+    const img = chosen.querySelector('img') as HTMLImageElement;
+    expect(img).toHaveAttribute('src', 'blob:local-1');
+    expect(img).toHaveAttribute('alt', '');
+    expect(create).toHaveBeenCalledWith(png);
+    // A font: no preview, and the image's URL is revoked.
+    await user.upload(screen.getByLabelText('File'), new File(['x'], 'title.ttf', { type: 'font/ttf' }));
+    expect(revoke).toHaveBeenCalledWith('blob:local-1');
+    expect(document.querySelector('.upload-chosen img')).toBeNull();
+    expect(document.querySelector('.upload-chosen')).toHaveTextContent('title.ttf');
+    await user.upload(screen.getByLabelText('File'), png);
+    expect(document.querySelector('.upload-chosen img')).toHaveAttribute('src', 'blob:local-2');
+    r.unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:local-2');
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('without preview, a chosen file shows its name and size and no image is made', async () => {
+    await signInAs('editor');
+    const create = vi.fn(() => 'blob:x');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: create });
+    const user = userEvent.setup();
+    renderUi(<UploadDialog {...spec()} />);
+    await user.upload(screen.getByLabelText('File'), new File(['0123456789'], 'a.mp4', { type: 'video/mp4' }));
+    expect(document.querySelector('.upload-chosen')).toHaveTextContent('a.mp4');
+    expect(document.querySelector('.upload-chosen')).toHaveTextContent('10 B');
+    expect(document.querySelector('.upload-chosen img')).toBeNull();
+    expect(create).not.toHaveBeenCalled();
   });
 });

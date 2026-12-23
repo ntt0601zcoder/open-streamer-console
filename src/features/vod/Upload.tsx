@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, type ApiResult, uploadWithProgress } from '../../api/client';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
@@ -38,6 +38,8 @@ export interface UploadSpec {
   fixedName?: string;
   /** The name a picked file suggests. */
   nameOf(file: File): string;
+  /** Whether a picked file gets a local preview (an image asset): read from the file itself, nothing is sent. */
+  preview?(file: File): boolean;
   /** The problems of name and file, checked before sending: the name's rules and the size limit. */
   check(name: string, file: File): UploadProblems;
   target(name: string): UploadTarget;
@@ -123,6 +125,19 @@ export function UploadDialog(spec: UploadSpec) {
       abort.current?.abort(new DOMException('The upload was cancelled.', 'AbortError'));
     };
   }, []);
+
+  // A picked image's local preview: an object URL of the file itself (img-src allows blob:), revoked on a new pick and on close.
+  const wantsPreview = file !== null && spec.preview?.(file) === true;
+  const [local, setLocal] = useState<string | null>(null);
+  useEffect(() => {
+    if (file === null || !wantsPreview) {
+      setLocal(null);
+      return;
+    }
+    const u = URL.createObjectURL(file);
+    setLocal(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file, wantsPreview]);
 
   const trimmed = name.trim();
   const target = trimmed === '' ? null : spec.target(trimmed);
@@ -220,7 +235,7 @@ export function UploadDialog(spec: UploadSpec) {
           <input
             {...p}
             type="file"
-            className="upload-file"
+            className="form-control input upload-file"
             accept={spec.accept}
             disabled={sending}
             data-autofocus
@@ -228,6 +243,19 @@ export function UploadDialog(spec: UploadSpec) {
           />
         )}
       </Field>
+      {file !== null && (
+        <div className="upload-chosen">
+          {local !== null && wantsPreview && (
+            <div className="asset-preview" data-state="ok" style={{ '--asset-preview-size': '64px' } as CSSProperties}>
+              <img src={local} alt="" />
+            </div>
+          )}
+          <p className="upload-chosen-file m-0">
+            <span className="mono">{file.name}</span>
+            <span className="text-secondary">{formatBytes(file.size)}</span>
+          </p>
+        </div>
+      )}
       <Field
         label={spec.nameLabel}
         hint={spec.nameHint}

@@ -7,8 +7,9 @@ type Transcode = NonNullable<Stream['transcode']>;
 
 /**
  * Units of a stream document (X13, C-2). A unit is written when:
- * inputs and layout are non-empty lists; renditions, audio and watermark
- * have their key inside transcode; every other unit has its key. These
+ * inputs and layout are non-empty lists; renditions, audio, watermark and
+ * video have their key inside transcode; every other unit has its key,
+ * playback_policy "" (off) included. These
  * are pure functions on copies: nothing here changes its arguments.
  */
 
@@ -32,12 +33,18 @@ export function unitValue(s: Stream, unit: Unit): unknown {
       return s.transcode?.audio;
     case 'transcode.watermark':
       return s.transcode?.watermark;
+    case 'transcode.video':
+      return s.transcode?.video;
     case 'thumbnail':
       return s.thumbnail;
     case 'dvr':
       return s.dvr;
+    case 'live':
+      return s.live;
     case 'outputs':
       return s.outputs;
+    case 'playback_policy':
+      return s.playback_policy;
   }
 }
 
@@ -50,13 +57,16 @@ const TRANSCODE_KEY = {
   'transcode.renditions': 'renditions',
   'transcode.audio': 'audio',
   'transcode.watermark': 'watermark',
+  'transcode.video': 'video',
 } as const;
+
+const inTranscode = (u: Unit): u is keyof typeof TRANSCODE_KEY => Object.hasOwn(TRANSCODE_KEY, u);
 
 /** A copy of s with unit set to a copy of v, or left out when v is undefined. */
 export function setUnit(s: Stream, unit: Unit, v: unknown): Stream {
   const out = clone(s);
   const val = clone(v);
-  if (unit === 'transcode.renditions' || unit === 'transcode.audio' || unit === 'transcode.watermark') {
+  if (inTranscode(unit)) {
     const key = TRANSCODE_KEY[unit];
     const t: Record<string, unknown> = { ...(out.transcode ?? {}) };
     if (val === undefined) delete t[key];
@@ -128,6 +138,9 @@ export function templateLines(raw: Stream, resolved: Stream, doc: Stream, inheri
     else if (play) lines.push(NO_PLAY_TOKEN);
     else if (pass) lines.push('Its SRT passphrase may go.');
   }
+  // With no template it surely goes: protectionLost says that.
+  if (to !== '' && inherited.includes('playback_policy') && (resolved.playback_policy ?? '') !== '')
+    lines.push(POLICY_MAY_GO(resolved.playback_policy ?? ''));
   return lines;
 }
 
@@ -151,14 +164,46 @@ export function planSave(raw: Stream, resolved: Stream, doc: Stream): SavePlan {
   return { kind: 'save', doc };
 }
 
-/** Every protection the stream has now that the newly written outputs drop: the play token, the SRT passphrase. */
-export function protectionLost(resolved: Stream, doc: Stream): string[] {
-  const now = resolved.outputs;
-  const next = doc.outputs;
+/** The line that warns of a playback policy that a template not read yet may not give back. */
+export const POLICY_MAY_GO = (code: string) => `Its playback policy ${code} may no longer apply.`;
+
+/** The line that warns of a playback policy that a save drops. */
+export const POLICY_LOST = (code: string) =>
+  `Its playback policy ${code} will no longer apply: anyone may play unless play_auth asks for a token.`;
+
+/** The units that protect a stream. */
+type Protection = 'outputs' | 'playback_policy';
+
+/**
+ * Every protection the stream has now that a save of doc drops, of the
+ * units asked for: the play token and the SRT passphrase, which newly
+ * written outputs replace, and the playback policy, when doc turns it off
+ * or leaves it out with no template to give one. raw is the stored record:
+ * a policy that raw writes and doc leaves out under a template may go,
+ * since the template's own is not known. One that raw inherits adds
+ * nothing there: it is still inherited, or templateLines says it.
+ */
+export function protectionLost(
+  resolved: Stream,
+  doc: Stream,
+  units: readonly Protection[] = ['outputs', 'playback_policy'],
+  raw?: Stream,
+): string[] {
   const out: string[] = [];
-  if (now?.play_auth === true && next?.play_auth !== true) out.push(NO_PLAY_TOKEN);
-  if ((now?.srt_passphrase ?? '') !== '' && (next?.srt_passphrase ?? '') === '')
-    out.push('Its SRT passphrase will go.');
+  if (units.includes('outputs')) {
+    const now = resolved.outputs;
+    const next = doc.outputs;
+    if (now?.play_auth === true && next?.play_auth !== true) out.push(NO_PLAY_TOKEN);
+    if ((now?.srt_passphrase ?? '') !== '' && (next?.srt_passphrase ?? '') === '')
+      out.push('Its SRT passphrase will go.');
+  }
+  if (units.includes('playback_policy')) {
+    const now = resolved.playback_policy ?? '';
+    const next = doc.playback_policy ?? (tpl(doc) === '' ? '' : undefined);
+    const own = raw?.playback_policy ?? '';
+    if (now !== '' && next === '') out.push(POLICY_LOST(now));
+    else if (own !== '' && next === undefined) out.push(POLICY_MAY_GO(own));
+  }
   return out;
 }
 

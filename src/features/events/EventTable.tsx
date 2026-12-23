@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
+import type { SwitchReason } from '../../api/contract';
 import { familyOf, OPT_IN_FAMILIES } from '../../api/events';
 import type { FeedEvent } from '../../api/feedHub';
 import { useSession } from '../../api/queries';
@@ -7,7 +8,10 @@ import { allowed } from '../../app/routes';
 import { redactText, redactUrl } from '../../lib/redact';
 import { Button } from '../../ui/Button';
 import { formatBytes, formatCount, formatDateTime, formatDuration } from '../../ui/format';
+import { TableScroll } from '../../ui/TableScroll';
 import { useAnnounce } from '../../ui/Toasts';
+import { reasonWords } from '../policies/rules';
+import { countryName, endReasonWords } from '../sessions/words';
 import './events.css';
 
 /**
@@ -58,11 +62,29 @@ export function filterOf(families: ReadonlySet<string>): string[] {
 type Data = Record<string, unknown>;
 const str = (d: Data, k: string): string => (typeof d[k] === 'string' ? (d[k] as string) : '');
 const num = (d: Data, k: string): number | undefined => (typeof d[k] === 'number' ? (d[k] as number) : undefined);
+
+/** E: the words of each input.switched reason, after "Switched from input a to input b". */
+export const SWITCH_REASON_TEXT: Record<SwitchReason, string> = {
+  manual: 'by hand',
+  failover: 'after a failure',
+  failback: 'back to a preferred input',
+  edit: 'after an edit',
+};
+
+/** " by hand" for a known reason; nothing for none (an older server) or one this console does not know. */
+function reasonText(reason: string): string {
+  return Object.hasOwn(SWITCH_REASON_TEXT, reason) ? ` ${SWITCH_REASON_TEXT[reason as SwitchReason]}` : '';
+}
 const err = (d: Data) => {
   const e = str(d, 'error');
   return e === '' ? '' : `: ${redactText(e)}`;
 };
 const url = (d: Data) => redactUrl(str(d, 'url'));
+/** A client's address, with its country when the server knows it. */
+const from = (d: Data) => {
+  const country = str(d, 'country');
+  return `${redactText(str(d, 'remote'))}${country === '' ? '' : ` (${countryName(country)})`}`;
+};
 
 /**
  * One line that says what happened, from the event's data (R-W5). Every
@@ -106,6 +128,10 @@ export function summaryOf(e: FeedEvent): string {
       const retry = num(d, 'retry_in_ms');
       return `Failed${err(d)}${retry === undefined ? '' : `; restarts in ${formatDuration(retry / 1000)}`}`;
     }
+    case 'stream.restarted': {
+      const reason = str(d, 'reason');
+      return reason === 'operator' ? 'Restarted by hand' : `Restarted${reason === '' ? '' : `: ${redactText(reason)}`}`;
+    }
     case 'input.active':
       return `Input ${num(d, 'input') ?? '?'} active: ${url(d)}`;
     case 'input.switched': {
@@ -113,7 +139,7 @@ export function summaryOf(e: FeedEvent): string {
       const to = num(d, 'to') ?? '?';
       return from === undefined || from < 0
         ? `Switched to input ${to} (the active input was removed): ${url(d)}`
-        : `Switched from input ${from} to input ${to}: ${url(d)}`;
+        : `Switched from input ${from} to input ${to}${reasonText(str(d, 'reason'))}: ${url(d)}`;
     }
     case 'input.failed':
       return `Input ${num(d, 'input') ?? '?'} failed${err(d)}`;
@@ -136,14 +162,19 @@ export function summaryOf(e: FeedEvent): string {
     case 'recording.dropped':
       return `Recording dropped a segment: ${str(d, 'reason')}`;
     case 'session.started':
-      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${str(d, 'remote')}`;
+      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${from(d)}`;
     case 'session.ended': {
       const bytes = num(d, 'bytes');
       const ms = num(d, 'duration_ms');
-      const parts = [str(d, 'reason')];
+      const parts = [endReasonWords(str(d, 'reason'))];
       if (ms !== undefined) parts.push(formatDuration(ms / 1000));
       if (bytes !== undefined) parts.push(formatBytes(bytes));
-      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${str(d, 'remote')} ended: ${parts.filter((p) => p !== '').join(', ')}`;
+      return `${cap(str(d, 'direction') || 'play')} ${str(d, 'output')} from ${from(d)} ended: ${parts.filter((p) => p !== '').join(', ')}`;
+    }
+    case 'session.refused': {
+      const text = (k: string) => redactText(str(d, k));
+      const policy = text('policy');
+      return `Refused ${text('output')} play of ${text('served')} from ${from(d)}: ${reasonWords(str(d, 'reason'))}${policy === '' ? '' : ` (policy ${policy})`}${d.timeshift === true ? ' (DVR)' : ''}`;
     }
     default:
       return '';
@@ -170,7 +201,9 @@ const Row = memo(function Row({ e, linkStreams }: { e: FeedEvent; linkStreams: b
           <span className="mono">{e.stream}</span>
         )}
       </td>
-      <td className="ev-summary">{summaryOf(e)}</td>
+      <td className="ev-summary">
+        <span className="ev-summary-text">{summaryOf(e)}</span>
+      </td>
     </tr>
   );
 });
@@ -246,41 +279,72 @@ export function EventTable({
   const linkStreams = role !== undefined && allowed('/streams/x', role);
 
   return (
-    <div className="events">
-      <fieldset className="ev-families" aria-labelledby={legendId}>
-        <legend id={legendId}>Show</legend>
-        {FAMILIES.map((f) => (
-          <label key={f.id} className="ev-family">
-            <input type="checkbox" checked={families.has(f.id)} onChange={(e) => toggle(f.id, e.target.checked)} />
-            {f.label}
-            {OPT_IN_FAMILIES.includes(f.id) && <span className="ev-hint">every play and publish</span>}
-          </label>
-        ))}
-      </fieldset>
+    <div className="card events">
+      <div className="card-header ev-header">
+        <fieldset className="ev-families" aria-labelledby={legendId}>
+          <legend id={legendId} className="ev-legend">
+            Show
+          </legend>
+          <div className="form-selectgroup form-selectgroup-pills">
+            {FAMILIES.map((f) => {
+              const optIn = OPT_IN_FAMILIES.includes(f.id);
+              return (
+                <label key={f.id} className="form-selectgroup-item ev-family">
+                  <input
+                    type="checkbox"
+                    className="form-selectgroup-input"
+                    checked={families.has(f.id)}
+                    aria-describedby={optIn ? `${legendId}-${f.id}` : undefined}
+                    onChange={(e) => toggle(f.id, e.target.checked)}
+                  />
+                  <span className="form-selectgroup-label">
+                    <span className="form-selectgroup-check" />
+                    {f.label}
+                    {optIn && (
+                      // Hidden from the name, read as the box's description.
+                      <span id={`${legendId}-${f.id}`} className="ev-hint" aria-hidden="true">
+                        every play and publish
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
-      <div className="toolbar">
-        {paused === null ? (
-          <Button onClick={pause}>Pause</Button>
-        ) : (
-          <Button variant="primary" onClick={resume}>
-            Resume
-          </Button>
-        )}
-        <p className="toolbar-count">
-          {paused === null
-            ? `${events(shown.length)} shown`
-            : `Paused with ${events(shown.length)} shown; ${formatCount(since)} new since.`}
-        </p>
+        <div className="ev-bar">
+          {paused === null ? (
+            <Button size="sm" icon="pause" onClick={pause}>
+              Pause
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" icon="play" onClick={resume}>
+              Resume
+            </Button>
+          )}
+          <p className="toolbar-count">
+            {paused === null
+              ? `${events(shown.length)} shown`
+              : `Paused with ${events(shown.length)} shown; ${formatCount(since)} new since.`}
+          </p>
+        </div>
       </div>
 
-      <div className="table-wrap">
-        <table className="table ev-table">
+      <TableScroll label="Events, newest first">
+        <table className="table table-vcenter card-table table-sm ev-table">
           <caption className="visually-hidden">Events, newest first</caption>
           <thead>
             <tr>
-              <th scope="col">Time</th>
-              <th scope="col">Type</th>
-              <th scope="col">Stream</th>
+              <th scope="col" className="ev-time">
+                Time
+              </th>
+              <th scope="col" className="ev-type">
+                Type
+              </th>
+              <th scope="col" className="ev-stream">
+                Stream
+              </th>
               <th scope="col">Summary</th>
             </tr>
           </thead>
@@ -298,7 +362,7 @@ export function EventTable({
             )}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     </div>
   );
 }

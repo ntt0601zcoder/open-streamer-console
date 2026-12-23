@@ -1,0 +1,91 @@
+# The console e2e harness's config (Task 20).
+version: 1
+server:
+  http:
+    listen: "127.0.0.1:0"
+  api:
+    listen: "127.0.0.1:0"
+    cors:
+      origins: ["http://127.0.0.1:1", "https://127.0.0.1:2"]
+      expose_headers: [ETag, Retry-After]
+  rtmp:
+    listen: "127.0.0.1:0"
+    app: live
+  rtsp:
+    listen: "127.0.0.1:0"
+    app: live
+  srt:
+    listen: "127.0.0.1:0"
+    app: live
+  assets_dir: "/w/assets"
+  log:
+    level: info
+    format: text
+users:
+  - name: e2e-editor
+    role: editor
+    password: "HASH"
+  - name: e2e-token
+    role: token
+    streams: [osc-open, osc-prot]
+    password: "HASH"
+sessions:
+  token_secret: "secret-0123456789abcdef"
+  idle_timeout_sec: 120
+vod:
+  - name: media
+    path: "/w/media"
+dvr:
+  dir: "/w/dvr"
+templates:
+  - name: prot
+    outputs:
+      hls: true
+      srt: true
+      play_auth: true
+      srt_passphrase: "pass-0123456789"
+  - name: cfg
+    outputs:
+      hls: true
+      dash: false
+streams:
+  - name: osc-open
+    inputs:
+      - url: "media://h264_aac.mp4"
+    outputs:
+      hls: true
+      dash: true
+      httpts: true
+  - name: osc-prot
+    template: prot
+    inputs:
+      - url: "media://h264_aac.mp4"
+    dvr:
+      retention_hours: 1
+  - name: osc-edit
+    inputs:
+      - url: "media://h264_aac.mp4"
+      - url: "http://127.0.0.1:9/never.ts"
+        headers:
+          X-Osc-E2e-Key: "hdr"
+        timeout_sec: 7
+    outputs:
+      hls: true
+  - name: osc-inherit
+    template: prot
+    inputs:
+      - url: "media://h264_aac.mp4"
+  - name: osc-kick
+    inputs:
+      - url: "media://h264_aac.mp4"
+    outputs:
+      hls: true
+  - name: osc-events
+    inputs:
+      - url: "media://h264_aac.mp4"
+    outputs:
+      hls: true
+  - name: osc-cfg
+    template: cfg
+    inputs:
+      - url: "media://h264_aac.mp4"

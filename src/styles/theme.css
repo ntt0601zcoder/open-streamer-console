@@ -1,0 +1,116 @@
+/* The console's layer over Tabler (R-CN15 as amended 2026-12-14).
+   tabler.min.css is imported first; this file sets Tabler's font
+   variables, the console's own colours per theme, and the console's
+   tokens (on Tabler's variables) that the feature CSS reads.
+
+   The theme is data-bs-theme on <html>, which src/app/theme.ts always
+   sets (and data-theme too when pinned). Contrast (WCAG 2.1 AA, R-CN16):
+   the lamp colours keep R-CN15's AA values; the --code-* tokens are at
+   least 4.5:1 on --tblr-bg-surface, the active line and the selection in
+   both themes (worked out in src/ui/CodeEditor.test.tsx); --selection, --row-hover, --change and
+   --change-del are backgrounds that keep the text above 7:1. */
+
+:root {
+  --tblr-font-sans-serif: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tblr-font-monospace: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  /* Tabler's own focus rings (.nav-link, .btn, …) draw the console's: 2 px of
+     the primary colour, not Tabler's half-tint, which is under 3:1 on white. */
+  --tblr-focus-ring-color: var(--tblr-primary);
+  --tblr-focus-ring-width: 2px;
+}
+
+:root,
+[data-bs-theme="light"] {
+  --os-program: #17784a;
+  --os-standby: #9a5b00;
+  --os-tally: #b3122e;
+  --os-off: #6b7780;
+
+  --scrim: rgb(20 32 43 / 0.45);
+  --code-key: #0d5c66;
+  --code-string: #8f3b0a;
+  --code-number: #2b6a2f;
+  --code-atom: #6a3c9c;
+  --code-keyword: #1f55b0;
+  --code-invalid: #b3122e;
+  --selection: #cfe0f7;
+  --row-hover: #eef2f1;
+  --change: #f6e2b5;
+  --change-del: #f6d0d6;
+}
+
+[data-bs-theme="dark"] {
+  --os-program: #4cc28a;
+  --os-standby: #e0a43a;
+  --os-tally: #ff6b7f;
+  --os-off: #8a969e;
+
+  --scrim: rgb(0 0 0 / 0.6);
+  --code-key: #7fd0d9;
+  --code-string: #f2a679;
+  --code-number: #9ed39a;
+  --code-atom: #c6a8f5;
+  --code-keyword: #8ab4f8;
+  --code-invalid: #ff97a3;
+  --selection: #253d5c;
+  --row-hover: #1e2830;
+  --change: #4a3a14;
+  --change-del: #4d2128;
+}
+
+/* The bridge: the console's tokens, on Tabler's variables. Two are text
+   colours that must stay at 4.5:1 (axe, both themes): --muted is Tabler's
+   secondary text colour (the body colour at 75 %), since --tblr-secondary's
+   grey falls under 4.5:1 on Tabler's tinted surfaces; --signal is Tabler's
+   link colour, which is --tblr-primary in light and a lighter blue in dark,
+   where the primary itself is about 3.4:1 on the page. Fills in the primary
+   colour (.btn--primary, the server stripe) use --tblr-primary directly. */
+:root {
+  --paper: var(--tblr-body-bg);
+  --surface: var(--tblr-bg-surface);
+  --ink: var(--tblr-body-color);
+  --muted: var(--tblr-secondary-color);
+  --rule: var(--tblr-border-color);
+  --signal: var(--tblr-link-color);
+  --program: var(--os-program);
+  --standby: var(--os-standby);
+  --tally: var(--os-tally);
+  --off: var(--os-off);
+  --radius: var(--tblr-border-radius);
+
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --fs-12: 0.75rem;
+  --fs-14: 0.875rem;
+  --lh-tight: 1.2;
+  --measure: 72ch;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  --slate-height: 48px;
+  --slate-stripe: 4px;
+  --target: 24px;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  --fade: 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fade: 0ms;
+  }
+}
+
+/* No theme flash on load: before main.tsx sets data-bs-theme, a dark
+   system already gets Tabler's dark body (its --tblr-gray-900). Once the
+   attribute is set this rule no longer matches, so it never fights a pin. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-bs-theme]) {
+    color-scheme: dark;
+    background-color: oklch(20.46% 0 0deg);
+  }
+}

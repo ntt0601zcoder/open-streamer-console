@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { PageHeader } from '../ui/PageHeader';
 
 // The editor, its outline, the users panel and CodeMirror load only when this page opens (R-CN14's budget).
 const ConfigEditor = lazy(() => import('../features/config/Editor'));
@@ -9,8 +10,8 @@ const ConfigEditor = lazy(() => import('../features/config/Editor'));
  */
 export function Config() {
   return (
-    <section className="page">
-      <h1>Config</h1>
+    <section className="os-page">
+      <PageHeader pretitle="Admin" title="Config" />
       <Suspense
         fallback={
           <p className="page-note" aria-busy="true">

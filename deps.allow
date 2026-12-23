@@ -1,7 +1,16 @@
-# The only direct npm dependencies this repo may have (R-CN14).
-# scripts/check-deps.mjs fails on any other name, on a name in the wrong
-# section, and on any version that is not exact. A new name needs the
-# user's OK through the controller.
+# The only direct npm dependencies this repo may have: these 31 names
+# (R-CN14 as amended 2026-12-14, when the user approved @tabler/core and
+# mpegts.js). scripts/check-deps.mjs fails on any other name, on a name in
+# the wrong section, and on any version that is not exact. A new name needs
+# the user's OK through the controller.
+#
+# - @tabler/core: its prebuilt CSS only (dist/css/tabler.min.css). No
+#   Tabler, Bootstrap or Popper JS is imported (scripts/check-forbidden.mjs
+#   enforces it), and no SCSS build.
+# - Tabler Icons are no dependency: their SVG paths (MIT) are copied into
+#   src/ui/icons.tsx, with the licence in src/assets/licenses/tabler-icons/.
+# - mpegts.js loads lazily, only when HTTP-TS plays, with no worker and its
+#   logging off.
 
 [dependencies]
 react
@@ -17,6 +26,10 @@ codemirror
 @codemirror/lang-yaml
 @codemirror/lang-json
 @codemirror/merge
+# CSS only (dist/css/tabler.min.css): the user's OK of 2026-12-14
+@tabler/core
+# HTTP-TS in the page, lazy: the user's OK of 2026-12-14
+mpegts.js
 
 [devDependencies]
 vite

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { configStatus, status, webhooks } from '../../test/streams';
-import { attention, CERT_WARN_DAYS, pushFailing } from './attention';
+import { parseMetrics } from '../metrics/parse';
+import { attention, CERT_WARN_DAYS, geoipRefusals, pushFailing } from './attention';
 
 const NOW = new Date('2026-12-07T12:00:00Z');
 const DAY = 86_400_000;
@@ -135,6 +136,8 @@ describe('attention', () => {
     expect(pushFailing(p('publishing', 3, 9))).toBe(false);
     // Between generations: the stream's own line says so.
     expect(pushFailing(p('waiting', 0, 5))).toBe(false);
+    // Switched off by an editor (server v2.0.1): nothing is wrong.
+    expect(pushFailing(p('disabled', 0, 0))).toBe(false);
     expect(pushFailing(p('stopped', 1, 5))).toBe(false);
     expect(pushFailing(p('idle', 0, 0))).toBe(false);
   });
@@ -354,5 +357,140 @@ describe('attention', () => {
       config: cert(-2),
     });
     expect(expired?.kind).toBe('cert');
+  });
+
+  describe('the GeoIP policy line', () => {
+    /** geoipRefusals of an exposition of openstreamer_policy_refused_total with one sample per [policy, reason, count]. */
+    const refused = (...rows: [string, string, number][]) =>
+      geoipRefusals(
+        parseMetrics(
+          [
+            '# HELP openstreamer_policy_refused_total Play requests a policy refused, by reason.',
+            '# TYPE openstreamer_policy_refused_total counter',
+            ...rows.map(([p, r, n]) => `openstreamer_policy_refused_total{policy="${p}",reason="${r}"} ${n}`),
+            '',
+          ].join('\n'),
+        ),
+      );
+    const line = {
+      kind: 'policy',
+      text: 'Playback policy geo-vn refused 2 plays since the last read: no GeoIP database is in force (sessions.geoip_db).',
+      href: '/policies/geo-vn',
+    };
+    const quietStreams = { ...quiet, statuses: [status('cam1')] };
+
+    it('a policy refusing for want of GeoIP needs attention', () => {
+      const items = attention({
+        ...quietStreams,
+        metrics: {
+          before: refused(['geo-vn', 'geoip_unavailable', 3]),
+          now: refused(['geo-vn', 'geoip_unavailable', 5]),
+        },
+      });
+      expect(items).toEqual([line]);
+    });
+
+    it('it is ordered with the load tier', () => {
+      const items = attention({
+        ...quiet,
+        statuses: [
+          status('a', {
+            state: 'backoff',
+            pushes: [{ id: 'p', target: 'rtmp://t/x', state: 'backoff', connects: 0, failures: 2 }],
+          }),
+        ],
+        config: configStatus({ stale: true, load_errors: ['x'] }),
+        metrics: {
+          before: refused(['geo-vn', 'geoip_unavailable', 3]),
+          now: refused(['geo-vn', 'geoip_unavailable', 5]),
+        },
+      });
+      expect(items.map((i) => i.kind)).toEqual(['stream', 'load', 'policy', 'push', 'stale']);
+    });
+
+    it('the GeoIP line clears when the count stops growing', () => {
+      const items = attention({
+        ...quietStreams,
+        metrics: {
+          before: refused(['geo-vn', 'geoip_unavailable', 5]),
+          now: refused(['geo-vn', 'geoip_unavailable', 5]),
+        },
+      });
+      expect(items).toEqual([]);
+    });
+
+    it('a first read alone raises nothing', () => {
+      const items = attention({
+        ...quietStreams,
+        metrics: { before: null, now: refused(['geo-vn', 'geoip_unavailable', 3]) },
+      });
+      expect(items).toEqual([]);
+    });
+
+    it('a growth of another reason adds nothing', () => {
+      const items = attention({
+        ...quietStreams,
+        metrics: {
+          before: refused(['geo-vn', 'geoip_unavailable', 3], ['geo-vn', 'ip_denied', 1]),
+          now: refused(['geo-vn', 'geoip_unavailable', 3], ['geo-vn', 'ip_denied', 9]),
+        },
+      });
+      expect(items).toEqual([]);
+    });
+
+    it('a code only in now (created since) counts from 0, and one play is singular', () => {
+      const items = attention({
+        ...quietStreams,
+        metrics: {
+          before: refused(['geo-vn', 'geoip_unavailable', 2]),
+          now: refused(['geo-vn', 'geoip_unavailable', 2], ['geo-th', 'geoip_unavailable', 1]),
+        },
+      });
+      expect(items).toEqual([
+        {
+          kind: 'policy',
+          text: 'Playback policy geo-th refused 1 play since the last read: no GeoIP database is in force (sessions.geoip_db).',
+          href: '/policies/geo-th',
+        },
+      ]);
+    });
+
+    it('a counter that went back (a server restart) raises nothing', () => {
+      const items = attention({
+        ...quietStreams,
+        metrics: {
+          before: refused(['geo-vn', 'geoip_unavailable', 9]),
+          now: refused(['geo-vn', 'geoip_unavailable', 2]),
+        },
+      });
+      expect(items).toEqual([]);
+    });
+
+    it("a policy label that holds a URL's credentials is redacted in the line", () => {
+      const code = 'rtmp://u:secret@h/x';
+      const items = attention({
+        ...quietStreams,
+        metrics: {
+          before: refused([code, 'geoip_unavailable', 1]),
+          now: refused([code, 'geoip_unavailable', 2]),
+        },
+      });
+      expect(items).toHaveLength(1);
+      expect(items[0]?.text).toMatch(/^Playback policy .* refused 1 play since the last read/);
+      expect(items[0]?.text).not.toContain('secret');
+    });
+
+    it('metrics: null, or no metrics at all, adds nothing', () => {
+      expect(attention({ ...quietStreams, metrics: null })).toEqual([]);
+      expect(attention(quietStreams)).toEqual([]);
+    });
+
+    it("a policy's link escapes its code", () => {
+      const [item] = attention({
+        ...quietStreams,
+        metrics: { before: new Map(), now: refused(['a b', 'geoip_unavailable', 1]) },
+      });
+      expect(item?.href).toBe('/policies/a%20b');
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   type BrowserContext,
   test as base,
   expect,
+  type Locator,
   type Page,
 } from '@playwright/test';
 
@@ -52,7 +53,25 @@ export const streams = {
   events: () => need('OSC_E2E_EVENTS_STREAM'),
   config: () => need('OSC_E2E_CONFIG_STREAM'),
   runtime: () => maybe('OSC_E2E_RUNTIME_STREAM'),
+  // The v2.0.1 fixtures: undefined on an older server.
+  switch: () => maybe('OSC_E2E_SWITCH_STREAM'),
+  policy: () => maybe('OSC_E2E_POLICY_STREAM'),
+  reqtok: () => maybe('OSC_E2E_REQTOKEN_STREAM'),
+  // These need a transcoder too: only a test tagged LADDER may ask for one.
+  ladder: () => need('OSC_E2E_LADDER_STREAM'),
+  hevc: () => need('OSC_E2E_HEVC_STREAM'),
 };
+
+/**
+ * The tag of every test that needs a ladder stream. Such a test skips where
+ * the server has no transcoder, and CI's e2e-ladder job, which has one, runs
+ * the tests with this tag and no other. A test that asks for a ladder stream
+ * without the tag fails in CI's e2e job.
+ */
+export const LADDER = '@ladder';
+
+/** The tag, beside LADDER, of a test that needs an NVIDIA GPU: CI has none and leaves it out. */
+export const GPU = '@gpu';
 
 export interface Creds {
   user: string;
@@ -95,14 +114,25 @@ export async function fillSignIn(page: Page, c: Creds, opts: { address?: string 
 
 /**
  * Signs page in as who at url (the console by default) and waits for the
- * slate. A 429 (another worker's sign-in at the same moment, R-CN7's
+ * top bar's user. A 429 (another worker's sign-in at the same moment, R-CN7's
  * limiter) is tried again with Playwright's own retry intervals.
  */
-export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consoleUrl()): Promise<void> {
+/**
+ * Signs page in as who at url, retrying a throttled or slow sign-in within
+ * window ms (60 s; a long test under a full parallel run may give more).
+ */
+export async function signIn(
+  page: Page,
+  who: Exclude<Who, 'none'>,
+  url = consoleUrl(),
+  window = 60_000,
+): Promise<void> {
   const c = creds(who);
   await page.goto(url);
   const slate = page.locator('.slate-username');
   await expect(async () => {
+    // A sign-in slower than one try's wait still signs in: the form is gone, and there is nothing to fill.
+    if (await slate.isVisible()) return;
     await fillSignIn(page, c);
     const error = page.locator('.login-form .banner[data-tone="error"]');
     await expect(slate.or(error)).toBeVisible({ timeout: 30_000 });
@@ -110,7 +140,7 @@ export async function signIn(page: Page, who: Exclude<Who, 'none'>, url = consol
       const text = (await error.textContent()) ?? '';
       throw new Error(text.includes(SIGN_IN.throttled) ? 'throttled' : `sign-in failed: ${text}`);
     }
-  }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 });
+  }).toPass({ intervals: [1_000, 2_000, 5_000], timeout: window });
   await expect(slate).toHaveText(c.user);
 }
 
@@ -121,9 +151,56 @@ export async function go(page: Page, path: string): Promise<void> {
   }, `#${path}`);
 }
 
-/** The slate's menu item, with the menu opened first. */
+/**
+ * Filters the Streams grid already shown to name alone and returns its card,
+ * for a test that points at a card or waits for it to preview. Other specs
+ * make and delete streams while it runs (osc-ed-…, osc-st-…, osc-ex-…,
+ * osc-del-…, rsp…), and in the whole grid each one moves the cards after
+ * it by a slot: the browser recomputes hover after a layout change, so a
+ * pointer held still is then over a neighbour, whose card plays instead or
+ * nothing plays, and a focused card can move off screen and stop. Filtered,
+ * no other spec's stream enters the grid.
+ */
+export async function soleCard(page: Page, name: string): Promise<Locator> {
+  await page.getByRole('searchbox', { name: 'Filter streams' }).fill(name);
+  const cards = page.locator('.stream-card');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toHaveAttribute('data-name', name);
+  return page.locator(`.stream-card[data-name="${name}"]`);
+}
+
+/**
+ * Fills the editor's settings of server v2.0.1 with the longest texts they
+ * take, for the axe and the responsive pages: the title, the description
+ * and the tags, a push's name and switch, the renditions recorded and the
+ * watermark's margins. Nothing is saved.
+ */
+export async function fillSettings(page: Page): Promise<void> {
+  const box = (name: string) => page.getByRole('textbox', { name, exact: true });
+  await box('Title').fill('W'.repeat(128));
+  await box('Description').fill(`${'W'.repeat(400)}\nCổng trước`);
+  await box('Tags').fill(['W'.repeat(32), 'ngoài trời', 'HD'].join(', '));
+  await page.getByRole('button', { name: 'Add push destination' }).click();
+  await page
+    .getByRole('textbox', { name: /^Push \d+ name$/ })
+    .last()
+    .fill('W'.repeat(64));
+  await page
+    .getByRole('checkbox', { name: /^Push \d+ is on$/ })
+    .last()
+    .uncheck();
+  await page.getByRole('button', { name: 'Add rendition' }).click();
+  await box('Label').last().fill('w'.repeat(63));
+  await box('Keep for (hours)').fill('24');
+  await page.getByRole('radiogroup', { name: 'Renditions recorded' }).getByRole('radio', { name: 'Choose' }).click();
+  await page.getByRole('radiogroup', { name: 'Watermark' }).getByRole('radio', { name: 'Text' }).click();
+  await expect(box('Margin from the side (%)')).toBeVisible();
+  await box('Segments listed').fill('60');
+}
+
+/** Clicks the user menu's item, with the user menu (top right, "User menu: {user}, {role}") opened first. */
 export async function menu(page: Page, item: 'Settings' | 'Switch server' | 'Sign out'): Promise<void> {
-  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: /^User menu/ }).click();
   await page.getByRole('button', { name: item }).click();
 }
 
@@ -146,6 +223,14 @@ export interface NoLeak {
    */
   allowToken(token: string): () => void;
   /**
+   * Makes secret, one this test made, a sentinel from now on: every later
+   * scan looks for it, the one at the end too. Add it before it is typed.
+   * The last scan reads the whole document, where React keeps a controlled
+   * input's value in its value attribute, so a test that typed the secret
+   * must end on a page with no field holding it.
+   */
+  addSentinel(secret: string): void;
+  /**
    * noleak.spec only: this test plants a leak, and noleak must report one
    * whose text holds where. The test then passes on noleak's own finding.
    */
@@ -154,6 +239,7 @@ export interface NoLeak {
 
 interface Fixtures {
   who: Who;
+  ladderOnly: undefined;
   noleak: NoLeak;
   otherEditor: OtherEditor;
   /** Unauthenticated requests to the media listener, as a player (the kick test's viewer). */
@@ -238,8 +324,16 @@ async function watch(context: BrowserContext, scan: (where: string, text: string
   });
 }
 
-/** At the end: the URL, both storages, the whole document and every video's src, of every open page. */
-async function finalScan(context: BrowserContext, scan: (where: string, text: string) => void): Promise<void> {
+/**
+ * At the end: the URL, both storages, the whole document and every video's
+ * src, of every open page. The console keeps one localStorage key and no
+ * sessionStorage, and neither may a player's library keep more.
+ */
+async function finalScan(
+  context: BrowserContext,
+  scan: (where: string, text: string) => void,
+  problems: string[],
+): Promise<void> {
   for (const p of context.pages()) {
     if (p.isClosed()) continue;
     scan('the page URL', p.url());
@@ -255,7 +349,12 @@ async function finalScan(context: BrowserContext, scan: (where: string, text: st
         };
         let local = '';
         let session = '';
+        let keys: string[] = [];
         try {
+          keys = [
+            ...Object.keys(window.localStorage).filter((k) => k !== 'osc.prefs'),
+            ...Object.keys(window.sessionStorage).map((k) => `${k} (session)`),
+          ];
           local = dump(window.localStorage);
           session = dump(window.sessionStorage);
         } catch {
@@ -264,10 +363,11 @@ async function finalScan(context: BrowserContext, scan: (where: string, text: st
         const videos = [...document.querySelectorAll('video')]
           .map((v) => `${v.getAttribute('src') ?? ''} ${v.currentSrc}`)
           .join('\n');
-        return { local, session, html: document.documentElement.outerHTML, videos };
+        return { local, session, keys, html: document.documentElement.outerHTML, videos };
       })
       .catch(() => null);
     if (seen === null) continue;
+    for (const k of seen.keys) problems.push(`the browser storage holds the key ${k}, not osc.prefs alone`);
     scan('localStorage', seen.local);
     scan('sessionStorage', seen.session);
     scan('the document', seen.html);
@@ -277,6 +377,16 @@ async function finalScan(context: BrowserContext, scan: (where: string, text: st
 
 export const test = base.extend<Fixtures>({
   who: ['editor', { option: true }],
+
+  ladderOnly: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright wants the fixtures destructured.
+    async ({}, use, testInfo) => {
+      const missing = ['OSC_E2E_LADDER_STREAM', 'OSC_E2E_HEVC_STREAM'].some((name) => maybe(name) === undefined);
+      testInfo.skip(testInfo.tags.includes(LADDER) && missing, 'needs a transcoder (OSV2_TRANSCODER)');
+      await use(undefined);
+    },
+    { auto: true },
+  ],
 
   noleak: [
     async ({ context }, use) => {
@@ -301,11 +411,18 @@ export const test = base.extend<Fixtures>({
             allowed.delete(encodeURIComponent(token));
           };
         },
+        addSentinel(secret) {
+          // The array the scanner reads.
+          sentinels.push(secret);
+        },
         expectLeak(where) {
           planted = where;
         },
       });
-      await finalScan(context, scan);
+      await finalScan(context, scan, problems);
+      // A page that polls may be inside a test's route handler when the test ends: the context then closes
+      // under its route.fetch, which would fail a test that has passed.
+      for (const p of context.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' });
       const found = [...new Set(problems)];
       if (planted !== null) {
         const where = planted;
@@ -362,3 +479,352 @@ export const test = base.extend<Fixtures>({
 });
 
 export { expect };
+
+/** n input.switched events of stream, oldest first, a second apart, ending now. */
+export function inputSwitches(
+  stream: string,
+  n: number,
+): { id: string; type: string; time: string; stream: string; data: unknown }[] {
+  const now = Date.now();
+  return Array.from({ length: n }, (_, i) => ({
+    id: `e2e-${i + 1}`,
+    type: 'input.switched',
+    time: new Date(now - (n - i) * 1000).toISOString(),
+    stream,
+    data: { from: 0, to: 1, url: `http://127.0.0.1:9/backup-${i + 1}.ts` },
+  }));
+}
+
+/**
+ * Serves the page's event feed (GET /api/v1/events, text/event-stream) as
+ * these events; nothing is changed on the server. The feed opens at
+ * sign-in, so this goes before it (test.use({ who: 'none' }), then
+ * signIn). A reconnect gets no event again.
+ */
+export async function serveFeed(
+  page: Page,
+  events: readonly { id: string; type: string; time: string; stream: string; data: unknown }[],
+): Promise<void> {
+  const frames = events.map((e) => `id: ${e.id}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+  let served = false;
+  await page.route(
+    (url) => url.pathname === '/api/v1/events',
+    async (route) => {
+      const body = served ? ': nothing new\n\n' : frames;
+      // Standalone, the server is another origin: the CORS answer the server would give.
+      const cors = {
+        'Access-Control-Allow-Origin': (await route.request().headerValue('origin')) ?? '*',
+        'Access-Control-Allow-Headers': 'Authorization, Accept, Last-Event-ID',
+        'Access-Control-Allow-Methods': 'GET',
+      };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      served = true;
+      return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream' }, body });
+    },
+  );
+}
+
+/**
+ * Webhook targets as the server reports them, in their four states, with
+ * a long target and a long error (the harness configures none). The
+ * userinfo in the error is redacted by the page.
+ */
+export const WEBHOOK_TARGETS = [
+  {
+    name: 'ops-alerts',
+    kind: 'http',
+    target: 'https://hooks.example.net/services/open-streamer/production/alerts-and-input-switches',
+    disabled: false,
+    queued: 2,
+    delivered: 41_022,
+    failures: 7,
+    dropped: 1,
+    last_delivered_at: '2026-12-17T08:00:00Z',
+    last_error: 'status 503 from https://u:pw@hooks.example.net/services/open-streamer/production: upstream busy',
+    last_error_at: '2026-12-17T09:00:00Z',
+  },
+  {
+    name: 'archive',
+    kind: 'file',
+    target: 'events/all.jsonl',
+    disabled: false,
+    queued: 0,
+    delivered: 9,
+    failures: 0,
+    dropped: 0,
+    last_delivered_at: '2026-12-17T09:00:00Z',
+  },
+  {
+    name: 'grafana',
+    kind: 'http',
+    target: 'http://10.0.0.9:9000/annotations',
+    disabled: false,
+    queued: 0,
+    delivered: 0,
+    failures: 0,
+    dropped: 0,
+  },
+  {
+    name: 'old-pager',
+    kind: 'http',
+    target: 'http://10.0.0.9:9100',
+    disabled: true,
+    queued: 0,
+    delivered: 0,
+    failures: 0,
+    dropped: 0,
+  },
+] as const;
+
+/** Answers GET /api/v1/webhooks with the server's own answer, its targets replaced by WEBHOOK_TARGETS. */
+export async function serveWebhooks(page: Page): Promise<void> {
+  await page.route(
+    (url) => url.pathname === '/api/v1/webhooks',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      try {
+        const res = await route.fetch();
+        const body = (await res.json()) as Record<string, unknown>;
+        await route.fulfill({ response: res, json: { ...body, targets: WEBHOOK_TARGETS } });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}
+
+/**
+ * A playback policy with everything as long as the contract allows: a
+ * 64-character code, a 128-character name and list entries, with nowhere to
+ * break (not even a hyphen); and the streams and the template that name it. Invented values.
+ */
+export const LONG_POLICY = {
+  code: 'policy'.padEnd(64, 'long0123456789'),
+  name: 'Name'.padEnd(128, 'withnospace'),
+  streams: ['stream'.padEnd(64, 'long0123456789'), 'cam1', 'cam2'],
+  template: 'template'.padEnd(64, 'long0123456789'),
+} as const;
+
+/**
+ * Serves the policy routes as a v2.0.1 server would, holding LONG_POLICY
+ * alone, with one rule that only a newer server knows: the list, the policy
+ * with an ETag, its status, and each DELETE refused with the next of
+ * refusals (the last one again after them). Nothing reaches the server.
+ */
+export async function servePolicies(
+  page: Page,
+  refusals: readonly ('policy_in_use' | 'precondition_failed' | 'not_found')[] = ['policy_in_use'],
+): Promise<void> {
+  let deletes = 0;
+  const { code, name, streams: users, template } = LONG_POLICY;
+  const policy = {
+    code,
+    name,
+    description: 'Description'.padEnd(200, 'withnospace'),
+    require_token: true,
+    deny_user_agents: ['Player'.padEnd(256, 'withnospace')],
+    allow_countries: ['vn', 'th', 'la', 'kh', 'mm'],
+    // What only a server newer than this console knows.
+    zz_a_rule_that_only_a_newer_server_than_this_console_knows: ['x'],
+  };
+  const refused = Object.fromEntries(
+    [
+      'ip_denied',
+      'ip_not_allowed',
+      'country_denied',
+      'country_not_allowed',
+      'user_agent_denied',
+      'user_agent_not_allowed',
+      'domain_not_allowed',
+      'geoip_unavailable',
+      'missing',
+      'invalid',
+      'expired',
+    ].map((r, i) => [r, i % 3 === 0 ? 1200 * i + 4 : 0]),
+  );
+  const own = `/api/v1/policies/${code}`;
+  await page.route(
+    (url) => url.pathname === '/api/v1/policies' || url.pathname.startsWith('/api/v1/policies/'),
+    async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const method = route.request().method();
+      // Standalone, the server is another origin: the CORS answer the server would give.
+      const cors = {
+        'Access-Control-Allow-Origin': (await route.request().headerValue('origin')) ?? '*',
+        'Access-Control-Allow-Headers': 'Authorization, Accept, If-Match',
+        'Access-Control-Allow-Methods': 'GET, DELETE',
+        'Access-Control-Expose-Headers': 'ETag',
+      };
+      const answer = (status: number, json: unknown, more: Record<string, string> = {}) =>
+        route.fulfill({ status, headers: { ...cors, ...more }, json });
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (method === 'DELETE' && path === own) {
+        const code = refusals[Math.min(deletes++, refusals.length - 1)];
+        const errors = code === 'policy_in_use' ? [...users.map((s) => `stream ${s}`), `template ${template}`] : [];
+        const status = code === 'policy_in_use' ? 409 : code === 'precondition_failed' ? 412 : 404;
+        return answer(status, { error: { code, message: 'refused', errors } });
+      }
+      if (method === 'GET' && path === '/api/v1/policies') return answer(200, { policies: [policy] });
+      if (method === 'GET' && path === own) return answer(200, policy, { ETag: '"p1"' });
+      if (method === 'GET' && path === `${own}/status`)
+        return answer(200, { code, streams: users, templates: [template], refused });
+      return answer(404, { error: { code: 'not_found', message: 'no such policy', errors: [] } });
+    },
+  );
+}
+
+/** What serveSwitchable changes further in each running stream's status. */
+type SwitchState = { active_input?: number; pinned_input?: number; input_switches?: number; pushes?: unknown[] };
+
+/**
+ * Answers GET /api/v1/streams/{name}/status and GET /api/v1/status with the
+ * server's own answer as a v2.0.1 server would give it for each running
+ * stream: pinned_input -1 (automatic) unless the server sent one, a second
+ * input when it has one only, and each input's statistics. That turns on
+ * the Switch input menus on a v2.0.0 server, for their layout and names; no
+ * switch is ever posted. now, read at every answer, changes it further.
+ */
+export async function serveSwitchable(page: Page, now: () => SwitchState = () => ({})): Promise<void> {
+  type Doc = Record<string, unknown> & {
+    state?: string;
+    inputs?: string[];
+    active_input?: number;
+    streams?: Doc[];
+  };
+  const switchable = (body: Doc): Doc => {
+    if (body.state !== 'running') return body;
+    const had = body.inputs ?? [];
+    const inputs = had.length >= 2 ? had : [...had, 'http://127.0.0.1:9/a-backup-input.ts'];
+    const active = now().active_input ?? body.active_input ?? 0;
+    return {
+      pinned_input: -1,
+      input_stats: inputs.map((_, index) => ({
+        index,
+        state: index === active ? 'active' : 'standby',
+        bitrate_kbps: index === active ? 4500 : 1200,
+        errors: [],
+      })),
+      ...body,
+      inputs,
+      ...now(),
+    };
+  };
+  await page.route(
+    (url) => /^\/api\/v1\/(streams\/[^/]+\/)?status$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      try {
+        const res = await route.fetch();
+        const body = (await res.json()) as Doc;
+        const json = body.streams === undefined ? switchable(body) : { ...body, streams: body.streams.map(switchable) };
+        await route.fulfill({ response: res, json });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}
+
+/**
+ * A tag at the server's limit of 32 characters, in the widest glyphs there
+ * are, and of no other stream on the server: a filter by it finds the served
+ * stream alone.
+ */
+export const WIDE_TAG = '放送局の生中継・スポーツ東京第一スタジオ朝の番組情報特別編成枠'.padEnd(32, '局');
+/** The list or the grid filtered by WIDE_TAG. */
+export const wideTagPath = (view: 'list' | 'grid') => `/streams?${new URLSearchParams({ view, tag: WIDE_TAG })}`;
+
+/** A title, a description, tags and push destinations at the server's limits, in Vietnamese. */
+export const LABELS = {
+  title: 'Kênh truyền hình trực tiếp Bóng Đá Việt Nam: vòng loại cúp quốc gia, sân Mỹ Đình, '.padEnd(128, 'ê'),
+  description: `Nguồn chính từ xe màu ở sân.\n${'Dòng dài '.repeat(40)}\n${'khôngngắt'.repeat(20)}\n\nBáo ca trực khi mất hình.`,
+  tags: [
+    WIDE_TAG,
+    'thể thao',
+    'W'.repeat(32),
+    'HD',
+    'a-tag-of-thirty-two-characters-xx',
+    ...Array.from({ length: 11 }, (_, i) => `khu ${i + 1}`),
+  ],
+  push: [
+    {
+      url: 'rtmp://a.example.net/live2/ab-xxxxx',
+      name: 'Kênh YouTube dự phòng, tên dài sáu mươi tư ký tự, không ngắt dòng',
+    },
+    { url: `rtmp://b.example.net/${'a-long-application-path/'.repeat(4)}ab-xxxxx`, disabled: true },
+  ],
+};
+
+/**
+ * Answers the reads of name's list entry, page and sessions with the
+ * server's own answers and LABELS on them, with a country on every other
+ * session, and with one more session, of the country with the longest name:
+ * what server v2.0.1 gives a stream whose operator filled
+ * everything in, for its layout and names on any server. Nothing is written.
+ */
+export async function serveLabels(page: Page, name: string): Promise<void> {
+  const { push, ...labels } = LABELS;
+  await serveSwitchable(page, () => ({
+    pushes: push.map((p, i) => ({
+      id: `0000000${i}`,
+      target: p.url,
+      state: p.disabled === true ? 'disabled' : 'backoff',
+      connects: p.disabled === true ? 0 : 2,
+      failures: p.disabled === true ? 0 : 31,
+      ...(p.name === undefined ? {} : { name: p.name }),
+      ...(p.disabled === true ? {} : { last_error: 'connection refused by the target after a long wait' }),
+    })),
+  }));
+  const own = `/api/v1/streams/${name}`;
+  const pushing = (d: Doc): Doc => ({ ...d, outputs: { ...d.outputs, push } });
+  const change: Record<string, (d: Doc) => Doc> = {
+    '/api/v1/streams': (d) => ({
+      ...d,
+      streams: (d.streams as Doc[]).map((s) => (s.name === name ? { ...s, ...labels } : s)),
+    }),
+    [own]: (d) => pushing({ ...d, ...labels }),
+    [`${own}/resolved`]: (d) => pushing({ ...d, ...labels }),
+    '/api/v1/sessions': (d) => ({
+      ...d,
+      sessions: [
+        ...(d.sessions as Doc[]).map((s, i) => (i % 2 === 0 ? { ...s, country: 'VN' } : s)),
+        {
+          id: '0'.repeat(32),
+          direction: 'play',
+          stream: name,
+          served: name,
+          output: 'hls',
+          remote: '192.0.2.1',
+          country: 'GS',
+          secure: false,
+          inferred: true,
+          timeshift: false,
+          authorized: false,
+          started_at: new Date(Date.now() - 60_000).toISOString(),
+          last_seen_at: new Date().toISOString(),
+          bytes: 1_000_000,
+        },
+      ],
+      total: (d.total as number) + 1,
+    }),
+  };
+  await page.route(
+    (url) => Object.hasOwn(change, url.pathname),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      try {
+        const res = await route.fetch();
+        const f = change[new URL(route.request().url()).pathname] as (d: Doc) => Doc;
+        await route.fulfill({ response: res, json: f((await res.json()) as Doc) });
+      } catch (e) {
+        // A read the page dropped meanwhile (a navigation cut it off) is let go.
+        if (!/disposed|has been closed|already handled/i.test(String(e))) throw e;
+        await route.continue().catch(() => {});
+      }
+    },
+  );
+}

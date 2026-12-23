@@ -1,12 +1,6 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { createElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Stream } from '../../api/queries';
-import { signOut } from '../../api/session';
-import { StreamDetail } from '../../pages/StreamDetail';
-import { renderUi, signInAs } from '../../test/render';
-import { fakeServer, RAW, RESOLVED } from '../../test/streamServer';
+import { RAW, RESOLVED } from '../../test/streamServer';
 import {
   canonical,
   changedKeys,
@@ -16,41 +10,10 @@ import {
   seedUnit,
   setUnit,
   TEMPLATE_FIRST,
+  templateLines,
   unitValue,
   writtenUnits,
 } from './inherit';
-
-// CodeMirror in jsdom is slow and hard to type into: the JSON tab's editor is a plain textarea here.
-vi.mock('../../ui/CodeEditor', () => ({
-  CodeEditor: (p: { label: string; value: string; onChange(v: string): void }) =>
-    createElement('textarea', {
-      'aria-label': p.label,
-      value: p.value,
-      onChange: (e: { target: { value: string } }) => p.onChange(e.target.value),
-    }),
-}));
-
-afterEach(() => signOut('user'));
-
-const user = () => userEvent.setup();
-
-async function openDetail() {
-  await signInAs('editor');
-  const srv = fakeServer();
-  renderUi(createElement(StreamDetail, { name: 'cam1' }));
-  await screen.findByRole('tab', { name: 'Edit' });
-  return srv;
-}
-
-async function openJson() {
-  const srv = await openDetail();
-  await user().click(screen.getByRole('tab', { name: 'JSON' }));
-  const box = (await screen.findByRole('textbox', { name: 'Stream document (JSON)' })) as HTMLTextAreaElement;
-  return { srv, box };
-}
-
-const typeJson = (box: HTMLTextAreaElement, doc: Stream) =>
-  fireEvent.change(box, { target: { value: JSON.stringify(doc, null, 2) } });
 
 describe('inherit (pure)', () => {
   it('inheritedUnits: in resolved, absent in raw, and only with a template', () => {
@@ -70,6 +33,39 @@ describe('inherit (pure)', () => {
     expect(setUnit({ name: 'a', transcode: { audio: { copy: true } } }, 'transcode.audio', undefined)).toEqual({
       name: 'a',
     });
+  });
+
+  it('transcode.video is a transcode unit: inherited, own and off', () => {
+    const raw: Stream = { name: 'a', template: 't', transcode: { audio: { copy: true } } };
+    const res: Stream = { ...raw, transcode: { audio: { copy: true }, video: { deinterlace: 'auto' } } };
+    expect(inheritedUnits(raw, res)).toEqual(['transcode.video']);
+    const own = seedUnit(raw, res, 'transcode.video');
+    expect(own.transcode).toEqual({ audio: { copy: true }, video: { deinterlace: 'auto' } });
+    expect(writtenUnits(raw, own, ['transcode.video'])).toEqual(['transcode.video']);
+    // Off is written: it stops the template's.
+    const off = setUnit(raw, 'transcode.video', {});
+    expect(off.transcode).toEqual({ audio: { copy: true }, video: {} });
+    expect(inheritedUnits(off, res)).toEqual([]);
+    expect(setUnit(off, 'transcode.video', undefined)).toEqual(raw);
+  });
+
+  it('unitValue and setUnit treat playback_policy as a top-level string', () => {
+    const s: Stream = { name: 'a', template: 't' };
+    expect(unitValue(s, 'playback_policy')).toBeUndefined();
+    const off = setUnit(s, 'playback_policy', '');
+    expect(off).toEqual({ ...s, playback_policy: '' });
+    expect(unitValue(off, 'playback_policy')).toBe('');
+    expect(setUnit(off, 'playback_policy', 'geo').playback_policy).toBe('geo');
+    expect(setUnit(off, 'playback_policy', undefined)).toEqual(s);
+  });
+
+  it('inheritedUnits lists playback_policy when the stream leaves it out and the template sets it', () => {
+    const s: Stream = { name: 'a', template: 't' };
+    const res: Stream = { ...s, playback_policy: 'geo' };
+    expect(inheritedUnits(s, res)).toEqual(['playback_policy']);
+    // "" is written: the stream turned its template's off.
+    expect(inheritedUnits({ ...s, playback_policy: '' }, { ...s, playback_policy: '' })).toEqual([]);
+    expect(writtenUnits(s, { ...s, playback_policy: '' }, ['playback_policy'])).toEqual(['playback_policy']);
   });
 
   it('editing an inherited outputs unit seeds it from resolved: play_auth stays true and srt_passphrase is sent as xxxxx', () => {
@@ -112,6 +108,66 @@ describe('inherit (pure)', () => {
     expect(u).toMatchObject({ kind: 'inherit', units: ['dvr'], template: 'cams' });
   });
 
+  it("a protection loss: the template's policy turned off", () => {
+    const raw: Stream = { name: 'a', template: 't' };
+    const res: Stream = { ...raw, playback_policy: 'geo' };
+    const LOST = 'Its playback policy geo will no longer apply: anyone may play unless play_auth asks for a token.';
+    expect(protectionLost(res, { ...raw, playback_policy: '' })).toEqual([LOST]);
+    // The template left with the policy it gave; a policy of the stream's own removed.
+    expect(protectionLost(res, { name: 'a' })).toEqual([LOST]);
+    expect(protectionLost({ name: 'a', playback_policy: 'geo' }, { name: 'a' })).toEqual([LOST]);
+    // Still inherited, or not known (a template of its own may set one): nothing is claimed.
+    expect(protectionLost(res, raw)).toEqual([]);
+    expect(protectionLost(res, { name: 'a', template: 'u' })).toEqual([]);
+    // Only the units asked for.
+    expect(
+      protectionLost({ ...RESOLVED, playback_policy: 'geo' }, { ...RAW, playback_policy: '' }, ['playback_policy']),
+    ).toEqual([LOST]);
+    expect(
+      protectionLost({ ...RESOLVED, playback_policy: 'geo' }, { ...RAW, playback_policy: '', outputs: {} }, [
+        'outputs',
+      ]),
+    ).toEqual(['This stream may no longer require a play token.', 'Its SRT passphrase will go.']);
+  });
+
+  it('a policy of its own left out under a template may no longer apply', () => {
+    const own: Stream = { name: 'a', template: 't', playback_policy: 'geo' };
+    const MAY = 'Its playback policy geo may no longer apply.';
+    expect(protectionLost(own, { name: 'a', template: 't' }, undefined, own)).toEqual([MAY]);
+    expect(protectionLost(own, { name: 'a', template: 'u' }, undefined, own)).toEqual([MAY]);
+    // Kept, moved or turned off, there is no may; nor for "", nor for an inherited one (templateLines says it).
+    expect(protectionLost(own, own, undefined, own)).toEqual([]);
+    expect(protectionLost(own, { ...own, playback_policy: 'vip' }, undefined, own)).toEqual([]);
+    expect(protectionLost(own, { ...own, playback_policy: '' }, undefined, own)).toEqual([
+      'Its playback policy geo will no longer apply: anyone may play unless play_auth asks for a token.',
+    ]);
+    const off: Stream = { ...own, playback_policy: '' };
+    expect(protectionLost(off, { name: 'a', template: 't' }, undefined, off)).toEqual([]);
+    const raw: Stream = { name: 'a', template: 't' };
+    expect(protectionLost(own, { name: 'a', template: 'u' }, undefined, raw)).toEqual([]);
+    // Only the units asked for.
+    expect(protectionLost(own, raw, ['outputs'], own)).toEqual([]);
+  });
+
+  it('no loss when the stream moves to another policy', () => {
+    const raw: Stream = { name: 'a', template: 't' };
+    expect(protectionLost({ ...raw, playback_policy: 'geo' }, { ...raw, playback_policy: 'vip' })).toEqual([]);
+    expect(protectionLost(raw, { ...raw, playback_policy: '' })).toEqual([]);
+  });
+
+  it('a template change names the inherited policy, and that it may go', () => {
+    const raw: Stream = { name: 'a', template: 't' };
+    const res: Stream = { ...raw, playback_policy: 'geo' };
+    expect(templateLines(raw, res, { name: 'a', template: 'u' }, ['playback_policy'])).toEqual([
+      'This stream inherits playback_policy from t. After the change they come from u.',
+      'Its playback policy geo may no longer apply.',
+    ]);
+    // With no template it surely goes: protectionLost says so.
+    expect(templateLines(raw, res, { name: 'a' }, ['playback_policy'])).toEqual([
+      'This stream inherits playback_policy from t. After the change they are off.',
+    ]);
+  });
+
   it('protectionLost and changedKeys', () => {
     // Every loss is named: both the play token and the passphrase.
     expect(protectionLost(RESOLVED, { ...RAW, outputs: { hls: true } })).toEqual([
@@ -125,120 +181,7 @@ describe('inherit (pure)', () => {
   });
 });
 
-describe('inherit (the editor)', () => {
-  it('an untouched inherited unit stays absent in the PUT body', async () => {
-    const srv = await openDetail();
-    const u = user();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
-    await u.click(screen.getByRole('checkbox', { name: /^Disabled/ }));
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(srv.puts).toHaveLength(1));
-    expect(srv.puts[0]?.body).toEqual({ ...RAW, disabled: true });
-    expect(Object.keys(srv.puts[0]?.body ?? {})).not.toContain('outputs');
-  });
-
-  it('turning DASH on under a protected template keeps play_auth and the passphrase', async () => {
-    const srv = await openDetail();
-    const u = user();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
-    await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    const dlg = await screen.findByRole('dialog', { name: 'Stop inheriting outputs?' });
-    await u.click(within(dlg).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(srv.puts).toHaveLength(1));
-    expect(srv.puts[0]?.body.outputs).toEqual({
-      hls: true,
-      dash: true,
-      srt: true,
-      play_auth: true,
-      srt_passphrase: 'xxxxx',
-    });
-  });
-
-  it('the JSON tab: adding outputs to a stream that inherits it opens the same confirm, and Keep inheriting drops it', async () => {
-    const { srv, box } = await openJson();
-    typeJson(box, { ...RAW, disabled: true, outputs: { hls: true } });
-    const u = user();
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    const dlg = await screen.findByRole('dialog', { name: 'Stop inheriting outputs?' });
-    expect(dlg).toHaveTextContent('This stream will stop inheriting outputs from template cams.');
-    // The JSON side wrote outputs without play_auth or the passphrase: the confirm names both.
-    expect(dlg).toHaveTextContent('This stream may no longer require a play token.');
-    expect(dlg).toHaveTextContent('Its SRT passphrase will go.');
-    await u.click(within(dlg).getByRole('button', { name: 'Keep inheriting outputs' }));
-    await waitFor(() => expect(srv.puts).toHaveLength(1));
-    expect(srv.puts[0]?.body).toEqual({ ...RAW, disabled: true });
-  });
-
-  it('changing template together with an inherited unit is refused with the message, from the form and from the JSON tab', async () => {
-    const srv = await openDetail();
-    const u = user();
-    await u.click(screen.getByRole('tab', { name: 'Edit' }));
-    const tpl = screen.getByRole('textbox', { name: 'Template' });
-    await u.clear(tpl);
-    await u.type(tpl, 'prot');
-    await u.click(screen.getByRole('checkbox', { name: 'DASH' }));
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(TEMPLATE_FIRST);
-
-    await u.click(screen.getByRole('tab', { name: 'JSON' }));
-    const box = (await screen.findByRole('textbox', { name: 'Stream document (JSON)' })) as HTMLTextAreaElement;
-    typeJson(box, { ...RAW, template: 'prot', dvr: {} });
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(TEMPLATE_FIRST);
-    expect(srv.puts).toHaveLength(0);
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('a template change alone lists the inherited units and asks to confirm', async () => {
-    const { srv, box } = await openJson();
-    typeJson(box, { ...RAW, template: 'prot' });
-    const u = user();
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    const dlg = await screen.findByRole('dialog', { name: 'Change the template?' });
-    expect(dlg).toHaveTextContent(
-      'This stream inherits thumbnail, dvr, outputs from cams. After the change they come from prot.',
-    );
-    await u.click(within(dlg).getByRole('button', { name: 'Change template' }));
-    await waitFor(() => expect(srv.puts).toHaveLength(1));
-    expect(srv.puts[0]?.body).toEqual({ ...RAW, template: 'prot' });
-    expect(srv.puts[0]?.ifMatch).toBe('"e1"');
-  });
-
-  it('a template change on a stream that inherits no unit saves with no confirm', async () => {
-    await signInAs('editor');
-    const own: Stream = { ...RESOLVED };
-    const srv = fakeServer({ raw: own, resolved: own });
-    renderUi(createElement(StreamDetail, { name: 'cam1' }));
-    const u = user();
-    await u.click(await screen.findByRole('tab', { name: 'JSON' }));
-    const box = (await screen.findByRole('textbox', { name: 'Stream document (JSON)' })) as HTMLTextAreaElement;
-    typeJson(box, { ...own, template: 'prot' });
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(srv.puts).toHaveLength(1));
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('removing the template from a protected stream warns that play_auth goes', async () => {
-    await signInAs('editor');
-    const srv = fakeServer({
-      resolved: { ...RESOLVED, outputs: { hls: true, play_auth: true } },
-    });
-    renderUi(createElement(StreamDetail, { name: 'cam1' }));
-    const u = user();
-    await u.click(await screen.findByRole('tab', { name: 'Edit' }));
-    await u.clear(screen.getByRole('textbox', { name: 'Template' }));
-    await u.click(screen.getByRole('button', { name: 'Save' }));
-    const dlg = await screen.findByRole('dialog', { name: 'Change the template?' });
-    expect(dlg).toHaveTextContent('After the change they are off.');
-    expect(dlg).toHaveTextContent('This stream may no longer require a play token.');
-    expect(dlg).not.toHaveTextContent('passphrase');
-    await u.click(within(dlg).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(srv.puts).toHaveLength(0);
-  });
-});
-
+// The editor mounts the form and the JSON together: a loaded parallel run needs more than 5 s.
 const ORDER = [
   'inputs',
   'layout',

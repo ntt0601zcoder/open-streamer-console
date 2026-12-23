@@ -1,105 +1,143 @@
-/* The app shell (src/app): the slate across the top, the rail on the
-   left, the page in main (R-CN15). */
+/* The app shell (src/app), in Tabler's horizontal layout (R-CN15 as
+   amended 2026-12-14): the top bar (header.slate, the one banner), the main
+   navigation on a second row, the notices, the page. Tabler's .page,
+   .navbar, .dropdown-menu and .alert do the layout; this file adds the
+   console's own parts. */
 
-.shell {
-  display: grid;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  min-height: 100vh;
+/* The top bar */
+.slate .container-fluid {
+  gap: var(--space-2);
+  flex-wrap: nowrap;
 }
 
-.skip-link {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  z-index: 40;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--signal);
-  border-radius: var(--radius);
-  background: var(--surface);
+.slate-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-end: var(--space-3);
   font-weight: 700;
-  transform: translateY(-200%);
+  letter-spacing: -0.01em;
 }
 
-.skip-link:focus {
-  transform: none;
+.slate-mark {
+  display: block;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
 }
 
-/* The slate: a ruled row of fields, like a clapperboard's board. */
-.slate {
-  grid-column: 1 / -1;
-  background: var(--surface);
-  border-bottom: 1px solid var(--off);
+.slate-end {
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
-.slate-bar {
-  display: flex;
-  align-items: stretch;
-  height: var(--slate-height);
+.slate-end > * {
+  min-width: 0;
 }
 
+/* The server: its name (or address) with the mode's 4 px stripe at its start. */
 .slate-server {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  flex: none;
-  min-width: var(--rail);
-  max-width: 320px;
-  padding: 0 var(--space-4) 0 calc(var(--space-3) + var(--slate-stripe));
-  border-right: 1px solid var(--off);
-  box-shadow: inset var(--slate-stripe) 0 0 var(--signal);
+  flex: 0 1 auto;
+  min-height: 2.25rem;
+  padding-inline: calc(var(--space-2) + var(--slate-stripe)) var(--space-3);
+  border-inline-end: 1px solid var(--tblr-border-color);
+  box-shadow: inset var(--slate-stripe) 0 0 var(--tblr-primary);
   line-height: var(--lh-tight);
 }
 
 .slate-server[data-stripe="ink"] {
-  box-shadow: inset var(--slate-stripe) 0 0 var(--ink);
+  box-shadow: inset var(--slate-stripe) 0 0 var(--tblr-body-color);
 }
 
 .slate-server[data-stripe="standby"] {
-  box-shadow: inset var(--slate-stripe) 0 0 var(--standby);
-}
-
-.slate-name,
-.slate-address {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  box-shadow: inset var(--slate-stripe) 0 0 var(--os-standby);
 }
 
 .slate-name {
-  font-size: var(--fs-16);
-  font-weight: 700;
+  display: block;
+  max-width: 12rem;
+  font-weight: 600;
 }
 
 .slate-address {
+  overflow: hidden;
+  max-width: 12rem;
   color: var(--muted);
   font-family: var(--mono);
   font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The theme switch and the user's toggle: bare nav links of a 36 px target. */
+.theme-toggle,
+.slate-user-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  border-radius: var(--tblr-border-radius);
+}
+
+.theme-toggle {
+  justify-content: center;
+  min-width: 2.25rem;
+  padding: 0;
+}
+
+.theme-toggle:hover,
+.slate-user-toggle:hover,
+.slate-user-toggle[aria-expanded="true"] {
+  background: var(--tblr-active-bg);
 }
 
 .slate-user {
-  display: flex;
-  align-items: center;
+  flex: 0 1 auto;
+}
+
+.slate .slate-user > .dropdown-menu {
+  /* Not static below 768 px, as a .navbar-nav's would be: the top row never grows. */
+  position: absolute;
+  min-width: 15rem;
+}
+
+.slate-user-toggle {
   gap: var(--space-2);
-  min-width: 0;
-  margin-left: auto;
-  padding: 0 var(--space-4);
-  border-left: 1px solid var(--rule);
+  max-width: 100%;
+  padding: 0 var(--space-2) 0 var(--space-1);
+}
+
+.slate-user-toggle::after {
+  display: none;
+}
+
+.slate-user-toggle .avatar {
+  flex: none;
+  font-weight: 700;
+}
+
+.slate-user-toggle .avatar::before {
+  content: attr(data-initial);
 }
 
 .slate-username {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: block;
+  min-width: 0;
+  max-width: 12rem;
   font-weight: 600;
 }
 
 .role-chip {
   flex: none;
-  padding: 1px var(--space-2);
-  border: 1px solid var(--off);
-  border-radius: 2px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius-pill, 100rem);
+  color: var(--muted);
   font-size: var(--fs-12);
+  line-height: 1.25rem;
   white-space: nowrap;
 }
 
@@ -107,172 +145,165 @@
   border-style: dashed;
 }
 
-.slate-menu {
-  position: relative;
-  display: flex;
-  align-items: center;
-  padding: 0 var(--space-2);
-  border-left: 1px solid var(--rule);
-}
-
-.slate-menu-button {
-  min-height: 36px;
-}
-
-.slate-menu-panel {
-  position: absolute;
-  top: calc(100% + 1px);
-  right: 0;
-  z-index: 20;
-  width: min(320px, calc(100vw - 2 * var(--space-4)));
-  border: 1px solid var(--off);
-  border-radius: 0 0 var(--radius) var(--radius);
-  background: var(--surface);
-}
-
 .menu-about {
   display: grid;
   gap: 2px;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--rule);
+  padding-block: var(--space-2);
+  font-size: var(--fs-12);
 }
 
-.menu-version {
-  color: var(--muted);
-  font-size: var(--fs-12);
+/* Words and an icon, never colour alone, in the standby lamp's amber
+   (R-CN15's AA value in each theme). */
+.menu-mismatch {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  max-width: 15rem;
+  margin-top: 0.25rem;
+  color: var(--os-standby);
+  font-weight: var(--tblr-font-weight-medium);
+  white-space: normal;
+}
+
+.menu-mismatch .icon {
+  flex: none;
+  margin-top: 0.0625rem;
+}
+
+.menu-listeners,
+.menu-newer {
+  max-width: 15rem;
+  margin-top: 0.25rem;
+  white-space: normal;
+}
+
+/* Tabler's dropdown header upper-cases its text and spaces its letters;
+   these lines are versions as written, and sentences with machine literals in them. */
+.menu-version,
+.menu-mismatch,
+.menu-newer,
+.menu-listeners {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* The toggle's mark: the menu holds the words. */
+.slate-mismatch {
+  display: inline-flex;
+  margin-inline-start: 0.25rem;
+  color: var(--os-standby);
 }
 
 .menu-feed {
-  margin-top: var(--space-2);
-  font-size: var(--fs-12);
-}
-
-.menu-actions {
+  max-width: 15rem;
   margin: 0;
-  padding: var(--space-1);
-  list-style: none;
+  padding: 0 0.75rem var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  white-space: normal;
 }
 
-.menu-item {
-  justify-content: flex-start;
-  width: 100%;
-  min-height: 36px;
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
+.dropdown-item > .icon {
+  color: var(--tblr-secondary);
+}
+
+/* The second row: the main navigation. */
+.os-nav .navbar-nav {
+  gap: var(--space-1);
+}
+
+.os-nav .nav-item > .dropdown > .dropdown-menu {
+  min-width: 12rem;
+}
+
+/* Collapsed below 768 px, a group's toggle spans its row, its caret at the end. */
+@media (max-width: 767.98px) {
+  .os-nav .dropdown,
+  .os-nav .dropdown-toggle {
+    width: 100%;
+  }
+
+  .os-nav .dropdown-toggle {
+    display: flex;
+    align-items: center;
+  }
+}
+
+/* The notices under the top bar, as Tabler alerts with the body's text colour. */
 .slate-notices {
   display: grid;
-  border-top: 1px solid var(--rule);
+  gap: var(--space-2);
+  padding-top: var(--space-4);
 }
 
 .slate-notice {
+  --tblr-alert-color: var(--tblr-body-color);
   display: flex;
   align-items: center;
   gap: var(--space-2);
   max-width: none;
-  padding: var(--space-1) var(--space-4) var(--space-1) calc(var(--space-3) + var(--slate-stripe));
-  box-shadow: inset var(--slate-stripe) 0 0 var(--standby);
+  margin: 0;
+  padding-block: var(--space-2);
 }
 
-.slate-notice > .icon {
-  color: var(--standby);
+.slate-notice[data-tone="warn"] {
+  --tblr-alert-variant-color: var(--os-standby);
+}
+
+.slate-notice[data-tone="warn"] > .icon {
+  color: var(--os-standby);
 }
 
 .slate-notice[data-tone="info"] {
-  box-shadow: inset var(--slate-stripe) 0 0 var(--signal);
+  --tblr-alert-variant-color: var(--tblr-primary);
 }
 
 .slate-notice[data-tone="info"] > .icon {
-  color: var(--signal);
+  color: var(--tblr-primary);
 }
 
-/* The rail */
-.rail {
-  background: var(--paper);
-  border-right: 1px solid var(--rule);
+/* The skip link sits on the primary colour at the very top: its ring goes inside it,
+   and its text keeps its colour under the pointer (Tabler's a:hover would win). */
+.skip-link:hover {
+  color: var(--tblr-primary-fg);
 }
 
-.rail ul {
-  position: sticky;
-  top: 0;
-  margin: 0;
-  padding: var(--space-2) 0;
-  list-style: none;
-}
-
-.rail-link {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 40px;
-  padding: 0 var(--space-4);
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.rail-link:hover {
-  background: var(--row-hover);
-}
-
-.rail-link[aria-current="page"] {
-  background: var(--surface);
-  box-shadow: inset 3px 0 0 var(--signal);
-  font-weight: 700;
-}
-
-.rail-link:focus-visible {
-  outline-offset: -2px;
+.skip-link:focus-visible {
+  outline-color: var(--tblr-primary-fg, #fff);
+  outline-offset: -4px;
 }
 
 /* The page */
-.main {
-  min-width: 0;
-  padding: var(--space-5) var(--space-6) var(--space-6);
-}
-
-.main:focus {
+#content:focus {
   outline: none;
 }
 
-.page {
-  display: grid;
-  gap: var(--space-4);
-  align-content: start;
-}
-
-.page-note {
-  color: var(--muted);
-}
-
-/* The login page: one panel shaped like the slate it leads to. Its
-   header names the server the password will go to, with the same 4 px
-   mode stripe the slate shows once signed in (R-CN15). */
+/* The sign-in page (R-CN7) in Tabler's sign-in layout: the brand, one
+   card, the console's version. The card opens with the server the
+   password will go to, with the same 4 px mode stripe the top bar shows
+   once signed in (R-CN15). */
 .login {
-  display: grid;
-  place-items: start center;
-  min-height: 100vh;
-  padding: 12vh var(--space-4) var(--space-6);
+  min-height: 100dvh;
 }
 
-.login-column {
-  display: grid;
-  gap: var(--space-2);
-  width: 100%;
-  max-width: 420px;
+.login-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
-.login-product {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.login h1 {
-  margin-bottom: var(--space-3);
-}
-
-.login-panel {
-  border: 1px solid var(--off);
-  border-radius: var(--radius);
-  background: var(--surface);
+.login-brand .slate-mark {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 
 .login-target {
@@ -280,18 +311,21 @@
   flex-direction: column;
   justify-content: center;
   min-height: var(--slate-height);
-  padding: var(--space-2) var(--space-4) var(--space-2) calc(var(--space-4) + var(--slate-stripe));
-  border-bottom: 1px solid var(--rule);
-  box-shadow: inset var(--slate-stripe) 0 0 var(--signal);
+  margin-bottom: 1.25rem;
+  padding: 0.5rem 1rem 0.5rem calc(1rem + var(--slate-stripe));
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+  background: var(--tblr-bg-surface-secondary);
+  box-shadow: inset var(--slate-stripe) 0 0 var(--tblr-primary);
   line-height: var(--lh-tight);
 }
 
 .login-target[data-stripe="ink"] {
-  box-shadow: inset var(--slate-stripe) 0 0 var(--ink);
+  box-shadow: inset var(--slate-stripe) 0 0 var(--tblr-body-color);
 }
 
 .login-target[data-stripe="standby"] {
-  box-shadow: inset var(--slate-stripe) 0 0 var(--standby);
+  box-shadow: inset var(--slate-stripe) 0 0 var(--os-standby);
 }
 
 .login-target-name,
@@ -302,20 +336,18 @@
 }
 
 .login-target-name {
-  font-size: var(--fs-16);
   font-weight: 700;
 }
 
 .login-target-address {
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
   font-family: var(--mono);
   font-size: var(--fs-12);
 }
 
 .login-form {
   display: grid;
-  gap: var(--space-4);
-  padding: var(--space-5) var(--space-4);
+  gap: 1rem;
 }
 
 .login-form .field,
@@ -326,13 +358,13 @@
 
 .picker {
   display: grid;
-  gap: var(--space-4);
+  gap: 1rem;
 }
 
 .picker-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 0.5rem;
   width: 100%;
 }
 
@@ -341,39 +373,47 @@
   width: auto;
 }
 
+/* A notice in the form: Tabler's alert look, the tone on the stripe and the icon. */
 .picker-notice,
 .login-notice {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-2) + var(--slate-stripe));
-  box-shadow: inset var(--slate-stripe) 0 0 var(--signal);
-  background: var(--paper);
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-inline-start: 4px solid var(--tblr-primary);
+  border-radius: var(--tblr-border-radius);
+  background: color-mix(in oklab, var(--tblr-primary) 6%, var(--tblr-bg-surface));
+  font-size: 0.875rem;
 }
 
 .picker-notice > svg,
 .login-notice > svg {
+  flex: none;
   margin-top: 1px;
-  color: var(--signal);
+  color: var(--tblr-primary);
 }
 
 .login-notice[data-tone="warn"] {
-  box-shadow: inset var(--slate-stripe) 0 0 var(--standby);
+  border-inline-start-color: var(--os-standby);
+  background: color-mix(in oklab, var(--os-standby) 8%, var(--tblr-bg-surface));
 }
 
 .login-notice[data-tone="warn"] > svg {
-  color: var(--standby);
+  color: var(--os-standby);
 }
 
 .login-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }
 
 .login-status {
-  color: var(--muted);
+  margin: 0;
+  color: var(--tblr-secondary-color);
+  text-align: center;
 }
 
 .settings {
@@ -381,22 +421,19 @@
   gap: var(--space-5);
 }
 
+/* The switch's hint sits under it as a select's does: no form-check margin between. */
+.settings .form-switch {
+  margin-bottom: 0;
+}
+
 .settings-note {
   color: var(--muted);
 }
 
-/* Below 1024 px the rail keeps its icons only; the labels stay for screen readers. */
-@media (max-width: 1023.98px) {
-  :root {
-    --rail: 56px;
-  }
-
-  .rail-link {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .rail-label {
+/* Below 576 px the brand keeps its mark (its text stays the link's name),
+   the address and the role chip hide, and the server and user names stay. */
+@media (max-width: 575.98px) {
+  .navbar-brand-text {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -405,31 +442,33 @@
     white-space: nowrap;
   }
 
+  .slate-brand {
+    margin-inline-end: 0;
+  }
+
+  /* The initial repeats the name beside it: its room goes to the name. The
+     role stays in the user menu's name. */
+  .slate-address,
+  .role-chip,
+  .slate-user-toggle .avatar {
+    display: none;
+  }
+
+  .slate .container-fluid,
+  .slate-end {
+    gap: 2px;
+  }
+
+  .slate-user-toggle {
+    padding-inline: var(--space-1);
+  }
+
+  .slate-name,
+  .slate-username {
+    max-width: 7rem;
+  }
+
   .slate-server {
-    min-width: 0;
-  }
-}
-
-@media (max-width: 640px) {
-  .main {
-    padding: var(--space-4);
-  }
-
-  .slate-server {
-    max-width: 50vw;
-  }
-
-  .slate-username,
-  .slate-menu-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .table-wrap {
-    overflow-x: auto;
+    padding-inline-end: var(--space-2);
   }
 }

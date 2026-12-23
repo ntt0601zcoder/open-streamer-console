@@ -5,6 +5,7 @@ import { currentSession, signOut } from '../api/session';
 import { App } from '../app/App';
 import { clearKeptRoute } from '../app/kept';
 import { OTHER_LABEL } from '../app/ServerPicker';
+import { CONSOLE_VERSION } from '../app/version';
 import { PREFS_KEY, readPrefs, writePrefs } from '../lib/prefs';
 import { hangUntilAborted, json, ME, mockFetch } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
@@ -92,6 +93,23 @@ describe('Login: R-CN7 messages', () => {
       expect(currentSession()).toBeNull();
     });
   }
+
+  it("Tabler's sign-in layout: the brand, a card with the h1 and the form, then the console's version", async () => {
+    serve(STANDALONE);
+    renderUi(<Login />);
+    await loaded();
+    const main = screen.getByRole('main');
+    expect(main).toHaveClass('login', 'page', 'page-center');
+    const column = main.querySelector(':scope > .container.container-tight.py-4') as HTMLElement;
+    expect(column).not.toBeNull();
+    const cardBody = column.querySelector('.card.card-md > .card-body') as HTMLElement;
+    expect(within(cardBody).getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(cardBody.querySelector('form.login-form')).not.toBeNull();
+    expect(cardBody.querySelector('.login-target[data-stripe] .login-target-name')).toHaveTextContent('Lab');
+    expect(column.querySelector('.navbar-brand')).toHaveTextContent('Open Streamer');
+    expect(column.lastElementChild).toHaveClass('text-secondary');
+    expect(column.lastElementChild).toHaveTextContent(`Open Streamer console ${CONSOLE_VERSION}`);
+  });
 
   it('the cross-origin unreachable message names location.origin and server.api.cors.origins', async () => {
     serve(STANDALONE, () => Promise.reject(new TypeError('Failed to fetch')));
@@ -187,7 +205,7 @@ describe('Login: after sign-in', () => {
     await fill(user);
     await user.click(signInButton());
     await waitFor(() => expect(location.hash).toBe('#/'));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Rundown' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
   });
 
   it('a token user lands on /tokens', async () => {

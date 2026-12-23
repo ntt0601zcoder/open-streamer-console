@@ -1,77 +1,161 @@
-/* The Metrics page (R-CN13): the scrape job, then the exposition by family. */
-
-.mx {
-  display: grid;
-  gap: var(--space-5);
-}
-
-.mx-scrape,
-.mx-now {
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-}
-
-.mx-scrape h2,
-.mx-now h2 {
-  margin: 0;
-  font-size: var(--fs-21);
-}
+/* The Metrics page (R-CN13): the scrape card, then "Now": a filter bar and
+   one card per family, each with a compact table. */
 
 .mx-url {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.mx-url-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  margin: 0;
+  gap: 0.5rem;
 }
 
-.mx-url > span {
-  font-weight: 600;
-}
-
-.mx-url code {
+.mx-url-row code {
+  padding: 0.25rem 0.5rem;
   overflow-wrap: anywhere;
+  color: var(--tblr-body-color);
+  background: var(--tblr-bg-surface-tertiary);
+  border-radius: var(--tblr-border-radius-sm);
+}
+
+.mx-job {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0 0.75rem;
 }
 
 .mx-snippet {
-  max-width: var(--measure);
   margin: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: 0.75rem 1rem;
   overflow-x: auto;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: var(--fs-12);
+  color: var(--tblr-body-color);
+  background: var(--tblr-bg-surface-tertiary);
+  border: var(--tblr-border-width) solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+  font-size: 0.75rem;
+  line-height: 1.5;
 }
 
-.mx-family {
+.mx-now {
   display: grid;
-  gap: var(--space-2);
+  gap: 1rem;
+  align-content: start;
 }
 
-.mx-family .mx-name {
+.card-header.mx-toolbar {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   margin: 0;
-  font-size: var(--fs-14);
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  padding-block: 0.75rem;
+}
+
+.card-header.mx-toolbar > * {
+  margin: 0;
+}
+
+.mx-toolbar .card-title {
+  margin-inline-end: 0.5rem;
+}
+
+.mx-toolbar .mx-filter {
+  /* The longest group prefix, openstreamer_play_refused_, is 26 characters; the rest is the padding. */
+  width: calc(28ch + 1.5rem);
+  max-width: 100%;
+}
+
+/* The family groups: Tabler's segmented control of toggle buttons; the
+   chosen one is .active and aria-pressed. It wraps on a narrow card rather
+   than widen the page. */
+.mx-toolbar .mx-groups {
+  flex-wrap: wrap;
+}
+
+.mx-groups .mx-group {
+  min-height: 1.75rem;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.mx-toolbar .toolbar-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.mx-toolbar .toolbar-end {
+  margin-inline-start: auto;
+}
+
+.mx-family-head {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+/* The name takes the line; the value goes under it when both don't fit. */
+.mx-family-title {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+/* A family of one value: the value large at the header's end, as a stat. */
+.mx-single {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  font-size: 1.25rem;
+  font-weight: var(--tblr-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A name breaks only after an underscore (a <wbr> there), never mid-word;
+   break-word is the last resort for a segment wider than the card. */
+.mx-family .mx-name {
+  font-size: 0.875rem;
+  overflow-wrap: break-word;
 }
 
 .mx-help {
+  max-width: 80ch;
   margin: 0;
-  max-width: var(--measure);
-  color: var(--muted);
+  color: var(--tblr-secondary-color);
+  font-size: 0.8125rem;
 }
 
-.mx-table {
-  width: 100%;
-  border-collapse: collapse;
+.mx-help .badge {
+  margin-inline-end: 0.25rem;
 }
 
 .mx-labels {
   overflow-wrap: anywhere;
+  font-size: 0.8125rem;
 }
 
-.mx-job {
-  margin: 0;
+.mx-value {
+  width: 1%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A family of one sample: three to a row from xl, four only from 1920 px.
+   At xxl a quarter of the row is too narrow for a long name beside its value. */
+@media (min-width: 1920px) {
+  .row > .mx-col-single {
+    width: 25%;
+  }
+}
+
+/* A single value's card is stretched to its row (h-100) and has no body:
+   its header fills the card, so a row-mate whose value wrapped under its
+   name leaves no empty strip under the others' headers.
+   Its content starts at the top, so the names of a row line up. */
+.mx-col-single .card-header {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  align-content: flex-start;
+  border-bottom: 0;
 }

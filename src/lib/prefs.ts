@@ -13,6 +13,10 @@ export interface Prefs {
   recent: string[];
   theme?: 'light' | 'dark';
   idleMinutes: 0 | 15 | 30 | 60 | 120;
+  /** Whether an open stream's page starts its preview on its own, muted (Settings, on by default). */
+  autoplay: boolean;
+  /** The Streams page's view when its URL names none: the list (the default) or the grid of cards. */
+  streamsView?: 'list' | 'grid';
 }
 
 export const PREFS_KEY = 'osc.prefs';
@@ -40,12 +44,14 @@ function clean(p: Partial<Record<keyof Prefs, unknown>>): Prefs {
     idleMinutes: IDLE_CHOICES.includes(p.idleMinutes as Prefs['idleMinutes'])
       ? (p.idleMinutes as Prefs['idleMinutes'])
       : 0,
+    autoplay: typeof p.autoplay === 'boolean' ? p.autoplay : true,
   };
   const server = str(p.lastServerUrl);
   if (server !== undefined) out.lastServerUrl = server;
   const user = str(p.lastUser, 256);
   if (user !== undefined) out.lastUser = user;
   if (p.theme === 'light' || p.theme === 'dark') out.theme = p.theme;
+  if (p.streamsView === 'list' || p.streamsView === 'grid') out.streamsView = p.streamsView;
   return out;
 }
 
@@ -60,13 +66,33 @@ export function readPrefs(): Prefs {
   }
 }
 
-/** Stores the known fields of p; a browser that refuses storage keeps nothing. */
+const listeners = new Set<() => void>();
+
+/** Stores the known fields of p; a browser that refuses storage keeps nothing. Tells subscribePrefs' listeners. */
 export function writePrefs(p: Prefs): void {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(clean(p)));
   } catch {
     // Storage is off or full: the prefs are a convenience.
   }
+  for (const l of [...listeners]) l();
+}
+
+/**
+ * Calls cb after each change of the prefs: a writePrefs in this page, or a
+ * write in another tab of this browser (its storage event). Returns the
+ * unsubscribe. For useSyncExternalStore, with readPrefs for the snapshot.
+ */
+export function subscribePrefs(cb: () => void): () => void {
+  listeners.add(cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === PREFS_KEY || e.key === null) cb();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(cb);
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 /** p with url first among the recent addresses, once, at most MAX_RECENT. */

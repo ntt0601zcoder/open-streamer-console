@@ -40,18 +40,19 @@ function streamReads(name: string | undefined): QueryKeyTail[] {
  *
  * - stream.created, .updated, .deleted: the list (/streams holds the
  *   runtime array too, so a runtime stream arriving or ending is here),
- *   the states and the stream's own reads. Its start, stop and failure
- *   change only states.
+ *   the states and the stream's own reads. Its start, stop, failure
+ *   and restart change only states.
  * - input.*, transcoder.*, push.*: the states (active input, transcoder,
  *   pushes are status fields).
  * - session.*: the sessions lists, and the states, which count viewers;
- *   at most once per POLL_MS (floorFor).
+ *   at most once per POLL_MS (floorFor). session.refused starts no
+ *   session: it moves only the counts of the policy that refused.
  * - recording.* (DVR): the stream's DVR read.
  * - webhook.*, and every other event too: the webhook state. Each event the
  *   bus takes moves its published count and the targets' queues and
  *   deliveries, and a failed delivery has no event of its own. Coalesced
  *   over POLL_MS (floorFor), and only read again while the Webhooks page
- *   or the rundown shows it.
+ *   or the dashboard shows it.
  * - config.applied: everything; a config can change any read: streams,
  *   templates (and so every /resolved), VOD mounts, webhooks. The user's
  *   own role and mint list are no query: LiveFeed reads them again with
@@ -86,8 +87,11 @@ function ownReads(e: FeedEvent): QueryKeyTail[] {
     case 'transcoder':
     case 'push':
       return [STATUS];
-    case 'session':
-      return [['sessions'], STATUS];
+    case 'session': {
+      if (e.type !== 'session.refused') return [['sessions'], STATUS];
+      const policy = (e.data as { policy?: unknown } | null | undefined)?.policy;
+      return typeof policy === 'string' && policy !== '' ? [['policy-status', policy]] : [];
+    }
     case 'recording':
       return [e.stream === undefined ? ['dvr'] : ['dvr', e.stream]];
     case 'webhook':

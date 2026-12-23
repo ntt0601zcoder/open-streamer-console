@@ -353,6 +353,95 @@ describe('VodBrowser', () => {
   });
 });
 
+describe('VOD on Tabler', () => {
+  it('a Library page header; the mounts in a flush card', async () => {
+    await signInAs('viewer');
+    serve();
+    renderUi(<Vod />);
+    const h1 = screen.getByRole('heading', { level: 1, name: 'VOD' });
+    expect(h1.closest('.page-header')?.querySelector('.page-pretitle')).toHaveTextContent('Library');
+    const table = await screen.findByRole('table', { name: 'VOD mounts' });
+    expect(table).toHaveClass('card-table');
+    expect(table.closest('.card')).not.toBeNull();
+    expect(table.closest('.card-body')).toBeNull();
+  });
+
+  it('a folder: the path is an ol.breadcrumb in nav "Folder" in the card header, with the count and Upload', async () => {
+    await signInAs('editor');
+    serve();
+    renderUi(<Vod mount="movies" path="Phim%20Hay/t%E1%BA%ADp%201" />);
+    const table = await screen.findByRole('table', { name: 'Folder movies://Phim Hay/tập 1/' });
+    const card = table.closest('.card') as HTMLElement;
+    expect(table.closest('.card-body')).toBeNull();
+    const header = card.querySelector(':scope > .card-header') as HTMLElement;
+    const crumbs = within(header).getByRole('navigation', { name: 'Folder' });
+    expect(crumbs.querySelector('ol')).toHaveClass('breadcrumb');
+    expect(crumbs.querySelectorAll('li.breadcrumb-item')).toHaveLength(4);
+    expect(crumbs.querySelector('li.breadcrumb-item.active')).toHaveTextContent('tập 1');
+    expect(within(header).getByText('1 file')).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Upload a video' })).toBeInTheDocument();
+  });
+
+  it('in a subfolder the first row is "Parent folder", one level up; the root has none', async () => {
+    await signInAs('viewer');
+    serve();
+    const deep = renderUi(<Vod mount="movies" path="Phim%20Hay/t%E1%BA%ADp%201" />);
+    const table = await screen.findByRole('table', { name: 'Folder movies://Phim Hay/tập 1/' });
+    const first = within(table).getAllByRole('row')[1] as HTMLElement;
+    expect(within(first).getByRole('link', { name: 'Parent folder' })).toHaveAttribute(
+      'href',
+      '/vod/movies/Phim%20Hay',
+    );
+    deep.unmount();
+
+    serve((url) =>
+      url.includes('dir=Phim')
+        ? json(200, { mount: 'movies', dir: 'Phim Hay', truncated: false, entries: [] })
+        : undefined,
+    );
+    const one = renderUi(<Vod mount="movies" path="Phim%20Hay" />);
+    const t1 = await screen.findByRole('table', { name: 'Folder movies://Phim Hay/' });
+    expect(within(t1).getByRole('link', { name: 'Parent folder' })).toHaveAttribute('href', '/vod/movies');
+    // An empty subfolder still says so under the parent row.
+    expect(within(t1).getByText(/This folder has no videos yet/)).toBeInTheDocument();
+    one.unmount();
+
+    serve();
+    renderUi(<Vod mount="movies" />);
+    const root = await screen.findByRole('table', { name: 'Folder movies://' });
+    expect(within(root).queryByRole('link', { name: 'Parent folder' })).toBeNull();
+  });
+
+  it('a hint under the folder table says how to watch a file', async () => {
+    await signInAs('viewer');
+    serve();
+    renderUi(<Vod mount="movies" />);
+    await screen.findByRole('table', { name: 'Folder movies://' });
+    expect(screen.getByText("To watch a file, use it as a stream's input and open that stream.")).toHaveClass(
+      'text-secondary',
+    );
+  });
+
+  it('while the first read runs, five placeholder rows stand in, busy, hidden from screen readers', async () => {
+    await signInAs('viewer');
+    mockFetch(() => new Promise<Response>(() => {}));
+    const mounts = renderUi(<Vod />);
+    expect(await screen.findByText('Reading the VOD mounts…')).toHaveClass('visually-hidden');
+    let ghosts = document.querySelectorAll('tr.table-ghost');
+    expect(ghosts).toHaveLength(5);
+    for (const g of ghosts) expect(g.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    mounts.unmount();
+
+    renderUi(<Vod mount="movies" />);
+    expect(await screen.findByText('Reading movies://…')).toBeInTheDocument();
+    ghosts = document.querySelectorAll('tr.table-ghost');
+    expect(ghosts).toHaveLength(5);
+    // The folder's path is there before the list is.
+    expect(screen.getByRole('navigation', { name: 'Folder' })).toBeInTheDocument();
+  });
+});
+
 describe('VOD paths', () => {
   it('builds the console and API addresses per segment', () => {
     expect(vodHref('movies')).toBe('/vod/movies');

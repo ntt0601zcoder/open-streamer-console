@@ -35,7 +35,7 @@ describe('startIdleTimer', () => {
   });
 
   it('with 30, 30 min without input signs out with idle; a keydown resets it', () => {
-    writePrefs({ recent: [], idleMinutes: 30 });
+    writePrefs({ recent: [], idleMinutes: 30, autoplay: true });
     const stop = startIdleTimer();
     vi.advanceTimersByTime(29 * 60_000);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
@@ -51,7 +51,7 @@ describe('startIdleTimer', () => {
   });
 
   it('stop ends the timer and stops listening', () => {
-    writePrefs({ recent: [], idleMinutes: 15 });
+    writePrefs({ recent: [], idleMinutes: 15, autoplay: true });
     const remove = vi.spyOn(window, 'removeEventListener');
     const stop = startIdleTimer();
     stop();
@@ -61,7 +61,7 @@ describe('startIdleTimer', () => {
   });
 
   it('a sleep past the limit signs out at the first input, though no timer fired (I1)', () => {
-    writePrefs({ recent: [], idleMinutes: 15 });
+    writePrefs({ recent: [], idleMinutes: 15, autoplay: true });
     const st = vi.spyOn(globalThis, 'setTimeout');
     const stop = startIdleTimer();
     vi.advanceTimersByTime(5 * 60_000);
@@ -78,7 +78,7 @@ describe('startIdleTimer', () => {
   });
 
   it('a sleep past the limit signs out when the tab is shown again (I1)', () => {
-    writePrefs({ recent: [], idleMinutes: 15 });
+    writePrefs({ recent: [], idleMinutes: 15, autoplay: true });
     const stop = startIdleTimer();
     vi.setSystemTime(Date.now() + 16 * 60_000);
     document.dispatchEvent(new Event('visibilitychange'));
@@ -88,7 +88,7 @@ describe('startIdleTimer', () => {
   });
 
   it('a short sleep keeps the session, and the timer counts from the last input', () => {
-    writePrefs({ recent: [], idleMinutes: 15 });
+    writePrefs({ recent: [], idleMinutes: 15, autoplay: true });
     const stop = startIdleTimer();
     vi.setSystemTime(Date.now() + 10 * 60_000);
     document.dispatchEvent(new Event('visibilitychange'));
@@ -102,7 +102,7 @@ describe('startIdleTimer', () => {
   });
 
   it('an upload in flight holds the session; its end counts as input (m8)', () => {
-    writePrefs({ recent: [], idleMinutes: 15 });
+    writePrefs({ recent: [], idleMinutes: 15, autoplay: true });
     const stop = startIdleTimer();
     const release = holdActivity();
     vi.advanceTimersByTime(60 * 60_000);
