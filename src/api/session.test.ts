@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hangUntilAborted, headerOf, json, ME, mockFetch, SERVER } from '../test/http';
+import { hangUntilAborted, headerOf, json, ME, mockFetch, olderServer, pathOf, SERVER } from '../test/http';
 import { api } from './client';
 import { cleartext, currentSession, onSession, refreshSession, SignInError, signIn, signOut } from './session';
 
+/**
+ * Sessions on a server without login (v2.0.0, v2.0.1), and what every sign-in
+ * shares. session.login.test.ts has the servers with login.
+ */
 const PASSWORD = 'correct horse';
 const B64 = btoa(`alice:${PASSWORD}`);
 
@@ -24,10 +28,11 @@ async function failure(p: Promise<unknown>): Promise<SignInError> {
 
 describe('signIn', () => {
   it('sends Basic, credentials omit, no-store and no X-Requested-By', async () => {
-    const { calls } = mockFetch(() => json(200, ME));
+    const { calls } = olderServer(() => json(200, ME));
     const s = await signIn(SERVER, 'alice', PASSWORD);
-    expect(calls).toHaveLength(1);
-    const [c] = calls;
+    // Login is asked for first: 404 there means Basic with every call, as console v2.0.1 did.
+    expect(calls.map((c) => pathOf(c.url))).toEqual(['/api/v1/login', '/api/v1/me']);
+    const c = calls[1];
     expect(c?.url).toBe('http://10.0.0.5:8081/api/v1/me');
     expect(c?.init.method).toBe('GET');
     expect(headerOf(c?.init ?? {}, 'Authorization')).toBe(`Basic ${B64}`);
@@ -49,14 +54,14 @@ describe('signIn', () => {
   });
 
   it('encodes a non-ASCII password as UTF-8', async () => {
-    const { calls } = mockFetch(() => json(200, ME));
+    const { calls } = olderServer(() => json(200, ME));
     await signIn(SERVER, 'ålice', 'pässwörd');
     const bytes = new TextEncoder().encode('ålice:pässwörd');
     expect(headerOf(calls[0]?.init ?? {}, 'Authorization')).toBe(`Basic ${btoa(String.fromCharCode(...bytes))}`);
   });
 
   it('never stores the credential', async () => {
-    mockFetch(() => json(200, ME));
+    olderServer(() => json(200, ME));
     await signIn(SERVER, 'alice', PASSWORD);
     const stores = [localStorage, sessionStorage];
     for (const st of stores) {
@@ -144,12 +149,12 @@ describe('signIn', () => {
 describe('overlapping sign-ins', () => {
   it('a late 200 to an abandoned sign-in does not replace the session', async () => {
     const pending: ((r: Response) => void)[] = [];
-    mockFetch(() => new Promise<Response>((r) => pending.push(r)));
+    olderServer(() => new Promise<Response>((r) => pending.push(r)));
     const toA = signIn(SERVER, 'alice', 'pw-a').catch((x: unknown) => x);
     const B = { ...SERVER, name: 'B', url: 'http://10.0.0.6:8081' };
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
     const toB = signIn(B, 'alice', 'pw-b');
-    await Promise.resolve();
-    expect(pending).toHaveLength(2);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
     pending[1]?.(json(200, ME));
     const s = await toB;
     expect(currentSession()).toBe(s);
@@ -163,10 +168,11 @@ describe('overlapping sign-ins', () => {
 
   it('a later sign-in drops an earlier one whose answer is an error, and a sign-out drops one in flight', async () => {
     const pending: ((r: Response) => void)[] = [];
-    mockFetch(() => new Promise<Response>((r) => pending.push(r)));
+    olderServer(() => new Promise<Response>((r) => pending.push(r)));
     const first = signIn(SERVER, 'alice', 'x').catch((x: unknown) => x);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
     const second = signIn(SERVER, 'alice', PASSWORD);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
     pending[0]?.(json(401, {}));
     expect(((await first) as DOMException).name).toBe('AbortError');
     pending[1]?.(json(200, ME));
@@ -174,7 +180,7 @@ describe('overlapping sign-ins', () => {
 
     signOut('user');
     const third = signIn(SERVER, 'alice', PASSWORD).catch((x: unknown) => x);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
     signOut('switch');
     pending[2]?.(json(200, ME));
     expect(((await third) as DOMException).name).toBe('AbortError');
@@ -221,11 +227,11 @@ describe('overlapping sign-ins', () => {
 
 describe('refreshSession', () => {
   it('a changed role, mint list or endpoints replace the session and notify; the same answer does not (I3)', async () => {
-    mockFetch(() => json(200, ME));
+    olderServer(() => json(200, ME));
     const first = await signIn(SERVER, 'alice', PASSWORD);
     const seen: unknown[] = [];
     const off = onSession((s) => seen.push(s));
-    const { calls } = mockFetch(() => json(200, ME));
+    const { calls } = olderServer(() => json(200, ME));
     await refreshSession();
     // Read with the held credential, never followed.
     expect(calls[0]?.url).toBe('http://10.0.0.5:8081/api/v1/me');
@@ -250,7 +256,7 @@ describe('refreshSession', () => {
   });
 
   it('a failure keeps the session; a 401 signs out as expired; signed out it reads nothing', async () => {
-    mockFetch(() => json(200, ME));
+    olderServer(() => json(200, ME));
     const first = await signIn(SERVER, 'alice', PASSWORD);
     mockFetch(() => json(500, {}));
     await refreshSession();
@@ -267,20 +273,20 @@ describe('refreshSession', () => {
     await refreshSession();
     expect(currentSession()).toBeNull();
     expect(reasons).toEqual(['expired']);
-    const { calls } = mockFetch(() => json(200, ME));
+    const { calls } = olderServer(() => json(200, ME));
     await refreshSession();
     expect(calls).toHaveLength(0);
     off();
   });
 
   it('an answer that arrives after a sign-out and a new sign-in, or after a later refresh, is dropped', async () => {
-    mockFetch(() => json(200, ME));
+    olderServer(() => json(200, ME));
     await signIn(SERVER, 'alice', PASSWORD);
     let answer: (r: Response) => void = () => {};
     mockFetch(() => new Promise<Response>((r) => (answer = r)));
     const late = refreshSession();
     signOut('user');
-    mockFetch(() => json(200, ME));
+    olderServer(() => json(200, ME));
     const again = await signIn(SERVER, 'alice', PASSWORD);
     answer(json(200, { ...ME, role: 'viewer' }));
     await late;
@@ -300,7 +306,7 @@ describe('refreshSession', () => {
 
 describe('signOut', () => {
   it('clears and notifies with the reason', async () => {
-    mockFetch(() => json(200, ME));
+    olderServer(() => json(200, ME));
     const seen: [unknown, unknown][] = [];
     const off = onSession((s, r) => seen.push([s, r]));
     const s = await signIn(SERVER, 'alice', PASSWORD);

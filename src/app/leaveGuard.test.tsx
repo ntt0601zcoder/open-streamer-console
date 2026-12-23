@@ -223,6 +223,13 @@ describe('the leave guard', () => {
     expect(peekRescue('test')).toEqual({ draft: 'mine' });
   });
 
+  it('a sign-out in another tab keeps them too', async () => {
+    mount(session);
+    act(() => signOut('elsewhere'));
+    await signInAs('editor');
+    expect(peekRescue('test')).toEqual({ draft: 'mine' });
+  });
+
   it('a reload or a closed tab is held only while an editor is dirty', async () => {
     mount(session);
     const held = new Event('beforeunload', { cancelable: true });

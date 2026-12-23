@@ -1,10 +1,12 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { currentSession, signOut } from '../api/session';
+import { currentSession, signIn, signOut } from '../api/session';
 import { PREFS_KEY, readPrefs, writePrefs } from '../lib/prefs';
+import { readSession, writeSession } from '../lib/sessionStore';
+import { json, loginDoc, mockFetch, SERVER, tokenOf } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
-import { stopIdle } from './idleControl';
+import { startIdle, stopIdle } from './idleControl';
 import { Settings } from './Settings';
 
 beforeEach(() => {
@@ -53,6 +55,53 @@ describe('Settings', () => {
     fireEvent.change(idleSelect(), { target: { value: '0' } });
     vi.advanceTimersByTime(24 * 60 * 60_000);
     expect(currentSession()).not.toBeNull();
+  });
+
+  it('a limit set in another tab starts here too, counting from now', async () => {
+    await signInAs('editor');
+    vi.useFakeTimers();
+    startIdle();
+    vi.advanceTimersByTime(60 * 60_000);
+    writePrefs({ ...readPrefs(), idleMinutes: 15 });
+    vi.advanceTimersByTime(15 * 60_000 - 1);
+    expect(currentSession()).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(currentSession()).toBeNull();
+  });
+
+  it('a limit turned on counts from now for the servers no tab is on; a change of it does not', async () => {
+    const left = 'http://10.0.0.6:8081';
+    const old = Date.now() - 5 * 3_600_000;
+    writeSession(left, { token: tokenOf('2'), user: 'alice', expires: Date.now() + 86_400_000, active: old });
+    await signInAs('editor');
+    renderUi(<Settings open onClose={() => {}} />);
+    const before = Date.now();
+    fireEvent.change(idleSelect(), { target: { value: '15' } });
+    const active = readSession(left)?.active ?? 0;
+    expect(active).toBeGreaterThanOrEqual(before);
+    vi.useFakeTimers({ now: active + 60_000 });
+    fireEvent.change(idleSelect(), { target: { value: '30' } });
+    expect(readSession(left)?.active).toBe(active);
+  });
+
+  it('says what the inactivity limit counts: every tab with a kept session, this tab without', async () => {
+    await signInAs('editor');
+    const { unmount } = renderUi(<Settings open onClose={() => {}} />);
+    expect(idleSelect()).toHaveAccessibleDescription(
+      'With no pointer or key input in this tab for this long, the console signs out.',
+    );
+    unmount();
+    signOut('user');
+    const fetched = mockFetch((url) =>
+      url.endsWith('/login') ? json(200, loginDoc()) : new Response(null, { status: 204 }),
+    );
+    await signIn(SERVER, 'alice', 'correct horse');
+    renderUi(<Settings open onClose={() => {}} />);
+    expect(idleSelect()).toHaveAccessibleDescription(
+      'With no pointer or key input for this long, in any tab, the console signs out. Time with the browser closed counts.',
+    );
+    signOut('user');
+    fetched.spy.mockRestore();
   });
 
   it('the theme radios form a radiogroup named Theme; Dark pins data-theme and data-bs-theme', async () => {

@@ -1,5 +1,19 @@
+import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { creds, expect, go, need, streams, templateOf, test } from './fixtures';
+import {
+  consoleUrl,
+  creds,
+  expect,
+  fillSignIn,
+  go,
+  hasLogin,
+  isKept,
+  need,
+  type OtherEditor,
+  streams,
+  templateOf,
+  test,
+} from './fixtures';
 
 /**
  * The config editor (R-CN13), in project config: alone, after main, since
@@ -168,4 +182,80 @@ test('secrets show xxxxx', async ({ page, otherEditor }) => {
   await expect(await seek(page, /^\s*srt_passphrase:/, 'srt_passphrase')).toHaveText(/^\s*srt_passphrase: "?xxxxx"?$/);
   await page.getByRole('tab', { name: 'Secrets' }).click();
   await expect(page.getByText('stands for a stored secret', { exact: false })).toBeVisible();
+});
+
+/** A password's hash in the server's format: pbkdf2-sha256$iterations$salt$key. */
+function hashOf(password: string): string {
+  const salt = randomBytes(16);
+  const key = pbkdf2Sync(password, salt, 600_000, 32, 'sha256');
+  const b64 = (b: Buffer) => b.toString('base64').replaceAll('=', '');
+  return ['pbkdf2-sha256', '600000', b64(salt), b64(key)].join('$');
+}
+
+/** text's lines with the viewer name first among the users, with this password; null leaves the user out. */
+function withUser(text: string, name: string, password: string | null): string {
+  const lines = text.split('\n');
+  const mine = lines.findIndex((l) => l.trim() === `- name: ${name}`);
+  // The entry is three lines, as written below.
+  const rest = mine < 0 ? lines : [...lines.slice(0, mine), ...lines.slice(mine + 3)];
+  if (password === null) return rest.join('\n');
+  const at = rest.indexOf('users:') + 1;
+  if (at === 0) throw new Error('e2e: the config has no users line');
+  const indent = ' '.repeat((rest[at] ?? '').indexOf('-'));
+  const entry = [`${indent}- name: ${name}`, `${indent}  role: viewer`, `${indent}  password: "${hashOf(password)}"`];
+  return [...rest.slice(0, at), ...entry, ...rest.slice(at)].join('\n');
+}
+
+/** Writes the user through the API, as another editor. */
+async function writeUser(other: OtherEditor, name: string, password: string | null) {
+  const got = await other.request.get('/api/v1/config');
+  expect(got.status()).toBe(200);
+  const put = await other.request.put('/api/v1/config', {
+    data: withUser(await got.text(), name, password),
+    headers: { 'Content-Type': 'application/yaml', 'If-Match': got.headers().etag ?? '' },
+  });
+  expect(put.status()).toBe(200);
+}
+
+test.describe('a changed password', () => {
+  test.use({ who: 'none' });
+
+  test('signs the user out of every tab, and only the new one signs in again', async ({
+    page,
+    otherEditor,
+    noleak,
+  }) => {
+    test.setTimeout(150_000);
+    const name = `osc-pw-${Date.now().toString(36)}`;
+    const first = randomBytes(18).toString('base64url');
+    const second = randomBytes(18).toString('base64url');
+    noleak.addSentinel(first);
+    noleak.addSentinel(second);
+    const signedIn = (p: Page) => expect(p.locator('.slate-username')).toHaveText(name, { timeout: 30_000 });
+    const signedOut = (p: Page) => expect(p.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 45_000 });
+    await writeUser(otherEditor, name, first);
+    try {
+      await page.goto(consoleUrl());
+      await fillSignIn(page, { user: name, password: first });
+      await signedIn(page);
+      const tab = await page.context().newPage();
+      await tab.goto(consoleUrl());
+      if (await hasLogin()) await signedIn(tab);
+
+      await writeUser(otherEditor, name, second);
+      await signedOut(page);
+      await expect(page.getByText(/^You were signed out/)).toBeVisible();
+      await signedOut(tab);
+      expect(await isKept(page)).toBe(false);
+
+      await fillSignIn(page, { user: name, password: first }, { address: null });
+      await expect(
+        page.getByRole('alert').filter({ hasText: "That user name and password don't match." }),
+      ).toBeVisible();
+      await fillSignIn(page, { user: name, password: second }, { address: null });
+      await signedIn(page);
+    } finally {
+      await writeUser(otherEditor, name, null);
+    }
+  });
 });

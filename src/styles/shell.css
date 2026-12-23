@@ -306,6 +306,19 @@
   height: 2.5rem;
 }
 
+/* A check that takes a moment says so; a quick one goes by with no flash of text. */
+.login-restoring {
+  margin: 1rem 0 0;
+  color: var(--tblr-secondary-color);
+  animation: login-restoring 1ms 400ms both;
+}
+
+@keyframes login-restoring {
+  from {
+    visibility: hidden;
+  }
+}
+
 .login-target {
   display: flex;
   flex-direction: column;

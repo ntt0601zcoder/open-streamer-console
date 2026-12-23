@@ -66,9 +66,22 @@ describe('check-forbidden', () => {
     expect(scan(tree({ 'src/main.ts': "import '@tabler/core/dist/css/tabler.min.css';\n" }))).toEqual([]);
   });
 
-  it('allows localStorage in src/lib/prefs.ts only', () => {
-    expect(scan(tree({ 'src/lib/prefs.ts': "localStorage.setItem('osc.prefs', s);\n" }))).toEqual([]);
-    expect(scan(tree({ 'src/lib/prefs.tsx': "localStorage.setItem('osc.prefs', s);\n" }))).toHaveLength(1);
+  it('allows the prefs in src/lib/prefs.ts and the login sessions in src/lib/sessionStore.ts, and no other write', () => {
+    const prefs = 'localStorage.setItem(PREFS_KEY, s);\nlocalStorage.getItem(PREFS_KEY);\n';
+    const session = 'localStorage.setItem(sessionKey(url), s);\nlocalStorage.removeItem(key);\n';
+    expect(scan(tree({ 'src/lib/prefs.ts': prefs, 'src/lib/sessionStore.ts': session }))).toEqual([]);
+    expect(scan(tree({ 'src/lib/prefs.tsx': 'localStorage.setItem(PREFS_KEY, s);\n' }))).toHaveLength(1);
+    for (const line of [
+      "localStorage.setItem('osc.password', s);",
+      'localStorage[PREFS_KEY] = s;',
+      'localStorage.password = s;',
+    ]) {
+      expect(scan(tree({ 'src/lib/prefs.ts': `${line}\n` })), line).toHaveLength(1);
+      expect(scan(tree({ 'src/lib/sessionStore.ts': `${line}\n` })), line).toHaveLength(1);
+    }
+    // Neither writes the other's.
+    expect(scan(tree({ 'src/lib/prefs.ts': session }))).toHaveLength(1);
+    expect(scan(tree({ 'src/lib/sessionStore.ts': prefs }))).toHaveLength(1);
   });
 
   it('does not count the word console in prose or names', () => {

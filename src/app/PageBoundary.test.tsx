@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { lazy, Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { signOut } from '../api/session';
-import { json, mockFetch } from '../test/http';
+import { signIn, signOut } from '../api/session';
+import { json, loginDoc, mockFetch, SERVER } from '../test/http';
 import { signInAs } from '../test/render';
 import { App } from './App';
 import { PageBoundary } from './PageBoundary';
@@ -14,6 +14,10 @@ vi.mock('../features/config/Editor', () => ({
     throw new TypeError('Failed to fetch dynamically imported module');
   },
 }));
+
+function Broken(): never {
+  throw new TypeError('gone');
+}
 
 const TITLE = "This page didn't load";
 
@@ -42,6 +46,23 @@ describe('PageBoundary', () => {
     vi.stubGlobal('location', { ...location, reload });
     await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('says whether a reload stays signed in', async () => {
+    const page = (
+      <PageBoundary at="/x">
+        <Broken />
+      </PageBoundary>
+    );
+    await signInAs('editor');
+    const { unmount } = render(page);
+    expect(screen.getByRole('alert')).toHaveTextContent('you sign in once more, then come back here.');
+    unmount();
+    signOut('user');
+    mockFetch((url) => (url.endsWith('/login') ? json(200, loginDoc()) : new Response(null, { status: 204 })));
+    await signIn(SERVER, 'alice', 'correct horse');
+    render(page);
+    expect(screen.getByRole('alert')).toHaveTextContent('you stay signed in and come back here.');
   });
 
   it('a page whose code is gone: another address gets its page, and coming back tries again', async () => {

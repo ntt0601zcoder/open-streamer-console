@@ -63,7 +63,7 @@ export function LiveSection({ model }: { model: EditorModel }) {
             />
             <TextField
               label="Segments listed"
-              hint={`From 3 to 60. Empty or 0: ${DEFAULT_WINDOW}. They are kept in memory.`}
+              hint={`From 3 to 60. Empty or 0: ${DEFAULT_WINDOW}. They are kept in memory. A playlist lists more where they last less than three times the longest one, in whole seconds.`}
               error={errAt(model, 'live.window_segments')}
               ekey="live.window_segments"
               numeric

@@ -7,11 +7,11 @@ import { clearKeptRoute } from '../app/kept';
 import { OTHER_LABEL } from '../app/ServerPicker';
 import { CONSOLE_VERSION } from '../app/version';
 import { PREFS_KEY, readPrefs, writePrefs } from '../lib/prefs';
-import { hangUntilAborted, json, ME, mockFetch } from '../test/http';
+import { hangUntilAborted, json, ME, mockFetch, olderServer } from '../test/http';
 import { renderUi, signInAs } from '../test/render';
 import { CANCELLED, initialPick, LIST_LOADING, Login, PASSWORD_REQUIRED, reasonText, USER_REQUIRED } from './Login';
 
-const CLEAR = 'Not encrypted: your password crosses the network in clear.';
+const CLEAR = 'Not encrypted: your password and your session cross the network in clear.';
 const PW = 'correct horse battery';
 
 const STANDALONE = {
@@ -387,7 +387,7 @@ describe('Login: prefill, reasons, focus', () => {
     const user = userEvent.setup();
     const { unmount } = renderUi(<Login />);
     await loaded();
-    const text = 'You were signed out: the server no longer accepts your password.';
+    const text = 'You were signed out: the server no longer accepts your sign-in.';
     expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getAllByText(text)).toHaveLength(1);
     // Trying again puts it away.
@@ -454,7 +454,7 @@ function slowConfig() {
   const pending = new Promise<Response>((resolve) => {
     release = resolve;
   });
-  const { calls } = mockFetch((url) => {
+  const { calls } = olderServer((url) => {
     if (url.endsWith('/config.json')) return pending;
     return json(200, ME);
   });
@@ -584,7 +584,8 @@ describe('Login: review round 1', () => {
 
 describe('Login helpers', () => {
   it('reasonText: expired, idle (with or without minutes), and nothing for user or switch', () => {
-    expect(reasonText('expired', 0)).toBe('You were signed out: the server no longer accepts your password.');
+    expect(reasonText('expired', 0)).toBe('You were signed out: the server no longer accepts your sign-in.');
+    expect(reasonText('elsewhere', 0)).toBe('You were signed out in another tab.');
     expect(reasonText('idle', 15)).toBe('You were signed out after 15 minutes without activity.');
     expect(reasonText('idle', 0)).toBe('You were signed out after a time without activity.');
     expect(reasonText('user', 15)).toBeNull();

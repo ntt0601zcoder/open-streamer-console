@@ -24,6 +24,26 @@ test('a storage key of its own is caught', async ({ page, noleak }) => {
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
+test("a login session's token outside its entry, and an entry with more in it, are caught", async ({
+  page,
+  noleak,
+}) => {
+  noleak.expectLeak('localStorage holds a login session');
+  await page.goto(consoleUrl());
+  await page.evaluate(() => {
+    const token = `ossi_${'p'.repeat(43)}`;
+    const entry = { token, user: 'u', expires: 1, active: 1, note: 'one field too many' };
+    window.localStorage.setItem('osc.session:http://127.0.0.1:9', JSON.stringify(entry));
+  });
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test("a login session's token in the page URL is caught", async ({ page, noleak }) => {
+  noleak.expectLeak("the page URL holds a login session's token");
+  await page.goto(`${consoleUrl()}#/login?t=ossi_${'p'.repeat(43)}`);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
 test('a token in the page URL is caught', async ({ page, noleak }) => {
   noleak.expectLeak('the page URL holds token=');
   await page.goto(`${consoleUrl()}#/login?token=planted`);

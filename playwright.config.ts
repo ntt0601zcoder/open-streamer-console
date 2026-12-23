@@ -16,7 +16,8 @@ import { loadEnvFile } from './e2e/envfile';
  * The browser is Task 0's (R-CN20, R4-5): the bundled Chromium in its new
  * headless mode, channel 'chromium'. WebKit, also in the image, runs only the
  * specs that carry a WebKit check (the loopback sign-in, the leave guard and
- * the deep links: Task 20's carries 3, 5 and 7).
+ * the deep links: Task 20's carries 3, 5 and 7) and the kept session, which
+ * rests on each browser's own storage events and history state.
  *
  * workers is 3 for every project together (R4-2): each running test holds at
  * most one browser context, so at most three editor feeds are open against
@@ -29,7 +30,7 @@ import { loadEnvFile } from './e2e/envfile';
 loadEnvFile(process.env.OSC_E2E_ENV_FILE);
 
 const chromium = { ...devices['Desktop Chrome'], channel: 'chromium' };
-const WEBKIT_SPECS = /(loopback|leave-guard|deep-links)\.spec\.ts$/;
+const WEBKIT_SPECS = /(loopback|leave-guard|deep-links|stay-signed-in)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: 'e2e',

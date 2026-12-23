@@ -33,6 +33,31 @@ you can still type an address.
 The rest of the console (the page and its files) is served to any host: it
 holds nothing private.
 
+## The login session in the browser
+
+With a server v2.0.2 or newer the console sends your password once and keeps
+the login session's token in `localStorage`, one entry for each server
+address, so that a reload or a new tab stays signed in. The token does what
+your user may do on that server's API, and nothing on its media listeners.
+
+- Any script that runs on the console's origin can read `localStorage`. The
+  Content-Security-Policy allows only the console's own scripts
+  (`script-src 'self'`). A browser extension that can read the console's pages
+  can read the token too, and so can whoever can read the browser's profile
+  on disk.
+- The token goes out only in the `Authorization` header, only to the server
+  that made it: never in a URL, a message or a log.
+- It is worth nothing after **Sign out**, 12 hours without a use, 7 days, a
+  restart of the server, or a change of your password, role or stream list.
+- **Sign out** tells the server. If the server cannot be reached at that
+  moment, the browser forgets the token and the server ends the session by its
+  own limits. To end every session of a user at once, change the password.
+- **Switch server** does not sign out. On a shared machine use **Sign out**, and
+  turn on **Sign out after inactivity**.
+
+A server older than v2.0.2 has no login sessions: the password then stays in
+the tab's memory, and nothing is stored.
+
 ## Tokens in the browser's devtools
 
 This is about the preview token: the play token an editor's in-page player

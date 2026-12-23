@@ -5,6 +5,21 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Changed
+
+- **You stay signed in** (server v2.0.2) after a reload, in a new tab and after
+  a restart of the browser. The console sends the password once and keeps the
+  login session's token in this browser, one for each server. **Sign out** ends
+  it on the server and in every tab. A session lasts 7 days, and 12 hours
+  without a use. With an older server nothing changes: the password stays in
+  the tab's memory and a reload signs out.
+- **Switch server** keeps the session of the server you leave. The sign-in page
+  offers **Continue as** its user when you come back.
+- **Sign out after inactivity** counts input in every tab of a server, and goes
+  on over a reload and with the browser closed.
+- The stream editor says when a live playlist lists more segments than
+  **Segments listed**.
+
 ## v2.0.1 (2026-12-23)
 
 A new look, a player that is always there, a full stream editor, and all that

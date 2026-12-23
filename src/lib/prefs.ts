@@ -1,10 +1,11 @@
 import { parseAddress } from '../api/address';
 
 /**
- * The console's only browser storage (R-CN7): the localStorage key
- * osc.prefs, touched by this file alone (check-forbidden). It holds
- * conveniences, never a password, a header value or a token: writePrefs
- * copies the known fields one by one, so nothing else passed in is kept.
+ * The console's preferences (R-CN7): the localStorage key osc.prefs,
+ * touched by this file alone (check-forbidden). The only other entries are
+ * the login sessions (sessionStore.ts). It holds conveniences, never a
+ * password, a header value or a token: writePrefs copies the known fields
+ * one by one, so nothing else passed in is kept.
  */
 export interface Prefs {
   lastServerUrl?: string;
