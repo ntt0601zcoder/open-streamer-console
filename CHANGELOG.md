@@ -5,6 +5,10 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+## v2.0.3 (2026-12-26)
+
+The console has its logo.
+
 ### Changed
 
 - The console shows the Open Streamer logo: the animated mark in the top bar and
