@@ -5,6 +5,13 @@ follow `vMAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Changed
+
+- The console shows the Open Streamer logo: the animated mark in the top bar and
+  on the sign-in page, in the light or the dark theme on screen, and the still
+  mark as the browser tab's icon. With reduced motion asked for by the system,
+  the mark stands still everywhere.
+
 ## v2.0.2 (2026-12-23)
 
 The console stays signed in. This needs server v2.0.2; with an older server the

@@ -17,7 +17,7 @@ import { formatCount } from '../../ui/format';
 import { Icon } from '../../ui/icons';
 import { StatusLamp } from '../../ui/StatusLamp';
 import { useAnnounce } from '../../ui/Toasts';
-import { useMediaQuery } from '../../ui/useMediaQuery';
+import { REDUCED_MOTION, useMediaQuery } from '../../ui/useMediaQuery';
 import { useNow } from '../../ui/useNow';
 import { detectSupport } from '../play/choose';
 import { mediaHost } from '../play/urls';
@@ -26,15 +26,7 @@ import { codecText } from './config/values';
 import { HealthBadge } from './HealthBadge';
 import { LastError } from './LastError';
 import { StreamTitle, TAGS_SHOWN, TagChips } from './labels';
-import {
-  CAN_HOVER,
-  isProtected,
-  type PreviewMode,
-  type PreviewSource,
-  previewMode,
-  previewSource,
-  REDUCED_MOTION,
-} from './preview';
+import { CAN_HOVER, isProtected, type PreviewMode, type PreviewSource, previewMode, previewSource } from './preview';
 import { RecChip } from './RecChip';
 import { RowThumb } from './RowThumb';
 import { OUTPUT_LABEL, type StreamRow } from './rows';

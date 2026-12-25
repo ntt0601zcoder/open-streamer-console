@@ -3,10 +3,16 @@ import { Link, useLocation } from 'wouter';
 import { PER_TAB_FEED_WARNING, sharedFeed } from '../api/feedHub';
 import { cleartext, type Role, type ServerChoice, type Session, signOut } from '../api/session';
 import type { FeedState } from '../api/sse';
+import animatedDark from '../assets/logo/mark-animated-dark-96.webp';
+import animatedLight from '../assets/logo/mark-animated-light-96.webp';
+import stillDark from '../assets/logo/mark-small-dark.svg';
+import stillLight from '../assets/logo/mark-small-light.svg';
 import { Icon } from '../ui/icons';
 import { Menu } from '../ui/Menu';
+import { REDUCED_MOTION, useMediaQuery } from '../ui/useMediaQuery';
 import { requestLeave } from './leaveGuard';
 import { ThemeToggle } from './ThemeToggle';
+import { useTheme } from './theme';
 import { CONSOLE_VERSION, listenerParts, versionNote } from './version';
 
 /** R-CN7's cleartext warning, judged by the server the password goes to, and then the session's token with every call. */
@@ -43,15 +49,21 @@ export function serverLabel(server: ServerChoice): string {
   return addressOf(server.url);
 }
 
-/** The brand's mark: a play triangle sending out a signal, in the primary colour (the top bar and sign-in). */
+/** The mark's files: animated, and still for a system that asks for reduced motion. */
+const MARK = {
+  animated: { light: animatedLight, dark: animatedDark },
+  still: { light: stillLight, dark: stillDark },
+} as const;
+
+/**
+ * The brand's mark (the top bar, sign-in and the check of a kept session), in
+ * the theme on screen, which need not be the system's. Only the file in use
+ * loads. It is decorative: the name stands beside it.
+ */
 export function Mark() {
-  return (
-    <svg className="slate-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="7" fill="var(--tblr-primary)" />
-      <path d="M9.5 9.5v13l10-6.5z" fill="#fff" />
-      <path d="M22.5 11.5a6.5 6.5 0 0 1 0 9" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
+  const theme = useTheme();
+  const still = useMediaQuery(REDUCED_MOTION);
+  return <img className="slate-mark" src={MARK[still ? 'still' : 'animated'][theme]} alt="" />;
 }
 
 /**

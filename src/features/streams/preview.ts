@@ -13,7 +13,6 @@ import { type PolicyStreams, policyOfRow } from './usePolicyStreams';
 
 /** A pointer that hovers: a mouse or a trackpad, not a touch screen. */
 export const CAN_HOVER = '(hover: hover) and (pointer: fine)';
-export const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /** hover: a card plays while pointed at or focused; button: only after its Preview button is pressed. */
 export type PreviewMode = 'hover' | 'button';
