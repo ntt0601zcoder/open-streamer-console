@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo/logo-dark.svg">
+  <img src="docs/logo/logo/logo-light.svg" alt="" width="284" height="64">
+</picture>
+
 # Open Streamer console
 
 The web console for the [Open Streamer](https://github.com/ntt0601zcoder/open-streamer)
@@ -513,6 +518,9 @@ are. Show the page only to people who may see those.
 The console is a Tabler dashboard. It uses Tabler's prebuilt CSS only: no
 Tabler or Bootstrap JS, and its icons are Tabler Icons copied into the source.
 
+- **The mark.** The Open Streamer mark, animated, beside the name in the top
+  bar and on the sign-in page. It follows the theme on screen, and stands still
+  when the system asks for reduced motion. The tab's icon is the still mark.
 - **The top bar.** The brand, then at the right the server you are signed in
   to (its name or address, with a 4 px stripe for how you picked it: blue for
   **This server**, ink for a listed server, amber for a typed address), the

@@ -17,5 +17,11 @@ in the logo is drawn as paths, so no font is needed.
 | `animated/logo-animated-{light,dark}.webp`      | The mark with the name, animated, 720 x 162, about 250 KB.                       |
 | `mono/`                                         | One-colour versions.                                                             |
 
+The console carries copies of the files it uses in `src/assets/logo/`:
+`favicon/favicon.svg`, `favicon/favicon.ico`, `favicon/mark-small-{light,dark}.svg`,
+`app-icon/apple-touch-icon.png` and `animated/mark-animated-{light,dark}-96.webp`.
+When one of them changes here, copy it there too: `scripts/logo.test.mjs` fails
+while they differ.
+
 Every animation is 4.8 seconds long, loops without end and has a transparent
 background. Show the still file instead to a reader who asks for reduced motion.
